@@ -38,7 +38,7 @@ def test_vault(c, clean):  # noqa: F811
     assert b"Secret-Hunter-77" not in raw and b"mail site" not in raw  # the file is encrypted
     assert c.get("/api/vault/entries").json()["entries"][1]["where"] == "bank"
     c.post("/api/vault/lock", json={})
-    assert c.get("/api/vault").json() == {"exists": True, "open": False, "idle_minutes": 15}
+    assert c.get("/api/vault").json() == {"exists": True, "open": False, "idle_minutes": 15, "count": None}
     assert c.get("/api/vault/entries").status_code == 400
     assert c.post("/api/vault/save", json={"entries": []}).status_code == 400
     assert "Wrong" in c.post("/api/vault/unlock", json={"password": "vault pass 2"}).json()["detail"]

@@ -66,7 +66,7 @@ def state():
     with _lock:
         if _open and time.time() - _open["time"] > IDLE:
             _open.clear()
-        return {"exists": path().is_file(), "open": bool(_open), "idle_minutes": IDLE // 60}
+        return {"exists": path().is_file(), "open": bool(_open), "count": _open.get("count"), "idle_minutes": IDLE // 60}
 
 
 def create(password):
@@ -121,7 +121,11 @@ def entries():
         _need()
         key = _open["key"]
     d = json.loads(path().read_text(encoding="utf-8"))
-    return json.loads(AESGCM(key).decrypt(base64.b64decode(d["nonce"]), base64.b64decode(d["data"]), b"local-ai-vault-1"))["entries"]
+    out = json.loads(AESGCM(key).decrypt(base64.b64decode(d["nonce"]), base64.b64decode(d["data"]), b"local-ai-vault-1"))["entries"]
+    with _lock:
+        if _open:
+            _open["count"] = len(out)
+    return out
 
 
 def save(new):
@@ -129,6 +133,7 @@ def save(new):
     with _lock:
         _need()
         _write(_open["key"], _open["salt"], new)
+        _open["count"] = len(new)
     return new
 
 

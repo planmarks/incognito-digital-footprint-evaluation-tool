@@ -27,19 +27,28 @@ PARTS = {"passwords": "Passwords in leaks", "breaches": "Emails in leaks", "stea
 TOOLS = {"sherlock": True, "maigret": True, "maigret_all": False, "userscanner": True, "hudson": True}  # which extra programs and services to use
 # how pages about you are looked for. names: other spellings; words: what tells you from others with your name
 PAGES = {"region": "ee-et", "names": [], "words": [], "sites": ["postimees.ee", "delfi.ee", "err.ee", "ohtuleht.ee"], "podcasts": True, "service": "", "profile": True}
+QUICK = ["passwords", "breaches", "stealers", "accounts", "usernames"]  # what the quick scan does
+QUICK_ENDS = {"usernames": 112}  # seconds after its start when a check of the quick scan must be over: two minutes for all of them
+QUICK_END = 70  # the same for the others, so that time is left for the usernames
 WEEK = 7 * 86400
 GAP = 1.5  # seconds between questions to a free service
 _run = {"running": False, "step": "", "done": 0, "total": 0, "errors": [], "started": 0.0,
-        "person": "", "name": "", "parts": [], "live": {}, "events": [], "last": 0}  # events: what the live view shows, only kept in memory
+        "person": "", "name": "", "parts": [], "live": {}, "events": [], "last": 0, "depth": "", "stop": False}  # events: what the live view shows, only kept in memory
 TILE = {"usernames": "accounts", "mentions": "pages"}  # which number on the page a check counts for
 _lock = threading.Lock()
 _given = []  # search results from your own browser, waiting to be checked: (person, label, rows)
-_queue = []  # who is checked next: (person, parts)
+_queue = []  # who is checked next: (person, parts, depth)
+_depth = ContextVar("incognito_depth", default="")  # of the scan this thread works on: "quick", "deep", or "" for what the settings say
+_until = ContextVar("incognito_until", default=0.0)  # when the check this thread works on must be over; 0 is no limit
 _person = ContextVar("incognito_person", default="")  # whose details and results are meant; "" is you
 
 
 class Off(Exception):
     pass
+
+
+class Late(files.Bad):
+    """The quick scan's time is over."""
 
 
 @contextmanager
@@ -96,9 +105,16 @@ def _key():
 
 
 def call(path, body, seconds=180):
+    until = _until.get()
+    if until:
+        seconds = min(seconds, until - time.time())
+        if seconds < 0.5:
+            raise Late("There was no time left.")
     try:
         r = httpx.post(CHECK + path, json=body, headers={"x-check-key": _key()}, timeout=seconds, trust_env=False)
-    except httpx.HTTPError:
+    except httpx.HTTPError as e:
+        if until and isinstance(e, httpx.ReadTimeout):
+            raise Late("There was no time left.")
         raise Off("The online check helper is not running. Run the installer again, or restart the computer.")
     if r.status_code == 403:
         raise Off("The online check helper did not accept Incognito. Run the installer again.")
@@ -255,6 +271,32 @@ def _targets():
             "social": {k: v for k, v in m["social"].items() if v}, "address": m["address"], "about": about_words(m)}
 
 
+def given(t):
+    """How many of each of your details were filled in, for the row under the title."""
+    x = load().get("details") or {}
+    out = {"emails": len(t["emails"]), "phones": len(t["phones"]),
+           "other": len([y for k, y in x.items() if y and not isinstance(y, list)]) + len(x.get("macs") or []) + len(x.get("plates") or []) + bool(t["address"]) + len(t["names"]),
+           "socials": len(t["social"]), "usernames": len(t["usernames"]), "domains": len(t["domains"])}
+    if _person.get():
+        m = next((m for m in family() if m["id"] == _person.get()), None) or {"about": []}
+        return {**out, "other": out["other"] + len(m["about"])}
+    m = biz.me()
+    count = vault.state()["count"]  # not known while the vault is locked: then what the last check counted
+    if count is None:
+        count = len((load()["results"].get("passwords") or {}).get("items", []))
+    return {**out, "passwords": count, "other": out["other"] + len(m["known"]), "socials": out["socials"] + len(m["other_links"]), "companies": len(m["companies"])}
+
+
+def given_all():
+    """The same for everyone together, for a scan of all."""
+    out = {}
+    for pid in ["", *(m["id"] for m in family())]:
+        with person(pid):
+            for k, n in given(targets()).items():
+                out[k] = out.get(k, 0) + n
+    return out
+
+
 def names(t, s):
     return list(dict.fromkeys(n for n in [t["name"], *s["names"]] if whole(n)))[:6]
 
@@ -318,11 +360,14 @@ def _say(text):
         _event("step", text)
 
 
-def _found(key, what, title, text="", bad=False, url=""):
-    """Something was found: the live view shows it at once. key: what makes it one and the same in the numbers."""
+def _found(key, what, title, text="", bad=False, url="", again=False):
+    """Something was found: the live view shows it at once. key: what makes it one and the same in the numbers. again: known from
+    an earlier scan and not looked at now, so it is only counted."""
     with _lock:
         part = next((p["id"] for p in _run["parts"] if p["state"] == "now"), "")
         _run["live"].setdefault(TILE.get(part, part), set()).add(key)
+        if again:
+            return
         _event("found", str(text or "")[:300], what=what, title=str(title)[:200], bad=bad, url=url if url.startswith("http") else "")
 
 
@@ -346,13 +391,15 @@ def bring(label, rows):
     return len(good)
 
 
-def start_all(people, chosen):
-    """Checks several people, one after another."""
+def start_all(people, chosen, depth=""):
+    """Checks several people, one after another. depth: "quick" is done within two minutes for each person, "deep" uses every
+    program to its full extent, "" does what the settings say."""
     people = list(dict.fromkeys(people))
     todo = []
     for pid in people:
         with person(pid):
-            todo.append((pid, [p for p in chosen if p in parts()] or list(parts())))
+            want = QUICK if depth == "quick" else [] if depth == "deep" else chosen
+            todo.append((pid, [p for p in want if p in parts()] or list(parts()), depth))
     if not todo:
         raise files.Bad("Choose who to check.")
     with _lock:
@@ -360,36 +407,50 @@ def start_all(people, chosen):
             raise files.Bad("Checks are running already.")
         _queue[:] = todo[1:]
     with person(todo[0][0]):
-        start(todo[0][1])
+        start(todo[0][1], depth=depth)
+
+
+def stop():
+    """Ends the scan, also a program that is at work. What was found stays, and nobody else is checked."""
+    with _lock:
+        if not _run["running"]:
+            return
+        _run["stop"] = True
+        _queue.clear()
+        _event("step", "Stopping the scan")
+    try:
+        call("/stop", {}, 10)
+    except (Off, files.Bad):
+        pass  # then it ends after the step it is at
 
 
 def _next():
     """After a check: results from your browser that waited, then the next person."""
     with _lock:
         if _given:
-            pid, chosen, browser = _given[0][0], ["mentions"], True
+            pid, chosen, depth, browser = _given[0][0], ["mentions"], "", True
         elif _queue:
-            pid, chosen = _queue.pop(0)
+            pid, chosen, depth = _queue.pop(0)
             browser = False
         else:
             return
     try:
         with person(pid):
-            start(chosen, browser)
+            start(chosen, browser, depth)
     except files.Bad as e:
         print("incognito next:", e)
 
 
-def start(chosen, browser=False):
+def start(chosen, browser=False, depth=""):
     parts_ = [p for p in chosen if p in parts()] or list(parts())
     pid = _person.get()
     name = targets()["name"] if pid else ""
     with _lock:
         if _run["running"]:
             raise files.Bad("Checks are running already.")
-        _run.update(running=True, step="Starting", done=0, total=0, errors=[], started=time.time(), live={}, events=[], last=0,
+        _run.update(running=True, step="Starting", done=0, total=0, errors=[], started=time.time(), live={}, events=[], last=0, depth=depth, stop=False,
                     person=pid, name=name, parts=[{"id": p, "state": "waiting", "done": 0, "total": 0} for p in parts_])
-    threading.Thread(target=_all, args=(parts_, browser, pid), daemon=True).start()
+    threading.Thread(target=_all, args=(parts_, browser, pid, depth), daemon=True).start()
 
 
 def _step(text, add=0):
@@ -427,8 +488,35 @@ def _part(p, state, why=""):
             _event("skipped", why, part=p)
 
 
-def _all(parts, browser=False, pid=""):
-    held = _person.set(pid)  # a thread starts without knowing whose check it is
+def _rest(p, key, todo, rows):
+    """The result of a check. What there was no time for keeps what was found before, and is named in "left"."""
+    done = {r[key] for r in rows}
+    left = [x for x in todo if x not in done]
+    if not left:
+        return {"items": rows}
+    old = {x[key]: x for x in (load()["results"].get(p) or {}).get("items", []) if key in x}
+    _say(f"{'Stopped' if _run['stop'] else 'Time is up'}: {len(left)} of {len(todo)} left for the next scan")
+    return {"items": rows + [old[x] for x in left if x in old], "left": left}
+
+
+def _due(p, todo):
+    """What the last scan had no time for comes first."""
+    left = (load()["results"].get(p) or {}).get("left", [])
+    return sorted(todo, key=lambda x: x not in left)
+
+
+def _tools():
+    """Which programs this scan uses. The quick one has no time for them. The deep one uses all, but never sends your email
+    to a service that you switched off."""
+    use = load()["settings"]["tools"]
+    if _depth.get() == "quick":
+        return {**use, "sherlock": False, "maigret": False, "maigret_all": False, "userscanner": False}
+    return {**use, "sherlock": True, "maigret": True, "maigret_all": True} if _depth.get() == "deep" else use
+
+
+def _all(parts, browser=False, pid="", depth=""):
+    held, began_all = _person.set(pid), time.time()  # a thread starts without knowing whose check it is
+    _depth.set(depth)
     try:
         t = targets()
         jobs = {"passwords": [None], "breaches": t["emails"], "stealers": t["emails"], "copies": _gone_pages(load()), "accounts": t["emails"], "usernames": t["usernames"],
@@ -437,6 +525,9 @@ def _all(parts, browser=False, pid=""):
             _run["total"] = sum(len(jobs[p]) for p in parts)
             _run["parts"] = [{"id": p, "state": "waiting", "done": 0, "total": len(jobs[p])} for p in parts]
         for p in parts:
+            if _run["stop"]:
+                break
+            _until.set(began_all + QUICK_ENDS.get(p, QUICK_END) if depth == "quick" else 0.0)
             _part(p, "now")
             began = time.time()
             try:
@@ -447,7 +538,13 @@ def _all(parts, browser=False, pid=""):
                     _queue.clear()  # it would be the same for the others
                 _part(p, "skipped", str(e))
                 break
+            except Late:
+                _part(p, "skipped", f"{PARTS[p]}: no time was left in the quick scan")
+                continue
             except files.Bad as e:
+                if _run["stop"]:
+                    _part(p, "skipped")
+                    break
                 with _lock:
                     _run["errors"].append(f"{PARTS[p]}: {e}")
                 _part(p, "skipped", f"{PARTS[p]}: {e}")
@@ -475,6 +572,8 @@ def _all(parts, browser=False, pid=""):
         with _lock:
             _run["errors"].append("Something went wrong. Try again.")
     finally:
+        _depth.set("")
+        _until.set(0.0)
         with _lock:
             _run.update(running=False, step="", parts=[p if p["state"] == "done" else {**p, "state": "skipped"} for p in _run["parts"]])
         _person.reset(held)
@@ -483,10 +582,12 @@ def _all(parts, browser=False, pid=""):
 
 def _again(d, p, got, began):
     """What you marked as removed but this check really found again counts as correct again, and says so."""
+    left = got.get("left", [])
+    got = {"items": [x for x in got["items"] if x.get("email", x.get("username")) not in left or p == "mentions"]}  # only what was looked at now
     if p == "usernames":
-        found = {"account/" + s["url"] for x in got["items"] for s in x.get("sites", []) if s.get("found") is True}
+        found = {"account/" + s["url"] for x in got["items"] for s in x.get("sites", []) if s.get("found") is True and not s.get("old")}
     elif p == "accounts":
-        found = {"account/" + a["url"] for x in got["items"] for a in x.get("accounts", []) if a.get("found") is True}
+        found = {"account/" + a["url"] for x in got["items"] for a in x.get("accounts", []) if a.get("found") is True and not a.get("old")}
     elif p == "google":
         found = {"google/" + x["email"] for x in got["items"] if x.get("found")}
     elif p == "mentions":  # only a page that was opened after you said so: search results show pages long after they are gone
@@ -552,10 +653,15 @@ def _passwords(_):
 
 
 def _breaches(emails):
-    key, rows = load()["settings"].get("hibp_key", ""), []
+    key, rows, emails = load()["settings"].get("hibp_key", ""), [], _due("breaches", emails)
     for e in emails:
+        if _run["stop"]:
+            break
         _step(f"Looking for {e} in known leaks")
-        r = call("/email-breaches", {"email": e, "hibp_key": key})
+        try:
+            r = call("/email-breaches", {"email": e, "hibp_key": key})
+        except Late:
+            break
         rows.append({"email": e, "source": r["source"], "breaches": r["breaches"]})
         for b in r["breaches"]:
             _found(b["name"].lower(), "Email in a leak", " · ".join(x for x in (b["name"], str(b.get("date") or "")[:4]) if x),
@@ -563,7 +669,7 @@ def _breaches(emails):
         if not r["breaches"]:
             _say(f"{e} is in no known leak")
         _step("", 1)
-    return {"items": rows}
+    return _rest("breaches", "email", emails, rows)
 
 
 def stealer_key(x):
@@ -573,18 +679,23 @@ def stealer_key(x):
 
 def _stealers(emails):
     """Hudson Rock: was this email's password copied from a computer by a virus?"""
-    rows = []
+    rows, emails = [], _due("stealers", emails)
     for i, e in enumerate(emails):
+        if _run["stop"]:
+            break
         _step(f"Asking Hudson Rock if a virus copied passwords of {e}")
         if i:
             time.sleep(GAP)
-        rows.append({"email": e, "computers": call("/stealers", {"email": e}, 40)["computers"]})
+        try:
+            rows.append({"email": e, "computers": call("/stealers", {"email": e}, 40)["computers"]})
+        except Late:
+            break
         for x in rows[-1]["computers"]:
             _found("|".join((e, *stealer_key(x))), "Infected computer", x["computer"] or "Unknown computer", " · ".join(y for y in (e, x["date"][:4], x["virus"]) if y), bad=True)
         if not rows[-1]["computers"]:
             _say(f"{e} is not among the infected computers that Hudson Rock knows")
         _step("", 1)
-    return {"items": rows}
+    return _rest("stealers", "email", emails, rows)
 
 
 def _gone_pages(d):
@@ -596,6 +707,8 @@ def _copies(pages):
     """Does the Internet Archive still show what was removed?"""
     rows = []
     for i, (u, title) in enumerate(pages):
+        if _run["stop"]:
+            break
         _step("Looking for old copies in the Internet Archive")
         if i:
             time.sleep(GAP)
@@ -609,7 +722,7 @@ def _copies(pages):
         _step("", 1)
     if not pages:
         _say("Nothing is marked as removed yet, so there are no old copies to look for")
-    return {"items": rows}
+    return _rest("copies", "url", [u for u, _ in pages], rows)
 
 
 def old_copies(d):
@@ -619,11 +732,21 @@ def old_copies(d):
 
 
 def _accounts(emails):
-    more = load()["settings"]["tools"]["userscanner"] and (installed() or {}).get("userscanner")
-    rows = []
+    more = _tools()["userscanner"] and (installed() or {}).get("userscanner")
+    rows, emails = [], _due("accounts", emails)
+    before = {x["email"]: x for x in (load()["results"].get("accounts") or {}).get("items", [])} if _depth.get() == "quick" else {}
     for e in emails:
+        if _run["stop"]:
+            break
         _step(f"Looking where {e} shows")
-        row = {"email": e, "accounts": call("/email-accounts", {"email": e})["accounts"], "checked": "", "error": ""}
+        try:
+            row = {"email": e, "accounts": call("/email-accounts", {"email": e})["accounts"], "checked": "", "error": ""}
+        except Late:
+            break
+        if e in before:  # a quick scan does not ask user-scanner, so what it found earlier stays
+            have = {_site_key(a["url"]) for a in row["accounts"]}
+            row["accounts"] += [{**a, "old": True} for a in before[e]["accounts"] if a.get("by") and _site_key(a["url"]) not in have]
+            row["checked"] = before[e].get("checked", "")
         if more:
             _step(f"Looking for accounts of {e} with user-scanner (about 150 sites, a few minutes)")
             try:
@@ -636,9 +759,9 @@ def _accounts(emails):
         rows.append(row)
         for a in row["accounts"]:
             if a.get("found") is True:
-                _found(a["url"], "Your email shows here", a["site"], e, url=a["url"])
+                _found(a["url"], "Your email shows here", a["site"], e, url=a["url"], again=bool(a.get("old")))
         _step("", 1)
-    return {"items": rows}
+    return _rest("accounts", "email", emails, rows)
 
 
 def installed():
@@ -655,11 +778,20 @@ def _site_key(url):
 
 
 def _usernames(users):
-    use, have = load()["settings"]["tools"], installed() or {}
-    rows = []
-    for u in users:
+    from concurrent.futures import ThreadPoolExecutor
+    from contextvars import copy_context
+    quick, users = _depth.get() == "quick", _due("usernames", users)
+    use, have = _tools(), {} if quick else installed() or {}
+    before = {x["username"]: x for x in (load()["results"].get("usernames") or {}).get("items", [])} if quick else {}
+
+    def one(u):
+        if _run["stop"]:
+            return None
         _step(f"Looking for the username {u} on about 35 sites")
-        got = call("/username", {"username": u})
+        try:
+            got = call("/username", {"username": u})
+        except Late:
+            return None
         told = set()
         sites, checked, errors = {}, {"Built-in check": f"{len(got['sites'])} sites"}, []
 
@@ -677,6 +809,14 @@ def _usernames(users):
                 if s.get("tags"):
                     x["tags"] = s["tags"]
         add(got["sites"], "Built-in check")
+        if u in before:  # what only the other programs can find stays from the last deep scan
+            for s in before[u]["sites"]:
+                x = sites.get(_site_key(s["url"]))
+                if (x is None or x["found"] is not True) and set(s.get("by") or []) - {"Built-in check"}:
+                    sites[_site_key(s["url"])] = {**s, "old": True}
+                    if s["found"] is True:
+                        _found(s["url"], "Account found", s["site"], u, url=s["url"], again=True)
+            checked = {**{k: v if "earlier" in v else v + ", earlier" for k, v in before[u].get("checked", {}).items()}, **checked}
         if use.get("sherlock") and have.get("sherlock"):
             _step(f"Looking for the username {u} with Sherlock (about 400 sites)")
             try:
@@ -685,7 +825,7 @@ def _usernames(users):
                 checked["Sherlock"] = f"{r['checked']} sites"
             except files.Bad as e:
                 errors.append(f"Sherlock: {e}")
-        if use.get("maigret") and have.get("maigret"):
+        if use.get("maigret") and have.get("maigret") and not _run["stop"]:
             n = "over 10,000" if use.get("maigret_all") else "500"
             _step(f"Looking for the username {u} with Maigret ({n} sites, this can take a while)")
             try:
@@ -694,9 +834,14 @@ def _usernames(users):
                 checked["Maigret"] = f"{n} sites"
             except files.Bad as e:
                 errors.append(f"Maigret: {e}")
-        rows.append({"username": u, "sites": list(sites.values()), "by_hand": got["by_hand"], "checked": checked, "errors": errors})
         _step("", 1)
-    return {"items": rows}
+        return {"username": u, "sites": list(sites.values()), "by_hand": got["by_hand"], "checked": checked, "errors": errors}
+    if quick:  # three at a time
+        with ThreadPoolExecutor(3) as pool:
+            rows = list(pool.map(lambda job: job[0].run(one, job[1]), [(copy_context(), u) for u in users]))
+    else:
+        rows = [one(u) for u in users]
+    return _rest("usernames", "username", users, [r for r in rows if r])
 
 
 def _google(emails):
@@ -707,6 +852,8 @@ def _google(emails):
         raise files.Bad("GHunt is not signed in to Google yet. See the README, “GHunt sign-in”.")
     rows = []
     for e in emails:
+        if _run["stop"]:
+            break
         _step(f"Looking for a Google account behind {e} with GHunt")
         try:
             rows.append({"email": e, **call("/ghunt", {"email": e}, 330)})
@@ -717,7 +864,7 @@ def _google(emails):
         except files.Bad as x:
             rows.append({"email": e, "found": None, "error": str(x)})
         _step("", 1)
-    return {"items": rows}
+    return _rest("google", "email", emails, rows)
 
 
 def _known(d):
@@ -749,6 +896,8 @@ def _look(urls, who, t, s, known=None, tell=True, had=()):
             todo.append(u)
 
     def one(u):
+        if tell and _run["stop"]:
+            return u, {"on": "unknown", "why": "The scan was stopped before this page was opened.", "page_title": "", "shows": [], "also": []}
         try:
             r = call("/page", {"url": u, "names": who, "terms": terms[:60], "also": also}, 60)
             r["shows"] = list(dict.fromkeys(secret[a] for a in r.get("also", []) if a in secret))
@@ -868,6 +1017,8 @@ def _mentions(jobs):
     news = list(dict.fromkeys(news))[:20]
     _more(len(news))
     for i, q in enumerate(news):
+        if _run["stop"]:
+            raise files.Bad("the scan was stopped.")  # nothing was searched yet, so what was found before stays
         _step(f"Searching the news for {q}")
         try:
             add("News", call("/news", {"query": q})["results"])
@@ -877,6 +1028,9 @@ def _mentions(jobs):
             break
         _step("", 1)
     for i, (q, region) in enumerate(jobs):
+        if _run["stop"]:
+            late, left = f"You stopped the scan after {i} of {len(jobs)} searches. The next one starts with the rest.", jobs[i:]
+            break
         for again in (False, True):
             _step(f"Searching the web for {q}")
             try:
@@ -900,7 +1054,7 @@ def _mentions(jobs):
             break
         _step("", 1)
     key = d["settings"].get("search_key", "")
-    if s["service"] and key:
+    if s["service"] and key and not _run["stop"]:
         for q in list(dict.fromkeys(q for q, _ in jobs if any(n in q for n in who)))[:20]:
             _step(f"Searching with your own key for {q}")
             try:
@@ -908,7 +1062,7 @@ def _mentions(jobs):
             except files.Bad as e:
                 add(q, [], str(e))
                 break
-    if s["podcasts"]:
+    if s["podcasts"] and not _run["stop"]:
         for n in who:
             _step(f"Looking for {n} in podcasts")
             try:

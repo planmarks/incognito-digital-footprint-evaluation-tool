@@ -247,28 +247,36 @@ async function mbxTake(chosen) {  // one file after another. What was read of th
   const more = s && [s.users && hhMany(s.users, "new username"), s.emails && hhMany(s.emails, "email address", "email addresses") + " not in the settings"].filter(Boolean).join(" and ");
   mbx.busy = false; mbx.bad = !read && !!bad.length;
   mbxTell([mbx.stop ? `Stopped.${read ? "" : " Nothing was saved."}` : read ? "Finished." : "", read && `${hhMany(read, "mailbox", "mailboxes")} with ${incNum(mails)} mails read.`,
-    s && `In all your mailboxes together: ${hhMany(s.sure, "website")} with an account and ${hhMany(s.subs, "subscription")} you can leave.`, more && `Also ${more}: look in the Dossier.`,
+    s && `In all your mailboxes together: ${hhMany(s.sure, "website")} with an account and ${hhMany(s.subs, "subscription")} you can leave.`, more && `Also ${more}: look under New Scan and in the Dossier.`,
     bad.length && `Not read: ${bad.join(" ")}`, read && !mbx.stop && "You can delete the files that were read: they hold all your mail."].filter(Boolean).join(" "));
-  if (who === incPerson && tab === "incognito") { await dosFresh(); $("inc-mailbox")?.replaceWith(mbxPanel(dos.d)); nwsLoad(); }
+  if (who === incPerson && tab !== "settings") { await dosFresh(); $("inc-mailbox")?.replaceWith(mbxPanel(dos.d)); nwsLoad(); }
 }
 function mbxPanel(d) {
-  const p = el("section", undefined, "panel hh"), r = d.results.mailbox, head = el("div", undefined, "inc-head"), title = el("div"), bar = el("div", undefined, "inc-bar");
+  const p = el("section", undefined, "panel hh"), r = d.results.mailbox, bar = el("div", undefined, "inc-bar");
   p.id = "inc-mailbox";
-  title.append(el("h2", "Forgotten accounts"), el("p", r ? `${hhMany(r.items.filter((x) => x.sure).length, "website")} where ${incPerson ? incFirst() + " has" : "you have"} or had an account. Read on ${dosDay(r.time)} from ${incNum(r.mails)} mails.`
-    : incYou("Which websites have written to you over the years? Your old mail knows."), "hint"));
-  bar.append(...mbxPick(r ? "Add more mailboxes" : "Choose mailbox files"));
+  const about = (r ? `${hhMany(r.items.filter((x) => x.sure).length, "website")} where ${incPerson ? incFirst() + " has" : "you have"} or had an account. Read on ${dosDay(r.time)} from ${incNum(r.mails)} mails.`
+    : incYou("Which websites have written to you over the years? Your old mail knows."));
+  bar.append(...mbxPick(r ? "Upload mailboxes" : "Choose mailbox files", ""));
   if (r) bar.append(incSmall("Clear this list", async () => {
     if (!await question({ title: "Clear the list?", text: "The list of senders and the saved mails are deleted, and usernames found in them leave the dossier. Your marks stay, and you can read the mailbox again.", ok: "Clear", danger: true })) return;
     try { await post(incUrl("/mailbox/clear"), {}); mbx.note = ""; await dosFresh(); $("inc-mailbox")?.replaceWith(mbxPanel(dos.d)); } catch (e) { await question({ title: "Not cleared", text: e.message, ok: "OK" }); }
   }));
-  head.append(title, bar); p.append(head, mbxStatus(), ...mbxBoxes(r));
+  p.append(vwHead("Usernames in mailboxes", about, el("span", r ? incWhen(r.time) : "Not read yet", "hint when")), mbxStatus(), ...mbxBoxes(r), mbxHow(!r));
+  mbxSenders(p, d, r);
+  p.append(bar); bar.classList.add("foot");
+  return vwFold(p, !!r && r.items.some((x) => x.sure && !d.marks["account/https://" + x.host]));
+}
+function mbxHow(open) {
   const how = el("details"), ol = el("ol"); how.append(el("summary", "How to get the mailbox file"), ol);
   const g = el("li", "Gmail: open "); g.append(incLink("Google Takeout", "https://takeout.google.com/"), " and choose only Mail. Google sends a link when it is ready, which can take hours. Unpack the .zip and choose the file that ends with .mbox. If there are several, choose them all together.");
   ol.append(g, el("li", "Outlook, Apple Mail and others: add the account to the free program Thunderbird. It keeps each folder as a mailbox file without an ending; its Help menu, Troubleshooting Information, shows the profile folder. Choose the file named INBOX."),
     el("li", "Several mail accounts: choose all files at once with Ctrl, or add them one after another. The lists are joined, and what you tagged stays."),
     el("li", "The file is read in this browser. The names of the websites, dates and numbers are saved, and up to 4 mails about each account so you can read them: the welcome and the confirmation first. They stay on this computer, not encrypted. Clear this list deletes them."));
-  how.open = !r; p.append(how);
-  if (!r) return p;
+  how.open = open;
+  return how;
+}
+function mbxSenders(p, d, r) {
+  if (!r) return;
   const line = (x, sure) => {
     const u = "account/https://" + x.host, row = el("div", undefined, "item inc-row"), t = el("span", x.name && x.name.toLowerCase() !== x.host ? `${x.name} (${x.host})` : x.host), old = Date.now() - Date.parse(x.last) > 2 * 365 * 864e5;
     t.append(el("small", [`last mail ${incDate(x.last)}`, `first ${incDate(x.first)}`, hhMany(x.n, "mail"), x.why.map((w) => MBX_SAYS[w]).join(", "), x.users?.length && "username " + x.users.join(", ")].filter(Boolean).join(" · "), sure && old ? "hh-bad" : ""));
@@ -280,8 +288,6 @@ function mbxPanel(d) {
   p.append(...mbxUsers(d, r));
   if (yes.length && !yes.some((x) => x.kept)) p.append(el("p", "This list was made before mails were kept. Read the mailbox again to see the mails and the usernames in them.", "hint"));
   else if (yes.length && !yes.some((x) => x.sent)) p.append(el("p", "Read the mailbox again to also find old email addresses of yours.", "hint"));
-  if (yes.length) p.append(el("h3", "They welcomed you, or wrote about a password or a sign-in"), el("p", "The longest silent ones come first. A false mail can also claim to be about your account, so open the site yourself and not from an old mail.", "hint inc-src"), ...part(yes, true, 8));
-  else p.append(el("p", "No mail about an account was found."));
+  if (yes.length) { const w = el("details"); w.open = true; w.append(el("summary", "They welcomed you, or wrote about a password or a sign-in"), el("p", "The longest silent ones come first. A false mail can also claim to be about your account, so open the site yourself and not from an old mail.", "hint inc-src"), ...part(yes, true, 8)); p.append(w); } else p.append(el("p", "No mail about an account was found."));
   if (no.length) { const x = el("details"); x.append(el("summary", `${hhMany(no.length, "other sender")}: newsletters, shops and people`), el("p", "Mark one Correct if you have an account there. Then it is in the report too.", "hint inc-src"), ...part(no, false, 15)); p.append(x); }
-  return p;
 }

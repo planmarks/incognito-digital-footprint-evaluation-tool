@@ -20,7 +20,8 @@
   function draw(locked) {
     root.textContent = "";
     const b = button("", () => { open = !open; ring = false; draw(); }, "bell-btn" + (ring ? " ring" : ""));
-    b.append(mk("span", "🔔", "bell-icon"));
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"), path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("class", "bell-icon"); svg.setAttribute("aria-hidden", "true"); path.setAttribute("d", "M6 17V11a6 6 0 0 1 12 0v6l1.500 1.500h-15zM10 21a2.200 2.200 0 0 0 4 0"); svg.append(path); b.append(svg);
     if (locked) return;
     b.setAttribute("aria-label", items.length ? `Notifications: ${items.length}` : "Notifications: none");
     b.setAttribute("aria-expanded", open);
@@ -39,7 +40,7 @@
           button("10 min", () => act("/api/notification/snooze", { id: x.id, minutes: 10 }), "small"),
           button("1 hour", () => act("/api/notification/snooze", { id: x.id, minutes: 60 }), "small"),
           button("Tomorrow", () => act("/api/notification/snooze", { id: x.id, tomorrow: true }), "small"));
-        acts.append(button("Open", () => { open = false; draw(); go(x.tab); }, "small"));
+        acts.append(button("Open", () => { open = false; draw(); go(x.kind === "back" ? "dossier" : /^(letter|home)/.test(x.kind) ? "tools" : "dashboard"); }, "small"));
         row.append(acts);
         p.append(row);
       }

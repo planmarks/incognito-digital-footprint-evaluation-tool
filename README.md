@@ -72,6 +72,34 @@ All three ports answer only on this computer. The installer checks the walls and
 **The bell** shows letters without an answer, removed things that were found again and news from the home network check.
 On Ubuntu they also come as desktop notifications. Settings > Notifications can hide the titles or turn them off.
 
+## The pages
+
+| Page | What is there |
+|---|---|
+| **Dashboard** | The numbers of the last checks, your network, and the statistics |
+| **New Scan** | Quick Scan, Deep Scan and Advanced, the live view, and every result to mark. Mailboxes and newsletters are at the bottom |
+| **Extra tools** | Home network and devices, business presence, data brokers, removal from search results, letters to other websites |
+| **Dossier** | The map, the platforms and the report |
+| **Settings** | What to look for, the password vault, the family, how scans are done, and notifications |
+
+The page follows the light or dark setting of your computer.
+
+### Quick Scan and Deep Scan
+
+| | Quick Scan | Deep Scan |
+|---|---|---|
+| Checks | Passwords, leaks, infected computers, email traces, and a short username check on about 35 sites | Everything in the table below |
+| Programs | None of the slow ones | Sherlock, Maigret with all of its over 10,000 sites, user-scanner and GHunt |
+| Time | At most two minutes for each person | Can take hours with many usernames |
+
+- What a quick scan has no time for is named on the result's card, and the next scan starts with it. Accounts that an earlier deep scan found stay.
+- **Stop** in the live view ends a scan. What was found until then is kept.
+- user-scanner and Hudson Rock get your emails. If you switch them off in **Settings > Scans**, no scan uses them, not even a deep one. The other switches there
+  are for the weekly check and for **Check again** on one card.
+- **Advanced** is where you upload mailboxes.
+- The blue dot on the card with the name chooses whose details are shown and scanned: you, a family member, or everyone for one scan.
+- The numbers next to it say how many emails, usernames and so on there are to scan for. Click one to change them.
+
 ## What it does
 
 **Settings** holds what to look for: your name, emails, phone numbers, usernames, profiles, and where you worked or studied. All of it is optional.
@@ -80,7 +108,7 @@ On Ubuntu they also come as desktop notifications. Settings > Notifications can 
 10 characters). The file is encrypted (scrypt and AES-GCM). It locks after 15 minutes without use and when you sign out.
 After 5 wrong tries it waits a minute. If you forget the vault password, nobody can open it.
 
-**The overview** checks where your details show up online, with free tools:
+**A scan** checks where your details show up online, with free tools:
 
 | Check | What is sent, and where |
 |---|---|
@@ -98,19 +126,19 @@ After 5 wrong tries it waits a minute. If you forget the vault password, nobody 
 The page has no internet, so the online part runs in a small helper, `incognito-check` (port 8092, this computer only).
 It has internet but cannot see any files, and only the page has its key. Sherlock, Maigret, GHunt, user-scanner, theHarvester
 and SpiderFoot are free open-source programs; the installer puts each in its own folder under `/opt/incognito/osint`, and they run inside the same helper.
-Choose which ones to use in Incognito's settings.
+Choose which ones the weekly check uses in **Settings > Scans**.
 
 ### Live view
 
-When a check starts, by hand or by the weekly timer, the box under "Incognito" opens: a radar with an icon for each check, the newest
+When a check starts, by hand or by the weekly timer, the box on **New Scan** shows it: a radar with a dot for each check (blue at work, green done, red skipped), the newest
 finding, a log and a bar for each check. Each finding is shown as soon as it is confirmed, for about 2.5 seconds, faster when many wait.
 Hold the mouse on it to keep it there. Red is a leak, blue a public trace. Pages known from an earlier check are counted in
 the log, not shown one by one again. Passwords are never shown, only where they are used. The live view is kept in memory only
-and folds to one line after Incognito restarts; the results themselves are saved as before.
+and is empty after Incognito restarts; the results themselves are saved as before.
 
 ### Correct or false, the dossier and the report
 Every finding has two buttons: **Correct** and **False**. A username that found many sites can be marked all at once. False hits
-stop counting and leave the dossier; click the same button again to undo. The findings are under **Details**, one line per check.
+stop counting and leave the dossier; click the same button again to undo. The findings are on **New Scan** under **Review results**, one card per check. Cards with something to look at are open.
 
 Accounts, Google accounts and pages have a third button, **Removed**, for what was about you and has been taken down. It leaves the numbers, the
 map and the to-do list, and stays in the report under **Removed** with the date. If a later check finds it again, it goes back to **Correct** with a
@@ -123,7 +151,7 @@ To learn which of your passwords leaked, put them in the password vault and run 
 To learn exactly what a company lost about you, press **Ask what leaked** next to the leak, on the map or in the report. The letter names the breach, asks for
 a copy of your data (Article 15 of the GDPR) and asks which of it leaked and how passwords were protected. Only your name and the emails that were in that
 leak are ticked. Find the company's privacy address on its website, write it in, send the letter from your own mail program and press **I sent it**.
-The deadline is counted under **Letters to other websites**. Leaks that are lists from many places have no button, because there is no company to ask.
+The deadline is counted under **Extra tools > Removal letters to other websites**. Leaks that are lists from many places have no button, because there is no company to ask.
 
 - **Dossier > Map** draws the person, their details, and the accounts, leaks and pages each one led to. Filled circles are marked correct,
   dashed ones are not looked at yet. Blue dashed lines are connections Incognito worked out itself: the same company in a leak and an
@@ -132,18 +160,18 @@ The deadline is counted under **Letters to other websites**. Leaks that are list
   the username, and **maybe** when only the website is the same.
   Click a circle for more, drag to move, hide kinds with the buttons above.
 - **New details to look at** lists emails and usernames that are tied to your accounts but are not in the settings, such as an old address. They come from
-  the mails under **Forgotten accounts** (whom a mail was sent to, or what it says) and from public profiles that Maigret read. Each says where it was found and with which
+  the mails under **Usernames in mailboxes** (whom a mail was sent to, or what it says) and from public profiles that Maigret read. Each says where it was found and with which
   of your details. **Correct** draws it on the map with its accounts and puts it in the report, **False** leaves it out. Both can be changed later under **Details you looked at**.
 - **Dossier > Platforms** sorts the websites with your accounts by type, such as games, shops or social media. Open a type to see each website, which username or email
   led to it, and its **Correct**, **False** and **Removed** buttons. False and removed accounts are left out, and **Only correct** hides those not looked at yet. The same numbers are
-  in the chart **Where your accounts are** among the statistics, with **Social media** next to it in a column of its own that names each platform, and the report's PDF lists the confirmed ones. About 300 known websites are sorted by a built-in list, others by the
+  in the chart **Where your accounts are** on the Dashboard, with **Social media platforms** next to it, which counts your accounts on each one, and the report's PDF lists the confirmed ones. About 300 known websites are sorted by a built-in list, others by the
   labels Maigret gives them (from the next check of usernames on); the rest are under **Other**. A leak alone does not count as an account.
 - **Dossier > Report** uses only what you marked correct. It lists what to do, the most urgent first, with a box to tick, and what others
   can find out. **Save as PDF (A4)** or **Open to print** gives the whole report on paper, with boxes to tick by hand.
 - Each person has their own. It is all worked out on this computer; nothing goes online.
 
 ### More details for the search
-Incognito's **Settings > My details** (or the name of the family member you have chosen) holds more fields. All are optional.
+Incognito's **Settings > More details** (or the name of the family member you have chosen) holds more fields. All are optional.
 
 | Field | What it is used for | Sent online |
 |---|---|---|
@@ -180,7 +208,7 @@ mail program** fills in a new email there, and you press Send. Without a mail pr
   credit companies may keep what the law lets them keep, but must tell you why.
 - Read the letters before you send them. They are not legal advice.
 
-### Letters to other websites
+### Removal letters to other websites
 **Write a letter** does the same for any website or company. Pages in the report, leaks, forgotten accounts and old copies have their own button, which fills in
 the address. Press **I sent it** after sending: the letter is listed here with its deadline, and the reminder and the complaint come as above. **They did it**
 closes it, and so does marking the page or account **Removed**.
@@ -204,15 +232,15 @@ online. Both take requests only through their own form, so Incognito writes the 
 A page that was taken down may still be in the Internet Archive. The check looks for each page you marked **Removed**, and **Letter to the Archive** asks to
 exclude the copies. The Archive looks at each request and promises nothing beforehand, so no complaint is offered after the reminder.
 
-### Forgotten accounts
+### Usernames in mailboxes
 Your old mail knows where you once signed up. Incognito reads a copy of your mailbox and lists the websites that welcomed you, asked you to confirm your email, or
 wrote about a password or a sign-in. The longest silent ones come first.
 
 1. Gmail: open [takeout.google.com](https://takeout.google.com/), press **Deselect all**, tick only **Mail**, and create the export. The link can take hours.
    Other mail: add the account to Thunderbird, which keeps each folder as a mailbox file.
 2. Unpack the `.zip`. The file ends with `.mbox`.
-3. In Incognito press **Choose mailbox files**. Large mailboxes are fine; keep the page open until it says **Finished**. If you have several mail accounts, choose
-   all files at once with Ctrl, or press **Add more mailboxes** later, here or under **Newsletters**. The lists are joined, your marks and tags stay, and
+3. In Incognito press **New Scan > Advanced > Upload mailboxes**. Large mailboxes are fine; keep the page open until it says **Finished**. If you have several mail accounts, choose
+   all files at once with Ctrl, or add more later the same way. The lists are joined, your marks and tags stay, and
    **mailboxes read so far** shows which ones are in. Single mails (`.eml`) work too; many of them can be chosen together.
 4. Press **Read mails** next to a website to see what it wrote: the sender's full address, the subject and the text.
 5. Mark what is still yours as **Correct**, and use **Deletion letter**, or delete the account on the site itself.
@@ -229,7 +257,7 @@ wrote about a password or a sign-in. The longest silent ones come first.
 - Words are recognised in English, Estonian, Russian and Finnish, with a few in German, Swedish and French. Other senders are listed separately.
 
 ### Newsletters
-When the mailbox file is read under **Forgotten accounts**, Incognito also lists every sender that lets you unsubscribe, below it under **Newsletters**. A list read before this
+When a mailbox file is read, Incognito also lists every sender that lets you unsubscribe, below it under **Newsletters**. A list read before this
 was added has none, so read the mailbox once more.
 
 1. Tag each sender **Keep** or **Unwanted**. With the search box you can tag all senders that fit at once. After several mailboxes, the list next to it shows one of your
@@ -252,7 +280,7 @@ was added has none, so read the mailbox once more.
 - Links in the text are recognised by words in English, Estonian, Russian, Finnish, German, Swedish and French. Up to 8 mails of a sender without a standard link are looked through.
 - The links hold a code that belongs to you. They are in a hidden file in **About me**, not encrypted, and are only sent to the sender's own address. **Clear this list** deletes them.
 
-### My companies online
+### Business presence
 Takes the domains from the companies in **Settings** (website or email; Gmail and the like are left out) and shows what strangers can find: forgotten or internal
 addresses, public work emails, domains that look almost the same, and public code that names you. Your own website is not opened or tested. The first time you
 confirm that the domain is yours. It can take 20 minutes for each. Press **It is fine** for what is meant to be public; the next check marks what is new.
@@ -265,9 +293,9 @@ It uses two programs that the installer adds, and works with either one:
 | SpiderFoot | Its last change was in November 2023. It needs old parts, so it gets a Python 3.11 of its own and runs only inside the helper, which sees no files |
 
 ### Home network and devices
-In Incognito, below Data brokers, when your own results are shown. It belongs to the whole home, and its tasks are in your own report.
+Under **Extra tools**, when your own results are shown. Its numbers are also on the Dashboard, under **Your network**. It belongs to the whole home, and its tasks are in your own report.
 
-**Network > Check my home network** asks first if the network you are on is yours, and remembers the router. It takes about a minute and shows:
+**Network > Check** asks first if the network you are on is yours, and remembers the router. It takes about a minute and shows:
 
 | What | How |
 |---|---|
@@ -277,11 +305,11 @@ In Incognito, below Data brokers, when your own results are shown. It belongs to
 | Wi-Fi | Open, old (WEP, WPA1) or good protection, and another open Wi-Fi with your Wi-Fi's name |
 
 - It never signs in, never tries a password and changes nothing. On any other network than the one you confirmed, it does nothing.
-- Press **I know it** next to your own devices. A device that you do not know stays marked. Phones often hide their real address, so they may show up as new.
+- Press **I know it** next to your own devices. A device that you do not know stays marked; **Unknown device** takes your answer back. Phones often hide their real address, so they may show up as new.
 - Devices that sleep can be missing, and so are devices on a guest Wi-Fi. Doors opened by hand in the router are not seen; look at them in the router.
 - **Look from the internet** asks ipify.org for your internet address and Shodan what it already knows about it. Only when you press it.
-- **Find my Wi-Fi on the public map** asks WiGLE, a map made by volunteers, if and where your Wi-Fi was recorded, and when last. Only when you press it. If it is
-  there, **Ask WiGLE to delete it** opens a ready email that you send.
+- **Find my Wi-Fi on public map** asks WiGLE, a map made by volunteers, if and where your Wi-Fi was recorded, and when last. Only when you press it. If it is
+  there, **Request removal** opens a ready email that you send.
 
 To use WiGLE: make a free account at [wigle.net](https://wigle.net), open [wigle.net/account](https://wigle.net/account), and copy the text called "Encoded for use" into
 the window. The BSSID is your Wi-Fi's hardware address; the network check fills in the one this computer uses. Your router has another for each band. The key is
@@ -301,9 +329,9 @@ access to your files. The flaw lists are read by the online helper, which gets o
 Incognito's **Settings > Family** holds the details of people you check for, up to 12: full name, emails, phone numbers, usernames, words about them,
 social media links and an address for the letters. They do not need an account. Ask them first; the form has a box for that.
 
-- With someone in the list, buttons at the top choose whose results you see: **Me** or a name. **Check everything**, the settings for finding pages,
+- The blue dot on the card with the name chooses whose results you see. The scans, the settings for finding pages,
   data brokers, letters and **Search in your own browser** then work for that person.
-- **Check several** checks the people you tick, one after another. The weekly check takes everyone.
+- **Everyone** under the blue dot scans all of you once, one after another. The weekly check takes everyone too.
 - Each person's results are in their own file. **Remove** deletes their details and results.
 - Passwords are only checked for you, because the vault is yours. Keys, the choice of programs and the weekly check are shared.
 - Anyone who can open Incognito on this computer sees everybody's results. Their details go online in the same way as yours (the tables here say where).
@@ -313,7 +341,7 @@ social media links and an address for the letters. They do not need an account. 
 A news article may name you once, far down in the text, so one plain search does not show it. Incognito therefore makes several
 narrow searches, opens each page found (up to 150 in one check) and looks for the name in it. You see each page once, with the passage that names you.
 
-| In Incognito's Settings | What it does |
+| In Settings > Scans | What it does |
 |---|---|
 | Words about you | Employer, school, town, a show or project. The biggest help: they find more pages and tell you from others with your name. The first 6 are searched for. |
 | Sites to look in | Each is searched on its own for your name. At first Postimees, Delfi, ERR and Õhtuleht. |
@@ -392,12 +420,16 @@ Files have the same names and places as in Local AI, so a fix can be carried fro
 
 | Files | Compared with Local AI |
 |---|---|
-| `private/` incognito, incognito_api, household, company, letters, delist, dossier, mailbox, newsletters, platforms, vault; the page scripts with those names | The same, apart from names, addresses and ports. Contacts and topic buttons are left out |
-| `app/` lan, netguard, pages, emailscan, auth; `space.css`, `style.css` | The same, apart from names and ports |
-| `app/` check, search, config, notifier; `private/` business, files, pdf, notify; `space.js`, `bell.js` | Shortened to what Incognito needs |
-| `private/main.py`, `private/bring.py`, `settings.js`, `index.html`, `start.py`, `install.sh` | Written for this version |
+| `private/` household, company, letters, delist, dossier, mailbox, newsletters, platforms | The same, apart from names, addresses and ports. Contacts and topic buttons are left out |
+| `private/` incognito, incognito_api, vault | Also have Quick Scan, Deep Scan, Stop and the numbers of what there is to scan for |
+| `app/` lan, netguard, pages, emailscan, auth | The same, apart from names and ports |
+| `app/` check, search, config, notifier; `private/` business, files, pdf, notify | Shortened to what Incognito needs. `check` can also stop a scan's programs |
+| `private/web/` | A design of its own since 24/12/2026: `views.js`, `style.css` and the fonts are new, and the other scripts were changed to fit. Carry fixes over by hand |
+| `private/main.py`, `private/bring.py`, `start.py`, `install.sh` | Written for this version |
 
 Settings start with `INCOGNITO_` here and with `LOCALAI_` there. The vault files are the same in both.
+
+The font is Inter by Rasmus Andersson, under the SIL Open Font License (`private/web/fonts/Inter-LICENSE.txt`). It is loaded from your computer, not from the internet.
 
 ## Tests
 

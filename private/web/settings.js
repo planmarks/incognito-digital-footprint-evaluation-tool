@@ -69,17 +69,28 @@ window.addEventListener("beforeunload", (ev) => { if (setDirty || vaultDirty || 
 
 // ---------- settings
 
-const SETS = { about: "About me", firms: "Companies", vault: "Password vault", tell: "Notifications" };
+const SETS = { about: "About me", details: "More details", firms: "Companies", vault: "Password vault", family: "Family", checks: "Scans", tell: "Notifications" };
 let setShown = "about";  // one part of the settings shows at a time; what is typed in the others stays
 async function showSettings() {
-  if (setDirty || vaultDirty) return;  // typed but not saved: keep it on the screen
+  if (setDirty || vaultDirty) { showSet(setShown); return; }  // typed but not saved: keep it on the screen
   const [m, n] = await Promise.all([get("/api/me"), get("/api/notify/settings")]), box = $("settings"), bar = el("div", undefined, "seg"), vault = vaultPanel();
   vault.dataset.part = "vault";
   bar.setAttribute("role", "tablist"); bar.setAttribute("aria-label", "Settings");
   for (const [k, name] of Object.entries(SETS)) { const t = btn(name, () => showSet(k)); t.dataset.set = k; t.setAttribute("role", "tab"); bar.append(t); }
   box.replaceChildren(bar, personal(m), vault, telling(n));
+  await showScanSets();
+}
+async function showScanSets() {  // the parts that come from Incognito: more details, the family and how scans are done
+  const d = await get(incUrl("")), box = $("settings"), first = incPerson ? incFirst() : "";
+  dos.d = d; incFamily = d.family; incSocial = d.social_names;
+  box.querySelectorAll("[data-mine]").forEach((x) => x.remove());
+  for (const [k, title, body] of [["details", first ? "More details of " + first : "More details", dosDetailsTab(d)], ["family", "Family", incFamilyTab()], ["checks", first ? "Scans for " + first : "Scans", incSettingsTab(d)]]) {
+    const p = el("div", undefined, "panel"); p.dataset.part = k; p.dataset.mine = "1"; p.append(el("h2", title), body); box.append(p);
+  }
   showSet(setShown);
 }
+function openSettings(k) { setShown = k; go("settings"); }
+const showAgain = () => (tab === "settings" ? showScanSets() : showIncognito());  // after something was saved
 function showSet(k) {
   setShown = k;
   for (const t of $("settings").querySelectorAll("[data-set]")) t.setAttribute("aria-selected", t.dataset.set === k);

@@ -347,15 +347,24 @@ def _ghunt_signed_in():
     return (_home() / ".malfrats/ghunt/creds.m").is_file()
 
 
+_scans = set()  # the programs of a scan that are at work
+
+
 def _run(cmd, out_dir, seconds):
     """(exit code, last lines of output). The program gets a clean environment and an empty folder."""
     import subprocess
     env = {"HOME": str(_home()), "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "PYTHONIOENCODING": "utf-8", "NO_COLOR": "1", "TERM": "dumb"}
+    p = subprocess.Popen([str(c) for c in cmd], cwd=out_dir, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL)
+    _scans.add(p)
     try:
-        r = subprocess.run([str(c) for c in cmd], cwd=out_dir, env=env, capture_output=True, timeout=seconds, stdin=subprocess.DEVNULL)
+        out, err = p.communicate(timeout=seconds)
     except subprocess.TimeoutExpired:
+        p.kill()
+        p.wait()
         raise HTTPException(504, "It took too long and was stopped.")
-    return r.returncode, (r.stdout + r.stderr).decode("utf-8", "replace")[-2000:]
+    finally:
+        _scans.discard(p)
+    return p.returncode, (out + err).decode("utf-8", "replace")[-2000:]
 
 
 def _run_all(cmd, cwd, seconds, env):
@@ -393,6 +402,15 @@ def tools(_: Nothing):
     return {"sherlock": bool(_bin("sherlock")), "maigret": bool(_bin("maigret")), "ghunt": bool(_bin("ghunt")),
             "userscanner": bool(_bin("user-scanner")), "harvester": bool(_bin("theHarvester")), "spiderfoot": _spiderfoot() is not None,
             "ghunt_signed_in": bool(_bin("ghunt")) and _ghunt_signed_in()}
+
+
+@app.post("/stop")
+def stop(_: Nothing):
+    """Ends the programs of a scan that are at work."""
+    now = list(_scans)
+    for p in now:
+        p.kill()
+    return {"stopped": len(now)}
 
 
 class Tool(BaseModel):

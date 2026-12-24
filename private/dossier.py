@@ -180,7 +180,7 @@ def findings(d, t):
                 add("account", a["url"], ["email:" + x["email"]], title=a["site"], url=a["url"], host=_host(a["url"]), info={})
     for x in items("usernames"):
         for s in x.get("sites", []):
-            if s.get("found") is True:
+            if s.get("found") is True or (s.get("found") is None and marks.get(_key("account", s["url"])) in ("me", "gone")):  # no clear answer, but you looked
                 add("account", s["url"], ["user:" + x["username"]], title=s["site"], url=s["url"], host=_host(s["url"]), info=s.get("info") or {}, tags=s.get("tags") or [],
                     sub="; ".join(f"{k}: {v}" for k, v in (s.get("info") or {}).items()))
     from .mailbox import same_email

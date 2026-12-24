@@ -1,0 +1,136 @@
+"use strict";
+// The four pages of Incognito (Dashboard, New Scan, Extra tools, Dossier): their titles, whose results they show, starting a scan,
+// and the cards that fold. Loaded after incognito.js and uses its helpers. Names start with vw.
+const VW_PAGES = ["dashboard", "scan", "tools", "dossier"];
+let vwAll = false;  // the next scan is for everyone
+
+function vwPage(k, ...parts) {
+  const x = el("div", undefined, "view"); x.dataset.view = k; x.hidden = tab !== k; x.append(...parts.filter(Boolean));
+  return x;
+}
+function vwTitle(text, sub, ...pills) {
+  const x = el("div", undefined, "page-head"), row = el("div", undefined, "page-title");
+  row.append(el("h1", text), ...pills); x.append(row, el("p", sub, "page-sub"));
+  return x;
+}
+function vwAgo(t) {  // "2 days ago"
+  if (!t) return "never";
+  const m = Math.max(0, Math.round((Date.now() / 1000 - t) / 60)), say = (n, w) => `${n} ${w}${n === 1 ? "" : "s"} ago`;
+  if (m < 1) return "just now";
+  if (m < 60) return say(m, "minute");
+  if (m < 1440) return say(Math.round(m / 60), "hour");
+  return m < 2880 ? "yesterday" : say(Math.floor(m / 1440), "day");
+}
+
+// ---------- the top of Dashboard and New Scan: the scans, whose details are used, and how many of each there are
+function vwTop(d, k) {
+  const last = Math.max(0, ...INC_ORDER.map((p) => d.results[p]?.time || 0)), quick = btn("Quick Scan", () => vwScan("quick"), "pill blue"), deep = btn("Deep Scan", () => vwScan("deep"), "pill purple");
+  quick.title = "Passwords, leaks, infected computers, email traces and a short username check. Up to two minutes" + (vwAll ? " for each person" : ""); deep.title = "Every check with every tool, to its full extent. This can take hours";
+  const head = vwTitle(k === "scan" ? "New Scan" : "Dashboard", "Last checked: " + vwAgo(last), quick, deep, ...(k === "scan" ? [btn("Advanced", vwAdvanced, "pill")] : [])), row = el("div", undefined, "who");
+  row.append(vwCard(d), vwCounts(d)); head.append(row, ...vwNeeds(d));
+  return head;
+}
+function vwCard(d) {
+  const x = el("div", undefined, "who-card"), t = d.targets, dot = el("button", undefined, "who-dot"), born = incDate(d.details.born).replaceAll("/", ".");
+  dot.type = "button"; dot.setAttribute("aria-label", "Choose whose details are used"); dot.title = "Choose the person"; dot.setAttribute("aria-haspopup", "true"); dot.setAttribute("aria-expanded", "false");
+  dot.onclick = (ev) => { ev.stopPropagation(); vwMenu(x, dot); };
+  if (vwAll) x.append(el("strong", "Everyone"), el("span", "For the next scan"), el("span", ["Me", ...incFamily.map((m) => m.name.split(" ")[0])].join(", ")));
+  else x.append(el("strong", t.name || "No name yet"), ...[born, d.details.birthplace || t.address].filter(Boolean).map((y) => el("span", y)));
+  x.append(dot);
+  return x;
+}
+function vwMenu(card, dot) {  // me, each family member, or everyone for one scan
+  const was = card.querySelector(".menu");
+  if (was) { was.remove(); dot.setAttribute("aria-expanded", "false"); return; }
+  const m = el("div", undefined, "menu"), shut = (ev) => { if (ev && ev.type === "keydown" && ev.key !== "Escape") return; m.remove(); dot.setAttribute("aria-expanded", "false"); document.removeEventListener("click", shut); document.removeEventListener("keydown", shut); if (ev?.type === "keydown") dot.focus(); };
+  m.setAttribute("role", "menu");
+  const add = (name, on, fn, small) => { const b = btn(name, () => { shut(); fn(); }); b.setAttribute("role", on === null ? "menuitem" : "menuitemradio"); if (on !== null) b.setAttribute("aria-checked", String(on)); if (small) b.append(el("small", small)); m.append(b); };
+  const pick = (id) => async () => { vwAll = false; incPerson = id; await showIncognito(); };
+  add("Me", !vwAll && !incPerson, pick(""));
+  for (const p of incFamily) add(p.name, !vwAll && incPerson === p.id, pick(p.id));
+  if (incFamily.length) add("Everyone", vwAll, async () => { vwAll = true; await showIncognito(); }, "for one scan");
+  m.append(el("hr")); add("Add a family member", null, () => incMember());
+  card.append(m); dot.setAttribute("aria-expanded", "true"); m.querySelector("button").focus();
+  document.addEventListener("click", shut); document.addEventListener("keydown", shut);
+}
+function vwCounts(d) {  // how much there is to scan for; a click goes to where it is filled in
+  const box = el("div", undefined, "who-counts"), g = vwAll ? d.given_all : d.given;
+  const change = (set) => () => { if (vwAll) return openSettings("family"); if (!incPerson) return openSettings(set); if (set === "details") return openSettings(set); return incMember(incFamily.find((m) => m.id === incPerson)); };
+  for (const [k, one, many, set] of [["emails", "Email", "Emails", "about"], ["passwords", "Password", "Passwords", "vault"], ["phones", "Phone number", "Phone numbers", "about"], ["other", "Other info", "Other info", "details"],
+    ["socials", "Social", "Socials", "about"], ["usernames", "Username", "Usernames", "about"], ["domains", "Domain", "Domains", "details"], ["companies", "Company", "Companies", "firms"]]) {
+    if (g[k] === undefined) continue;  // passwords and companies are only yours
+    const b = btn("", change(set), "count"); b.append(el("b", incNum(g[k])), " " + (g[k] === 1 ? one : many)); b.title = "Change"; box.append(b);
+  }
+  return box;
+}
+function vwNeeds(d) {  // what is missing for a good scan
+  const t = d.targets, out = [];
+  if (!t.name && !t.emails.length && !t.usernames.length) out.push(el("p", "Add your name, emails and usernames in Settings first.", "error"));
+  if (!t.name_from) out.push(incFullName(t.name));
+  if (d.parts.passwords && !d.vault.open) {
+    const p = el("p", d.vault.exists ? "The password vault is locked, so passwords are left out of a scan. " : "To check your passwords too, save them in the password vault. ", "hint");
+    p.append(btn(d.vault.exists ? "Unlock it" : "Open the vault", () => openSettings("vault"), "link")); out.push(p);
+  }
+  return out;
+}
+
+// ---------- starting a scan
+async function vwScan(depth) {
+  const people = vwAll ? ["", ...incFamily.map((m) => m.id)] : [incPerson];
+  let g;
+  try { g = await post("/api/incognito/run", { parts: [], people, depth }); } catch (e) { await question({ title: "Not started", text: e.message, ok: "OK" }); return; }
+  const all = vwAll;
+  vwAll = false;  // for a single scan
+  if (all) document.querySelectorAll("#incognito .who").forEach((x) => x.replaceChildren(vwCard(dos.d), vwCounts(dos.d)));
+  if (tab !== "scan") go("scan");
+  incStarted(g);
+}
+async function vwAdvanced() {  // mailboxes, read in this browser
+  const done = await openForm("Advanced", "Done", (box) => {
+    box.append(el("h3", "Mailboxes"), el("p", incYou("Old mail knows which websites you have an account at, which usernames you had, and which newsletters you are in. Choose one or more mailbox files. They are read here, in this browser."), "hint"));
+    const bar = el("div", undefined, "inc-bar"); bar.append(...mbxPick("Upload mailboxes")); box.append(bar, mbxStatus(), ...mbxBoxes(dos.d.results.mailbox), mbxHow(!dos.d.results.mailbox));
+    box.append(el("h3", "How the scans work"), el("p", "Which tools are used, the words that tell pages about you from pages about others, and your own keys are in Settings.", "hint"), btn("Open the scan settings", () => { $("form").close(); openSettings("checks"); }, "small"));
+    return () => null;
+  }, async () => true);
+  if (done && mbx.note && !mbx.busy) { mbx.note = ""; mbxTell(""); }
+}
+
+// ---------- cards that fold: closed until there is something to look at, and as you left them after that
+const vwFolds = new Map();
+function vwHead(name, sub, ...right) {
+  const head = el("div", undefined, "inc-head"), t = el("div", undefined, "fold-title"), h = el("h2"), b = btn(name, () => {
+    const p = b.closest(".fold"), open = p.classList.toggle("closed") === false;
+    vwFolds.set(p.id, open); b.setAttribute("aria-expanded", String(open));
+  }, "fold-btn");
+  h.append(b); t.append(h, ...(sub ? [typeof sub === "string" ? el("p", sub, "hint") : sub] : [])); head.append(t, ...right);
+  return head;
+}
+function vwFold(p, open = false) {  // after the card's content was made
+  const on = vwFolds.get(p.id) ?? open;
+  p.classList.add("fold"); p.classList.toggle("closed", !on);
+  p.querySelector(".fold-btn")?.setAttribute("aria-expanded", String(on));
+  return p;
+}
+async function vwTo(page, id) {  // go to a card and open it
+  await go(page);
+  const p = $(id);
+  if (!p) return;
+  vwFolds.set(id, true); if (p.classList.contains("fold")) vwFold(p);
+  p.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+// ---------- your network, among the numbers
+function vwNet() {
+  const t = el("button", undefined, "inc-tile net"), d = hh.d, near = d?.scan?.devices || [], dl = el("dl"), o = d?.outside, w = d?.scan?.wifi;
+  t.type = "button"; t.onclick = () => vwTo("tools", "inc-home");
+  const row = (name, v, cls = "") => dl.append(el("dt", name), el("dd", v, cls)), odd = near.filter((x) => !x.known && !x.router).length;
+  const tests = d ? [w?.name ? hhWifiGood(w) : null, d.scan ? !d.scan.upnp : null, o ? !o.ports.length && !o.flaws.length : null].filter((x) => x !== null) : [], good = tests.filter(Boolean).length;
+  const maps = (d?.wifi || []).filter((m) => d.wigle[m]), shown = maps.some((m) => d.wigle[m].found);
+  row("Known devices", d?.scan ? incNum(near.length - odd) : "–"); row("Unknown devices", d?.scan ? incNum(odd) : "–", !d?.scan ? "" : odd ? "warn" : "ok");
+  row("Network security", tests.length ? `${good}/${tests.length}` : "–", !tests.length ? "" : good === tests.length ? "ok" : "bad");
+  row("Net on public map", maps.length ? (shown ? "Yes" : "No") : "–", !maps.length ? "" : shown ? "bad" : "ok");
+  row("Open ports", o ? incNum(o.ports.length) : "–", !o ? "" : o.ports.length ? "bad" : "ok");
+  t.append(el("span", "Your network", "lab"), dl); if (d && !d.scan) t.append(el("span", "Not checked yet", "sub"));
+  return t;
+}
+const vwNetFresh = () => document.querySelectorAll(".inc-tile.net").forEach((x) => x.replaceWith(vwNet()));

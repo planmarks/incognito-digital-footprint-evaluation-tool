@@ -17,7 +17,7 @@ from .incognito_api import api
 
 auth.AGE = 12 * 3600
 WEB = Path(__file__).resolve().parent / "web"
-PAGES = {"": WEB / "index.html", **{f.name: f for f in WEB.iterdir() if f.suffix in (".js", ".css")}}
+PAGES = {"": WEB / "index.html", **{f.name: f for f in WEB.iterdir() if f.suffix in (".js", ".css")}, **{"fonts/" + f.name: f for f in (WEB / "fonts").glob("*.woff2")}}
 HOSTS = {"localhost", "127.0.0.1"}
 PORT = 8091
 
@@ -56,7 +56,7 @@ async def guard(req: Request, call_next):
             if not req.headers.get("content-type", "").startswith("application/json"):
                 return JSONResponse({"detail": "JSON only"}, 415)
     r = await call_next(req)
-    r.headers["Content-Security-Policy"] = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
+    r.headers["Content-Security-Policy"] = ("default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; "
                                             "img-src blob: data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
     r.headers["X-Content-Type-Options"] = "nosniff"
     r.headers["Referrer-Policy"] = "no-referrer"

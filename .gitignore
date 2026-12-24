@@ -8,5 +8,7 @@ venv/
 # your own details and results, when started with start.py
 data/
 *.mbox
+# drawings of the pages, which show real details
+Incognito - *.pdf
 *.eml
 auth.json

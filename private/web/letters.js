@@ -100,10 +100,10 @@ function ltrPast(b) {  // what was sent before, and what to do if they asked for
 
 // ---------- letters to everyone who is not in the list of data brokers
 function ltrPanel(d) {
-  const p = el("section", undefined, "panel hh"), head = el("div", undefined, "inc-head"), title = el("div"), asks = d.asks.filter((b) => !b.engine), open = asks.filter((b) => b.status !== "done"), done = asks.filter((b) => b.status === "done"), late = open.filter((b) => b.late).length;
+  const p = el("section", undefined, "panel hh"), bar = el("div", undefined, "inc-bar"), asks = d.asks.filter((b) => !b.engine), open = asks.filter((b) => b.status !== "done"), done = asks.filter((b) => b.status === "done"), late = open.filter((b) => b.late).length;
   p.id = "inc-letters";
-  title.append(el("h2", "Letters to other websites"), el("p", "Ask any website or company to delete your data. They have one month to answer, and it is counted here.", "hint"));
-  head.append(title, incSmall("Write a letter", () => ltrWrite("erase"), "main")); p.append(head);
+  bar.append(incSmall("Write a letter", () => ltrWrite("erase")));
+  p.append(vwHead("Removal letters to other websites", incYou("Ask any website or company to delete your data. They have one month to answer, and it is tracked here.")), bar);
   if (late) p.append(el("p", `${late === 1 ? "1 has" : late + " have"} not answered in time.`, "error"));
   const settle = async (b, what) => { try { await post(incUrl("/letter/settle"), { id: b.id, what }); await ltrFresh(); } catch (e) { await question({ title: "Not saved", text: e.message, ok: "OK" }); } };
   const line = (b) => {
@@ -115,5 +115,5 @@ function ltrPanel(d) {
   };
   p.append(...open.sort((a, b) => b.late - a.late || (a.due || 9e12) - (b.due || 9e12)).map(line));
   if (done.length) { const x = el("details"); x.append(el("summary", `Closed (${done.length})`), ...done.map(line)); p.append(x); }
-  return p;
+  return vwFold(p, open.length > 0);
 }

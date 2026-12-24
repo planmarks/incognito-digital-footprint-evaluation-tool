@@ -91,17 +91,24 @@ def incognito():
             "marks": d["marks"], "copies": [x["url"] for x in inc.old_copies(d)], "back": {k: x["time"] for k, x in d["back"].items()}, "plan": len(inc.searches(t, d["settings"]["pages"], d)),
             "browser": list(dict.fromkeys(q for q, _ in inc.searches(t, d["settings"]["pages"], d))),
             "installed": inc.installed(), "summary": inc.summary(d["results"], d["marks"]), "history": d["history"][-12:],
-            "brokers": letters.brokers(), "asks": letters.asks(), "delist": {"names": delist.names(), "reasons": {k: v[0] for k, v in delist.REASONS.items()}}, "statuses": inc.STATUS, "vault": vault.state()}
+            "brokers": letters.brokers(), "asks": letters.asks(), "delist": {"names": delist.names(), "reasons": {k: v[0] for k, v in delist.REASONS.items()}}, "statuses": inc.STATUS, "vault": vault.state(), "given": inc.given(t), "given_all": inc.given_all()}
 
 
 class Run(BaseModel):
     parts: list[str] = Field([], max_length=10)
     people: list[str] = Field([], max_length=20)  # several, one after another; empty: the one the request is about
+    depth: Literal["", "quick", "deep"] = ""  # quick and deep choose the parts themselves
 
 
 @api.post("/incognito/run")
 def incognito_run(b: Run):
-    inc.start_all(b.people or [inc._person.get()], b.parts)
+    inc.start_all(b.people or [inc._person.get()], b.parts, b.depth)
+    return inc.progress()
+
+
+@api.post("/incognito/stop")
+def incognito_stop(_: Nothing):
+    inc.stop()
     return inc.progress()
 
 

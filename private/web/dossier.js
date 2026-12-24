@@ -19,15 +19,16 @@ async function dosSay(keys, value) {
 }
 async function dosFresh() {  // the numbers, charts and the dossier follow; the lists stay where they are
   const who = incPerson, d = await get(incUrl(""));
-  if (who !== incPerson || tab !== "incognito") return;
+  if (who !== incPerson || tab === "settings") return;
   dos.d = d;
-  document.querySelector("#incognito .inc-tiles")?.replaceWith(incTiles(d));
+  document.querySelectorAll("#incognito .inc-tiles").forEach((x) => x.replaceWith(incTiles(d)));
   const old = $("inc-charts"), charts = incCharts(d);
-  if (old && charts) old.replaceWith(charts); else if (old) old.remove(); else if (charts) dos.box.after(charts);
+  if (old && charts) old.replaceWith(charts); else if (old) old.remove(); else if (charts) $("inc-stats")?.after(charts);
+  if ($("inc-stats")) $("inc-stats").hidden = !charts;
   dosDraw();
   $("inc-letters")?.replaceWith(ltrPanel(d)); $("inc-delist")?.replaceWith(dlsPanel(d));  // a removed page closes its letter
   if (hh.d && hh.box?.isConnected) hhDraw();
-  for (const k of INC_ORDER) { const s = document.querySelector(`#inc-${k} > summary .hint`); if (s) s.textContent = incPartNote(k, d); }
+  for (const k of INC_ORDER) { const s = document.querySelector(`#inc-${k} .when`); if (s) s.textContent = incPartNote(k, d); }
 }
 function dosButtons(key) {
   const box = el("span", undefined, "dos-say");
@@ -43,9 +44,9 @@ function dosButtons(key) {
     b.title = title; b.setAttribute("aria-label", title);
     return b;
   };
-  const yes = make("me", "✓ Correct", "This finding is correct"), no = make("not", "✕ False", "This is a false hit");
-  const at = key.replace(/^page\//, ""), back = dos.d.back[at] && incBadge("bad", "Found again " + dosDay(dos.d.back[at]));
-  const gone = /^(account|google|page)\//.test(key) && make("gone", "⊘ Removed", "It was correct and has been removed");  // what leaked cannot be taken back
+  const yes = make("me", "Correct", "This finding is correct"), no = make("not", "False", "This is a false hit");
+  const at = key.replace(/^page\//, ""), back = dos.d.back[at] && incBadge("note", "Found again " + dosDay(dos.d.back[at]));
+  const gone = /^(account|google|page)\//.test(key) && make("gone", "Removed", "It was correct and has been removed");  // what leaked cannot be taken back
   box.show = (v) => { for (const [b, w] of [[yes, "me"], [no, "not"], [gone, "gone"]]) if (b) b.setAttribute("aria-pressed", String(v === w)); };
   if (back) box.append(back);
   box.append(yes, no, ...(gone ? [gone] : []));
@@ -68,23 +69,22 @@ function dosAll(keys) {  // for a whole username or email at once
 function dosPanel(d) {
   dos.d = d;
   if (dos.who !== incPerson) { dos.who = incPerson; dos.pick = ""; dos.at.clear(); }
-  dos.box = el("section", undefined, "panel dos");
+  dos.box = el("section", undefined, "dos");
   dos.box.id = "inc-dossier";
   dosDraw();
   return dos.box;
 }
 function dosDraw() {
-  const d = dos.d, box = dos.box, head = el("div", undefined, "inc-head"), title = el("div"), tabs = el("div", undefined, "inc-bar");
-  title.append(el("h2", "Dossier"));
+  const d = dos.d, box = el("div", undefined, "panel"), tabs = [];
   const n = d.dossier.nodes.filter((x) => x.id !== "me" && !(x.kind in { name: 1, email: 1, user: 1, phone: 1, domain: 1, plate: 1 })), sure = d.report.findings.length;
-  title.append(el("p", n.length || sure ? `${sure} correct, ${d.report.unmarked} not looked at, ${d.report.false} false${d.report.removed.length ? `, ${d.report.removed.length} removed` : ""}` : "Run a check first. What it finds is drawn here.", "hint"));
+  const about = (n.length || sure ? `${sure} correct, ${d.report.unmarked} not looked at, ${d.report.false} false${d.report.removed.length ? `, ${d.report.removed.length} removed` : ""}` : "Run a scan first. What it finds is drawn here.");
   for (const [k, name] of [["map", "Map"], ["platforms", "Platforms"], ["report", "Report"]]) {
-    const b = btn(name, () => { dos.view = k; dosDraw(); }, "chip"); b.setAttribute("aria-pressed", String(dos.view === k)); tabs.append(b);
+    const b = btn(name, () => { dos.view = k; dosDraw(); }, "pill"); b.setAttribute("aria-pressed", String(dos.view === k)); tabs.push(b);
   }
-  head.append(title, tabs);
-  box.replaceChildren(head);
+  dos.box.replaceChildren(vwTitle(incPerson ? "Dossier of " + incFirst() : "Dossier", about, ...tabs), box);
   dosNew(box, d.new);
   if (n.length || sure || d.report.tasks.length) { if (dos.view === "map") dosMap(box, d.dossier); else if (dos.view === "platforms") dosWhere(box, d.platforms); else dosReport(box, d.report); }
+  if (!box.childNodes.length) box.append(el("p", "Nothing here yet.", "hint"));
 }
 
 // ---------- usernames and emails that turned up at your accounts and are not in the settings: which are yours?
@@ -103,7 +103,7 @@ function dosNew(box, all) {
   }
   if (did.length) {
     const x = el("details"); x.open = !!dos.did; x.ontoggle = () => { dos.did = x.open; };
-    x.append(el("summary", `Details you looked at (${did.length})`), el("p", `To check a correct one for leaks and accounts too, add it to ${incPerson ? incFirst() + "'s details in Family" : "your details in Settings"}.`, "hint inc-src"), ...did.map(line)); part.append(x);
+    x.append(el("summary", `Details you looked at (${did.length})`), el("p", `To check a correct one for leaks and accounts too, add it to ${incPerson ? incFirst() + "'s details in Settings, Family" : "your details in Settings"}.`, "hint inc-src"), ...did.map(line)); part.append(x);
   }
   box.append(part);
 }
@@ -262,8 +262,7 @@ const INC_FOUND = { username: 1, address: 1, stealer: 1, google: 1, leak: 1, acc
 // ---------- the platforms: where the accounts are, by type
 function dosPlatforms(type) {  // from the statistics, with one type open
   if (type) { dos.types.add(type); dos.sure = false; }
-  dos.view = "platforms"; dosDraw();
-  dos.box.scrollIntoView({ behavior: "smooth", block: "start" });
+  dos.view = "platforms"; dosDraw(); go("dossier");
 }
 function dosWhere(box, w) {
   const bar = el("div", undefined, "chips dos-chips"), only = btn("Only correct", () => { dos.sure = !dos.sure; dosDraw(); }, "chip");
@@ -271,7 +270,7 @@ function dosWhere(box, w) {
   const types = w.types.map((k) => ({ name: k.name, rows: k.platforms.map((x) => ({ name: x.name, finds: x.finds.filter((f) => !dos.sure || f.mark === "me") })).filter((x) => x.finds.length) })).filter((k) => k.rows.length);
   const n = types.reduce((s, k) => s + k.rows.length, 0), max = Math.max(1, ...types.map((k) => k.rows.length));
   if (w.count) box.append(bar);
-  if (!n) { box.append(el("p", w.count ? "No account is marked correct yet." : "No accounts were found yet. Run the checks of usernames and emails, or read a mailbox under Forgotten accounts.")); return; }
+  if (!n) { box.append(el("p", w.count ? "No account is marked correct yet." : "No accounts were found yet. Run the checks of usernames and emails, or upload a mailbox under New Scan, Advanced.")); return; }
   box.append(el("p", `Accounts on ${incNum(n)} ${n === 1 ? "platform" : "platforms"}. False and removed ones are left out.`, "hint inc-src"));
   for (const k of types) {
     const x = el("details", undefined, "dos-type"), s = el("summary"), track = el("span", undefined, "track"), fill = el("span", undefined, "fill"), names = k.rows.map((y) => y.name);
@@ -313,7 +312,7 @@ function dosReport(box, r) {
     const p = el("p", `Only findings marked correct are in the report. ${r.unmarked} are not looked at yet. `, "hint");
     p.append(btn("Look through them", () => incOpen(INC_ORDER.find((k) => dosLeft(k, dos.d)) || INC_ORDER[1]), "link")); box.append(p);
   }
-  if (!r.findings.length && !r.tasks.length && !r.removed.length) { box.append(el("p", "Nothing is marked correct yet. Say Correct or False next to each finding, in Details or on the map.")); return; }
+  if (!r.findings.length && !r.tasks.length && !r.removed.length) { box.append(el("p", "Nothing is marked correct yet. Say Correct or False next to each finding, under New Scan or on the map.")); return; }
   const left = r.tasks.filter((a) => !a.done).length, m = el("progress");
   m.max = r.tasks.length || 1; m.value = r.tasks.length - left; m.setAttribute("aria-label", "Tasks done");
   box.append(el("p", left ? `${left} of ${r.tasks.length} things left to do` : "Everything is done.", "dos-left"), m);
@@ -412,7 +411,7 @@ function dosDetailsTab(d) {
     const w = f();
     try {
       await post(incUrl("/details"), { ...w, domains: lines(w.domains), macs: lines(w.macs), plates: lines(w.plates), photo });
-      msg.className = ""; msg.textContent = "Saved. The next check uses them."; await dosFresh();
+      msg.className = ""; msg.textContent = "Saved. The next scan uses them."; await dosFresh();
     } catch (e) { msg.className = "error"; msg.textContent = e.message; }
   }, "main"));
   p.append(bar, msg);

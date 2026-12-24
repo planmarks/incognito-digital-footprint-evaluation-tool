@@ -1,5 +1,5 @@
 "use strict";
-// Helpers for the page, signing in, and the two parts of it: Incognito and Settings.
+// Helpers for the page, signing in, and going from one page to another.
 const $ = (id) => document.getElementById(id);
 const el = (tag, text, cls) => {
   const e = document.createElement(tag);
@@ -8,7 +8,7 @@ const el = (tag, text, cls) => {
   return e;
 };
 const btn = (text, fn, cls) => { const b = el("button", text, cls); b.type = "button"; b.onclick = fn; return b; };
-let token = "", tab = "incognito";
+let token = "", tab = "dashboard";
 try { token = sessionStorage.getItem("space") || ""; } catch { /* stays empty */ }
 
 // ---------- dates: typed and shown as DD/MM/YYYY on every computer. A browser's own date box follows the computer's
@@ -99,7 +99,7 @@ function opened() {
   $("login").hidden = true; $("space").hidden = $("nav").hidden = false;
   window.bellPoll?.();
   if (location.hash.length > 1) window.history.replaceState(null, "", "/");
-  if (!window.incArrived?.()) go("incognito");  // else: search results sent by the bookmark
+  if (!window.incArrived?.()) go("dashboard");  // else: search results sent by the bookmark
 }
 
 // small question window; answers with text, or null for cancel
@@ -125,13 +125,17 @@ function question({ title, text = "", label = "", value = "", ok, options, dange
   });
 }
 
-async function go(k) {
+async function go(k) {  // the four pages of Incognito are drawn together and stay as they are; Settings is its own
+  const from = tab;
   tab = k; say("");
   for (const b of document.querySelectorAll("nav [data-tab]")) { if (b.dataset.tab === k) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); }
-  for (const x of ["incognito", "settings"]) $(x).hidden = x !== k;
-  try { await (k === "settings" ? showSettings() : showIncognito()); } catch (e) { say(e.message, true); }
+  $("settings").hidden = k !== "settings"; $("incognito").hidden = k === "settings";
+  document.querySelectorAll("#incognito > [data-view]").forEach((x) => { x.hidden = x.dataset.view !== k; });
+  if (from !== k) window.scrollTo(0, 0);
+  try { if (k === "settings") await showSettings(); else if (from === "settings" || incWaiting || !$("incognito").childNodes.length) await showIncognito(); } catch (e) { say(e.message, true); }
 }
 for (const b of document.querySelectorAll("nav [data-tab]")) b.onclick = () => go(b.dataset.tab);
+$("brand").onclick = () => { if (!$("space").hidden) go("dashboard"); };
 
 // the other scripts are loaded after this file
 window.addEventListener("DOMContentLoaded", () => {

@@ -72,32 +72,31 @@ const nwsIn = (x) => (x.tag === "unwanted" && x.done ? "done" : x.tag);
 function nwsPanel() {
   nws.box = el("section", undefined, "panel hh nws"); nws.box.id = "inc-subs";
   if (nws.who !== incPerson) Object.assign(nws, { who: incPerson, d: null, show: "", q: "", to: "", more: 30, note: nws.busy ? nws.note : "", bad: false });
-  nws.box.append(el("h2", "Newsletters"), el("p", "Loading…", "hint"));
+  nws.box.append(vwHead("Newsletters", "Loading…")); vwFold(nws.box);
   nwsLoad();
   return nws.box;
 }
 async function nwsLoad() {
   const box = nws.box, who = incPerson;
   let d;
-  try { d = await get(incUrl("/subs", who)); } catch (e) { if (nws.box === box) box.replaceChildren(el("h2", "Newsletters"), el("p", e.message, "error")); return; }
+  try { d = await get(incUrl("/subs", who)); } catch (e) { if (nws.box === box) box.replaceChildren(vwHead("Newsletters", el("p", e.message, "error"))); vwFold(box); return; }
   if (nws.box !== box || who !== incPerson) return;
   if (!nws.d && !d.items.some((x) => !nwsIn(x)) && d.items.some((x) => nwsIn(x) === "unwanted")) nws.show = "unwanted";
   nws.d = d; nwsDraw();
 }
 function nwsDraw() {
-  const box = nws.box, all = nws.d.items, head = el("div", undefined, "inc-head"), title = el("div"), bar = el("div", undefined, "inc-bar"), list = el("div");
-  title.append(el("h2", "Newsletters"), el("p", all.length ? incYou("Senders in your mailboxes that let you unsubscribe. Tag each one, then leave the unwanted ones.") : "Which newsletters and other regular mails can be stopped?", "hint"));
-  head.append(title, bar);
+  const box = nws.box, all = nws.d.items, bar = el("div", undefined, "inc-bar"), foot = el("div", undefined, "inc-bar foot"), list = el("div");
+  const about = (all.length ? incYou("Senders in your mailboxes that let you unsubscribe. Tag each one, then leave the unwanted ones.") : "Which newsletters and other regular mails can be stopped?"), head = vwHead("Newsletters", about, bar);
   const state = el("p", nws.note, nws.bad ? "error" : "hh-said"), prog = el("progress"); state.id = "nws-state"; state.hidden = !nws.note; state.setAttribute("role", "status"); prog.id = "nws-prog"; prog.max = 1; prog.hidden = !nws.busy; prog.setAttribute("aria-label", "How far it is");
-  box.replaceChildren(head, mbxStatus(), prog, state);
+  box.replaceChildren(head, mbxStatus(), prog, state); vwFold(box, all.some((x) => nwsIn(x) === "unwanted") || nws.busy);
   if (!all.length) {
     nwsCount();
-    box.append(el("p", "They are found in a copy of your mailbox. How to get one is described under Forgotten accounts. You can choose several files at once."), ...mbxPick("Choose mailbox files"));
+    box.append(el("p", "They are found in a copy of your mailbox. How to get one is described under Usernames in mailboxes. You can choose several files at once."), ...mbxPick("Choose mailbox files", ""));
     return;
   }
-  const go = incSmall("", nwsLeaveAll, "main"), stop = incSmall("Stop", () => { nws.stop = true; }), chips = el("div", undefined, "chips dos-chips");
+  const go = incSmall("", nwsLeaveAll), stop = incSmall("Stop", () => { nws.stop = true; }), chips = el("div", undefined, "chips dos-chips");
   stop.hidden = !nws.busy;
-  bar.append(go, stop, ...mbxPick("Add more mailboxes", ""), incSmall("Clear this list", async () => {
+  bar.append(go, stop); foot.append(...mbxPick("Upload mailboxes", ""), incSmall("Clear list", async () => {
     if (!await question({ title: "Clear the list?", text: "The senders, your tags and what you unsubscribed from are deleted here. Nothing changes at the senders.", ok: "Clear", danger: true })) return;
     try { await post(incUrl("/subs/clear"), {}); nws.note = ""; await nwsLoad(); } catch (e) { await question({ title: "Not cleared", text: e.message, ok: "OK" }); }
   }));
@@ -135,18 +134,17 @@ function nwsDraw() {
   if (nws.show === "unwanted") box.append(el("p", "Senders marked “automatic” are left with the button above. The others want you to open their page or send a mail: do that, then press I did it.", "hint inc-src"));
   if (!nws.show) box.append(el("p", "Do not unsubscribe from senders you never dealt with: it tells them that somebody reads your address. Mark those as spam in your mail program.", "hint inc-src"));
   if (nws.show === "done") box.append(el("p", "They have 10 days to stop. If you read a newer mailbox file and they still write, they are back under Unwanted.", "hint inc-src"));
-  box.append(tools, list); fill();
+  box.append(tools, list, foot); fill();
 }
 // ---------- in the statistics
-const NWS_SHOWN = [["unwanted", "Unwanted", "st-found"], ["open", "Not decided", "st-none-yet"], ["keep", "Keep", "st-none"], ["done", "Unsubscribed", "st-removed"]];  // red never next to green
+const NWS_SHOWN = [["open", "Not decided", "st-none-yet"], ["unwanted", "Unwanted", "st-found"], ["done", "Unsubscribed", "st-asked"], ["keep", "Keep", "st-none"]];  // red never next to green
 function nwsChart(n) {
-  const body = el("div"), figures = el("div", undefined, "nws-figures"), bar = el("div", undefined, "inc-stack");
-  const figure = (name, v, cls) => { const x = el("div"), l = el("span"); if (cls) l.append(el("i", undefined, cls)); l.append(name); x.append(el("strong", incNum(v)), l); figures.append(x); };
-  figure("Total", n.total);
-  for (const k of ["keep", "unwanted", "open", "done"]) { const [, name, cls] = NWS_SHOWN.find((x) => x[0] === k); figure(name, n[k], cls); }
+  const body = el("div"), total = el("p", undefined, "nws-total"), key = el("div", undefined, "inc-key two"), bar = el("div", undefined, "inc-stack");
+  total.append(el("strong", incNum(n.total)), " Total");
+  for (const k of ["open", "keep", "unwanted", "done"]) { const [, name, cls] = NWS_SHOWN.find((x) => x[0] === k), x = el("span"); x.append(el("i", undefined, cls), name, el("b", incNum(n[k]))); key.append(x); }
   for (const [k, name, cls] of NWS_SHOWN) if (n[k]) { const seg = incTip(el("span", undefined, cls), `${name}: ${incNum(n[k])} of ${incNum(n.total)}`); seg.style.flexGrow = n[k]; bar.append(seg); }
-  body.append(figures, bar, incSmall("Go to Newsletters", () => $("inc-subs")?.scrollIntoView({ behavior: "smooth", block: "start" })));
-  const f = incChart("Newsletters", "Senders in your mailboxes that let you unsubscribe".replace("your", incPerson ? "the" : "your"), body);
+  body.append(total, key, bar, btn("Go to Newsletters", () => vwTo("scan", "inc-subs"), "link"));
+  const f = incChart("Newsletters", incYou("Mailing lists you are in").replace("you are", incPerson ? incFirst() + " is" : "you are"), body);
   f.id = "nws-chart";
   return f;
 }
@@ -212,5 +210,5 @@ async function nwsLeave(all, rest = "") {  // five at a time, so it can be stopp
   } catch (e) { nws.bad = true; nws.note = (ok ? `${hhMany(ok, "sender")} accepted the request. Then it stopped: ` : "") + e.message; }
   nws.busy = false;
   if (who !== incPerson) nws.note = "";
-  else if (tab === "incognito") { if (no || rest) nws.show = "unwanted"; await nwsLoad(); }
+  else if (tab !== "settings") { if (no || rest) nws.show = "unwanted"; await nwsLoad(); }
 }

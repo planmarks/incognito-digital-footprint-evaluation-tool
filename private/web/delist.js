@@ -88,10 +88,10 @@ async function dlsWrite({ engine = "google", links = "", names = null, reasons =
 }
 
 function dlsPanel(d) {
-  const p = el("section", undefined, "panel hh"), head = el("div", undefined, "inc-head"), title = el("div"), asks = d.asks.filter((b) => b.engine), open = asks.filter((b) => b.status !== "done"), done = asks.filter((b) => b.status === "done"), late = open.filter((b) => b.late).length;
+  const p = el("section", undefined, "panel hh"), bar = el("div", undefined, "inc-bar"), asks = d.asks.filter((b) => b.engine), open = asks.filter((b) => b.status !== "done"), done = asks.filter((b) => b.status === "done"), late = open.filter((b) => b.late).length;
   p.id = "inc-delist";
-  title.append(el("h2", "Remove from search results"), el("p", "When a website will not delete a page, ask Google and Bing to stop showing it for your name. The page itself stays online.", "hint"));
-  head.append(title, incSmall("Submit links", () => dlsWrite(), "main")); p.append(head);
+  bar.append(incSmall("Submit links", () => dlsWrite()));
+  p.append(vwHead(incPerson ? "Remove from search results" : "Remove me from search results", incYou("When a website will not delete a page, ask Google and Bing to stop showing it for your name. The page itself stays online.")), bar);
   if (late) p.append(el("p", `${late === 1 ? "1 has" : late + " have"} not answered in time.`, "error"));
   const act = async (path, body) => { try { await post(incUrl(path), body); await ltrFresh(); } catch (e) { await question({ title: "Not saved", text: e.message, ok: "OK" }); } };
   const line = (b) => {
@@ -110,7 +110,7 @@ function dlsPanel(d) {
   };
   p.append(...open.sort((a, b) => b.late - a.late || (a.due || 9e12) - (b.due || 9e12)).map(line));
   if (done.length) { const x = el("details"); x.append(el("summary", `Closed (${done.length})`), ...done.map(line)); p.append(x); }
-  const gone = el("p", "The page is deleted already, but still in the results? Use their quicker tools instead, which need an account: ", "hint");
+  const gone = el("p", "If a page is deleted, but still found in results, use their quicker tool instead, which needs an account: ", "hint");
   gone.append(incLink("Google", DLS_STALE.google), " ", incLink("Bing", DLS_STALE.bing)); p.append(gone);
-  return p;
+  return vwFold(p, open.length > 0);
 }

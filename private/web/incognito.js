@@ -1,5 +1,5 @@
 "use strict";
-// Incognito: a dashboard of where your details show up online. Loaded after space.js and settings.js and uses their helpers.
+// Incognito: the scans, their live view, the numbers, the charts and the findings. Loaded after space.js and settings.js and uses their helpers.
 // Every name here starts with inc so it cannot clash with the other two scripts.
 let incTimer = 0;
 const incWhen = (t) => (t ? new Date(t * 1000).toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short" }) : "never");
@@ -9,7 +9,7 @@ const incNum = (n) => Number(n || 0).toLocaleString();
 const INC_ORDER = ["passwords", "stealers", "breaches", "google", "usernames", "accounts", "mentions", "copies"];  // results first, by how much they matter
 
 // Whose results are shown: "" is you, otherwise a family member. Every request says whose it is.
-let incPerson = "", incFamily = [], incSetTab = "";  // incSetTab: the open tab of the settings
+let incPerson = "", incFamily = [];
 const incUrl = (path, who = incPerson) => "/api/incognito" + path + (who ? (path.includes("?") ? "&" : "?") + "person=" + who : "");
 const incFirst = (id = incPerson) => (incFamily.find((m) => m.id === id)?.name || "").split(" ")[0];
 function incYou(text, name = incFirst()) {  // "Pages that mention you" -> "Pages that mention Anna"
@@ -19,96 +19,31 @@ function incYou(text, name = incFirst()) {  // "Pages that mention you" -> "Page
 
 let incSocial = {};
 async function showIncognito() {
-  const box = $("incognito");
+  const box = $("incognito"), y = window.scrollY;
   let d;
   try { d = await get(incUrl("")); } catch (e) { if (incPerson) { incPerson = ""; return showIncognito(); } box.textContent = ""; box.append(el("p", e.message, "error")); return; }
-  if (tab !== "incognito") return;
+  if (tab === "settings") return;
   if (d.person !== incPerson) return;  // another person was chosen meanwhile
   incFamily = d.family; incSocial = d.social_names;
-  box.textContent = "";
+  dos.d = d;
+  if (incWaiting) vwFolds.set("inc-mentions", true);
   incLiveFeed(d.progress);
-  const dossier = dosPanel(d), charts = incCharts(d), all = el("details", undefined, "panel inc-details");
-  box.append(incTop(d), incLive.box, incTiles(d), dossier);
-  incLiveTiles(d.progress);
-  if (charts) box.append(charts);
-  box.append(mbxPanel(d), nwsPanel(), incBrokers(d), ltrPanel(d), dlsPanel(d));
-  if (!incPerson) box.append(cmpPanel(), hhPanel());  // your companies, and the home, which is everyone's and shown once
-  // every finding, folded away: one line per check until it is opened
-  all.id = "inc-details"; all.open = incShown.has("all") || !!incWaiting;
-  if (incWaiting) incShown.add("mentions");
-  all.ontoggle = () => { incShown[all.open ? "add" : "delete"]("all"); };
-  all.append(el("summary", "Details"));
-  for (const k of INC_ORDER) if (d.parts[k]) all.append(incPart(k, d.parts[k], d.results[k], d));
-  box.append(all);
+  const state = el("div", undefined, "inc-state"), dossier = dosPanel(d), mine = !incPerson;  // your companies, and the home, which is everyone's and shown once
+  state.id = "inc-state"; state.setAttribute("role", "status");
+  const home = mine ? hhPanel() : null;
+  const charts = incCharts(d), stats = el("div", undefined, "stats-head"); stats.id = "inc-stats"; stats.hidden = !charts; stats.append(vwTitle("Statistics", incYou("Your privacy in depth")));
+  box.replaceChildren(
+    vwPage("dashboard", vwTop(d, "dashboard"), el("hr"), incTiles(d), stats, charts),
+    vwPage("scan", vwTop(d, "scan"), state, incLive.box, incTiles(d), vwTitle("Review results", "Mark results accordingly"), ...INC_ORDER.filter((k) => d.parts[k]).map((k) => incPart(k, d.parts[k], d.results[k], d)), mbxPanel(d), nwsPanel()),
+    vwPage("tools", vwTitle("Extra tools", "Find more results"), home, mine && cmpPanel(), incBrokers(d), dlsPanel(d), ltrPanel(d)),
+    vwPage("dossier", dossier));
+  incShowProgress(d.progress, state); incLiveTiles(d.progress);
+  window.scrollTo(0, y);
   incPoll(d.progress.running);
 }
 
-const incShown = new Set();  // which parts of Details are open
-function incOpen(k) {  // open one check's findings and go there
-  incShown.add("all"); incShown.add(k);
-  $("inc-details").open = true;
-  const p = $("inc-" + k);
-  if (p) { p.open = true; p.scrollIntoView({ behavior: "smooth", block: "start" }); }
-}
-
-// ---------- top bar: what is checked, run, settings
-
-function incTop(d) {
-  const p = el("div", undefined, "panel inc-top"), t = d.targets;
-  const head = el("div", undefined, "inc-head"), last = Math.max(0, ...Object.values(d.results).map((r) => r.time || 0));
-  const title = el("div");
-  title.append(el("h2", incPerson ? "Incognito: " + t.name : "Incognito"), el("p", `Last check: ${incWhen(last)}. Origin of all findings: Obtained.`, "hint"));
-  const bar = el("div", undefined, "inc-bar");
-  const pick = el("select");
-  pick.setAttribute("aria-label", "Check one part");
-  pick.append(Object.assign(el("option", "Check one part…"), { value: "" }));
-  for (const [k, n] of Object.entries(d.parts)) pick.append(Object.assign(el("option", incYou(n)), { value: k }));
-  const state = el("div", undefined, "inc-state");
-  state.id = "inc-state"; state.setAttribute("role", "status");
-  const run = async (parts) => {
-    try { incStarted(await post(incUrl("/run"), { parts })); }
-    catch (e) { state.textContent = ""; state.append(el("span", e.message, "error")); }
-  };
-  pick.onchange = () => { if (pick.value) run([pick.value]); pick.value = ""; };
-  const set = incSettings(d);
-  bar.append(incSmall("Check everything", () => run([]), "main"), pick,
-    ...(incFamily.length ? [incSmall("Check several…", incSeveral)] : []),
-    incSmall("Settings", (ev) => { set.hidden = !set.hidden; incSetTab = set.hidden ? "" : set.dataset.tab; ev.currentTarget.setAttribute("aria-expanded", !set.hidden); }));
-  bar.lastChild.setAttribute("aria-expanded", String(!set.hidden));
-  head.append(title, bar);
-  if (incFamily.length) p.append(incPeople());
-  // what it looks for, in one line
-  const what = el("p", undefined, "hint inc-what"), n = (c, one, many) => `${c} ${c === 1 ? one : many}`;
-  what.append(`Looking for ${t.name_from ? `“${t.name}”` : "no name"}, ${n(t.emails.length, "email", "emails")}, ${n(t.phones.length, "phone number", "phone numbers")} and ${n(t.usernames.length, "username", "usernames")}. `);
-  what.append(Object.assign(btn(incPerson ? "Change" : "Change in Settings", () => { if (incPerson) incMember(incFamily.find((m) => m.id === incPerson)); else { go("settings"); } }, "link")));
-  p.append(head, what);
-  if (!t.name_from) p.append(incFullName(t.name));
-  if (!t.name && !t.emails.length && !t.usernames.length) p.append(el("p", "Add your name, emails and usernames in Settings first.", "error"));
-  if (d.parts.passwords && !d.vault.open) p.append(el("p", "The password check needs the password vault open (Settings → Password vault).", "hint"));
-  p.append(state, set);
-  incShowProgress(d.progress, state);
-  return p;
-}
-
-function incPeople() {  // whose results are shown and checked
-  const box = el("div", undefined, "chips inc-people");
-  box.setAttribute("role", "group"); box.setAttribute("aria-label", "Whose results");
-  for (const [id, name] of [["", "Me"], ...incFamily.map((m) => [m.id, m.name])]) {
-    const b = btn(name, async () => { incPerson = id; await showIncognito(); }, "chip");
-    b.setAttribute("aria-pressed", String(id === incPerson));
-    box.append(b);
-  }
-  return box;
-}
-
-async function incSeveral() {  // tick who is checked; they go one after another
-  const all = [["", "Me"], ...incFamily.map((m) => [m.id, m.name])];
-  const g = await openForm("Check several people", "Check everything", (box) => {
-    box.append(el("p", "They are checked one after another. This can take a while.", "hint"));
-    return fields(box, all.map(([id, name]) => ["p" + id, name, { type: "checkbox" }]), Object.fromEntries(all.map(([id]) => ["p" + id, true])));
-  }, async (read) => { const v = read(); return post("/api/incognito/run", { parts: [], people: all.map(([id]) => id).filter((id) => v["p" + id]) }).catch((e) => { throw Object.values(v).some(Boolean) ? e : new Error("Tick at least one."); }); });
-  if (g) incStarted(g);
-}
+const incShown = new Set();  // which long lists are shown whole
+const incOpen = (k) => vwTo("scan", "inc-" + k);  // open one check's findings and go there
 
 async function incMember(m) {  // add or change a family member
   const lines = (v) => v.split("\n").map((x) => x.trim()).filter(Boolean), old = m || { emails: [], phones: [], usernames: [], about: [], social: {} };
@@ -124,7 +59,7 @@ async function incMember(m) {  // add or change a family member
     const ok = m ? null : fields(box, [["agreed", "They know about this and agree (or they are my child)", { type: "checkbox" }]], {}, dirty);
     return () => { const v = main(); return { id: m?.id || "", name: v.name, address: v.address, emails: lines(v.emails), phones: lines(v.phones), usernames: lines(v.usernames), about: lines(v.about), social: social(), agreed: ok ? ok().agreed : true }; };
   }, (read) => post("/api/incognito/family", read()));
-  if (saved) { if (!m) incPerson = saved.id; await showIncognito(); }
+  if (saved) { if (!m && tab !== "settings") incPerson = saved.id; await showAgain(); }
 }
 
 function incFamilyTab() {
@@ -135,7 +70,7 @@ function incFamilyTab() {
     t.append(m.name, el("small", [...n(m.emails.length, "email", "emails"), ...n(m.phones.length, "phone number", "phone numbers"), ...n(m.usernames.length, "username", "usernames")].join(" · ") || "Only the name"));
     acts.append(incSmall("Change", () => incMember(m)), incSmall("Remove", async () => {
       if (!await question({ title: `Remove ${m.name}?`, text: "Their details and everything found about them are deleted from this computer. This cannot be undone.", ok: "Remove", danger: true })) return;
-      try { await post("/api/incognito/family/remove", { id: m.id }); if (incPerson === m.id) incPerson = ""; await showIncognito(); }
+      try { await post("/api/incognito/family/remove", { id: m.id }); if (incPerson === m.id) incPerson = ""; await showAgain(); }
       catch (e) { await question({ title: "Not removed", text: e.message, ok: "OK" }); }
     }));
     x.append(t, acts); p.append(x);
@@ -164,18 +99,16 @@ function incShowProgress(g, state = $("inc-state")) {  // the live view shows ho
 }
 
 function incStarted(g) {
-  const set = document.querySelector(".inc-settings");  // folded away, so the live view is in sight
-  if (set && !set.hidden) { set.hidden = true; incSetTab = ""; document.querySelector(".inc-bar [aria-expanded]")?.setAttribute("aria-expanded", "false"); }
   incShowProgress(g); incLiveFeed(g); incLiveTiles(g); incPoll(true);
 }
 
 function incPoll(running) {  // often while checks run; now and then otherwise, for the weekly check
   clearTimeout(incTimer);
   incTimer = setTimeout(async () => {
-    if (tab !== "incognito") return;
+    if (tab === "settings") return;
     let g;
     try { g = await get("/api/incognito/progress?after=" + (incLive.run ? incLive.last : 0)); } catch { return; }
-    if (tab !== "incognito") return;
+    if (tab === "settings") return;
     if (g.started !== incLive.run && incLive.run) { try { g = await get("/api/incognito/progress"); } catch { return; } }  // another check began meanwhile
     const ended = !g.running && (running || g.started !== incLive.run);
     incLiveFeed(g, true); incLiveTiles(g); incShowProgress(g);
@@ -196,17 +129,15 @@ const INC_LIVE = {  // short name and icon (24 x 24, lines) of each check, in th
   copies: ["Old copies", "M4 7h16v13H4zM3 4h18v3H3zM9 12h6"],
 };
 const INC_SLICE = 360 / Object.keys(INC_LIVE).length;  // each check's part of the radar
-const INC_ICONS = { look: "M10.5 10.5m-6.5 0a6.5 6.5 0 1 0 13 0a6.5 6.5 0 1 0-13 0M15.5 15.5 21 21", done: "M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0-18 0M8 12l3 3 5-6",
-  radar: "M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0-18 0M12 12m-4 0a4 4 0 1 0 8 0a4 4 0 1 0-8 0M12 12V3" };
 const incSvg = (tag, at, ...kids) => { const x = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const k in at) x.setAttribute(k, at[k]); x.append(...kids); return x; };
-const incIcon = (path, cls = "") => incSvg("svg", { viewBox: "0 0 24 24", class: "inc-ico " + cls, "aria-hidden": "true" }, incSvg("path", { d: path }));
 const incTurn = (deg, r) => [105 + r * Math.sin(deg * Math.PI / 180), 105 - r * Math.cos(deg * Math.PI / 180)];  // a place on the radar, 0 is up
 
 const incLive = (() => {
   const box = el("section", undefined, "panel inc-live"), L = { box, run: 0, last: 0, running: false, wait: [], shown: 0, tally: {}, timer: 0, hold: false };
   box.setAttribute("aria-label", "Live view of the check");
   L.head = el("div", undefined, "inc-live-head"); L.state = el("b"); L.count = el("span", undefined, "hint");
-  L.head.append(incIcon(INC_ICONS.radar), L.state, L.count);
+  L.stop = incSmall("Stop", async () => { L.stop.disabled = true; L.stop.textContent = "Stopping…"; try { await post("/api/incognito/stop", {}); } catch { /* it goes on */ } });
+  L.head.append(el("i"), L.state, L.stop, L.count);
   L.body = el("div");
   L.dots = incSvg("g", {});
   const svg = incSvg("svg", { viewBox: "0 0 210 210", "aria-hidden": "true" },
@@ -215,9 +146,9 @@ const incLive = (() => {
     L.dots, incSvg("circle", { cx: 105, cy: 105, r: 4, class: "mid" }));
   L.icons = {}; L.bars = {};
   const bars = el("div", undefined, "inc-live-bars");
-  Object.entries(INC_LIVE).forEach(([k, [name, path]], i) => {
-    const [x, y] = incTurn((i + 0.5) * INC_SLICE, 95), ic = incSvg("svg", { x: x - 9, y: y - 9, width: 18, height: 18, viewBox: "0 0 24 24", class: "inc-ico" }, incSvg("path", { d: path }));
-    svg.append(ic); L.icons[k] = ic;
+  Object.entries(INC_LIVE).forEach(([k, [name]], i) => {
+    const [x, y] = incTurn((i + 0.5) * INC_SLICE, 95), ic = incSvg("circle", { cx: x, cy: y, r: 4.2, class: "inc-spot" }, incSvg("title", {}, name));
+    svg.append(ic); L.icons[k] = ic;  // one dot for each check around the radar
     const b = el("div"), track = el("span", undefined, "track"), fill = el("span", undefined, "fill"); track.append(fill); b.append(track, el("span", name)); bars.append(b); L.bars[k] = [b, fill];
   });
   const radar = el("div", undefined, "inc-radar"); radar.append(svg);
@@ -232,11 +163,11 @@ const incLive = (() => {
   return L;
 })();
 
-function incLiveCard(icon, tone, what, title, text, url, pop) {
+function incLiveCard(tone, what, title, text, url, pop) {
   const c = incLive.card, t = el("div");
   t.append(el("span", what, "what"), el("b", title), el("span", text, "hint"));
   c.className = "inc-hit " + tone + (pop ? " pop" : "");
-  c.replaceChildren(incIcon(icon), t, ...(url ? [incLink("Open", url)] : []));
+  c.replaceChildren(t, ...(url ? [incLink("Open", url)] : []));
   if (pop) { c.style.animation = "none"; void c.offsetWidth; c.style.animation = ""; }  // so each one pops up anew
 }
 
@@ -252,7 +183,7 @@ function incLiveLog(e) {
   const text = e.kind === "found" ? `Found: ${e.title}` : e.text, x = el("div", undefined, e.kind === "found" ? (e.bad ? "bad" : "hit") : e.kind === "skipped" ? "bad" : "");
   x.append(el("time", new Date(e.time * 1000).toLocaleTimeString("en-GB")), " ", text); x.title = text;
   incLive.log.append(x);
-  while (incLive.log.childNodes.length > 5) incLive.log.firstChild.remove();
+  while (incLive.log.childNodes.length > 4) incLive.log.firstChild.remove();
 }
 
 function incLiveNext() {  // one finding after another; faster when many wait
@@ -261,7 +192,7 @@ function incLiveNext() {  // one finding after another; faster when many wait
   if (L.hold) { L.timer = setTimeout(incLiveNext, 300); return; }
   if (!e) { incLiveHead(); return; }
   L.shown++;
-  incLiveCard(INC_LIVE[e.part]?.[1] || INC_ICONS.look, e.bad ? "bad" : "hit", incYou(e.what, (L.g.name || "").split(" ")[0]), e.title, e.text + (L.wait.length ? ` · ${L.wait.length} more waiting` : ""), e.url, true);
+  incLiveCard(e.bad ? "bad" : "hit", incYou(e.what, (L.g.name || "").split(" ")[0]), e.title, e.text + (L.wait.length ? ` · ${L.wait.length} more waiting` : ""), e.url, true);
   incLiveDot(e, true); incLiveHead();
   L.timer = setTimeout(incLiveNext, L.wait.length > 15 ? 600 : L.wait.length > 5 ? 1200 : 2500);
 }
@@ -269,24 +200,25 @@ function incLiveNext() {  // one finding after another; faster when many wait
 function incLiveHead() {
   const L = incLive, g = L.g, busy = g.running || L.wait.length || L.timer, now = (g.parts || []).find((p) => p.state === "now");
   L.box.classList.toggle("on", !!busy); L.box.classList.toggle("scan", !!g.running); L.box.classList.toggle("idle", !g.started);
-  L.body.hidden = !g.started;
-  if (!g.started) { L.state.textContent = "No scan running"; L.count.textContent = "Opens when a check starts"; return; }
-  L.state.textContent = g.running ? "Scanning" + (g.name ? " " + g.name : "") + (now ? ": " + INC_LIVE[now.id][0].toLowerCase() : "") : busy ? "Showing what was found" : "Scan finished" + (g.name ? ": " + g.name : "");
+  L.stop.hidden = !g.running;
+  if (!g.running || !g.stop) { L.stop.disabled = false; L.stop.textContent = "Stop"; }
+  if (!g.started) { L.state.textContent = "Ready to scan"; L.count.textContent = ""; for (const [b] of Object.values(L.bars)) b.className = ""; incLiveCard("", "Ready", "Choose a scan above", "Quick Scan takes up to two minutes. Deep Scan uses every tool and can take hours."); return; }
+  L.state.textContent = g.running ? ({ quick: "Quick scan", deep: "Deep scan" }[g.depth] || "Scanning") + (g.name ? " " + g.name : "") + (now ? ": " + INC_LIVE[now.id][0].toLowerCase() : "") : busy ? "Showing what was found" : (g.stop ? "Scan stopped" : "Scan finished") + (g.name ? ": " + g.name : "");
   const all = Object.values(L.tally).reduce((a, b) => a + b, 0), things = (n) => `${n} ${n === 1 ? "thing" : "things"} found`;
   L.count.textContent = (busy ? things(L.shown) : things(all)) + (g.waiting ? ` · ${g.waiting} more ${g.waiting === 1 ? "person" : "people"} to check` : "");
   for (const [k, [b, fill]] of Object.entries(L.bars)) {
     const p = (g.parts || []).find((x) => x.id === k);
     b.hidden = !p;
-    if (!p) { L.icons[k].setAttribute("class", "inc-ico"); continue; }
+    if (!p) { L.icons[k].setAttribute("class", "inc-spot"); continue; }
     fill.style.width = (p.state === "done" ? 100 : p.state === "now" ? Math.max(4, Math.min(97, 100 * p.done / (p.total || 1))) : 0) + "%";
     b.className = p.state; b.lastChild.textContent = INC_LIVE[k][0] + (p.state === "skipped" ? ": skipped" : "");
-    L.icons[k].setAttribute("class", "inc-ico " + p.state);
+    L.icons[k].setAttribute("class", "inc-spot " + p.state);
   }
   if (busy) return;
   const t = L.tally, bit = (n, one, many) => (n ? [`${n} ${n === 1 ? one : many}`] : []), skipped = (g.parts || []).filter((p) => p.state === "skipped").length;
   const text = [...bit(t.passwords, "password to change", "passwords to change"), ...bit(t.stealers, "infected computer", "infected computers"), ...bit(t.breaches, "leak", "leaks"), ...bit((t.accounts || 0) + (t.usernames || 0) + (t.google || 0), "account", "accounts"),
     ...bit(t.mentions, "page or podcast", "pages and podcasts"), ...bit(t.copies, "old copy", "old copies"), ...bit(skipped, "check skipped", "checks skipped")].join(" · ");
-  incLiveCard(INC_ICONS.done, "done", "Done", all ? things(all) : "Nothing new found", text || "Details are below");
+  incLiveCard("done", g.stop ? "Stopped" : "Done", all ? things(all) : "Nothing new found", text || "Details are below");
 }
 
 function incLiveFeed(g, polled) {  // what the server says: draw what is new
@@ -295,7 +227,7 @@ function incLiveFeed(g, polled) {  // what the server says: draw what is new
     clearTimeout(L.timer);
     Object.assign(L, { run: g.started, last: 0, wait: [], shown: 0, tally: {}, timer: 0, hold: false });
     L.dots.replaceChildren(); L.log.replaceChildren();
-    if (g.running) incLiveCard(INC_ICONS.look, "", "Working", incYou("Looking for traces of you", (g.name || "").split(" ")[0]), "Findings appear here");
+    if (g.running) incLiveCard("", "Working", incYou("Looking for traces of you", (g.name || "").split(" ")[0]), "Findings appear here");
     // a page opened in the middle of a check: what was found before is on the radar already, not shown one by one
     L.skip = polled || (g.running && Date.now() / 1000 - g.started < 10) ? 0 : g.last;
   }
@@ -314,8 +246,7 @@ function incLiveTiles(g) {  // the numbers below count along
   if (!g.running || g.person !== incPerson) return;
   const key = { accounts: "usernames", pages: "mentions" };
   for (const [k, n] of Object.entries(g.live || {})) {
-    const v = document.querySelector(`.inc-tile[data-k="${key[k] || k}"] .val`);
-    if (v && v.textContent !== incNum(n)) { v.textContent = incNum(n); v.classList.remove("bump"); void v.offsetWidth; v.classList.add("bump"); }
+    for (const v of document.querySelectorAll(`.inc-tile[data-k="${key[k] || k}"] .val`)) if (v.textContent !== incNum(n)) { v.textContent = incNum(n); v.classList.remove("bump"); void v.offsetWidth; v.classList.add("bump"); }
   }
 }
 
@@ -324,114 +255,85 @@ function incLiveTiles(g) {  // the numbers below count along
 function incTiles(d) {
   const s = d.summary, h = d.history, r = d.results, b = d.brokers;
   const count = (st) => b.filter((x) => x.status === st).length;
-  const tiles = [
+  const box = el("div", undefined, "inc-tiles");
+  const tile = (k, label, v, sub, { done = true, bad = false, hot = false, badge = null, trend = [], quiet = false, open }) => {
+    const t = el("button", undefined, "inc-tile"), head = el("span", undefined, "lab"), change = trend.length > 1 ? trend[trend.length - 1] - trend[trend.length - 2] : 0;
+    t.type = "button"; t.dataset.k = k; t.onclick = open;
+    head.append(incYou(label), ...(badge ? [badge] : []));
+    t.append(head, el("span", done ? incNum(v) : "–", "val" + (done && hot && v ? " hot" : "")), el("span", done ? incYou(String(sub)) : "Not checked yet", "sub"));
+    if (change) t.title = `${Math.abs(change)} ${change > 0 ? "more" : "fewer"} than in the check before`;
+    t.append(incSpark(trend, quiet ? "quiet" : bad && change > 0 ? "hot" : ""));
+    box.append(t);
+  };
+  for (const [k, label, v, sub, bad] of [
     ["passwords", "Leaked passwords", s.passwords, r.passwords && `of ${incNum(s.passwords_total)} in the vault`, true],
     ["stealers", "Infected computers", s.stealers, r.stealers && "whose passwords a virus copied", true],
-    ["breaches", "Leaks with your emails", s.breaches, r.breaches && "known data breaches", true],
-    ["google", "Public Google accounts", s.google, r.google && "behind your emails", null],
-    ["usernames", "Accounts found", s.accounts, (r.usernames || r.accounts) && "with your usernames or emails", null],
-    ["mentions", "Pages about you", s.pages, r.mentions && (s.pages_new ? `${incNum(s.pages_new)} new` : "none new"), null],
-  ];
-  const box = el("div", undefined, "inc-tiles");
-  for (const [k, label, v, sub, upBad] of tiles) {
+    ["breaches", "Leaked emails", s.breaches, r.breaches && "known data breaches", true],
+    ["google", "Public Google accounts", s.google, r.google && "behind your emails", false],
+    ["usernames", "Accounts found", s.accounts, (r.usernames || r.accounts) && "with your usernames or emails", false],
+    ["mentions", "Pages about you", s.pages, r.mentions && (s.pages_new ? `${incNum(s.pages_new)} new` : "none new"), false],
+  ]) {
     if (/^(passwords|stealers)$/.test(k) && !d.parts[k]) continue;
-    const done = !!r[k === "usernames" ? (r.usernames ? "usernames" : "accounts") : k];
-    const t = el("button", undefined, "inc-tile");
-    t.type = "button"; t.dataset.k = k;
-    t.onclick = () => incOpen(k);
-    t.append(el("span", incYou(label), "lab"), el("span", done ? incNum(v) : "–", "val"));
-    t.append(el("span", done ? incYou(String(sub)) : "Not checked yet", "sub"));
-    const key = k === "usernames" ? "accounts" : k;
-    if (done && h.length > 1) {
-      const diff = (h[h.length - 1][key] ?? 0) - (h[h.length - 2][key] ?? 0);
-      if (diff) t.append(el("span", `${diff > 0 ? "▲" : "▼"} ${Math.abs(diff)} since the check before`, "delta " + (upBad === true ? (diff > 0 ? "up-bad" : "up-good") : "")));
-    }
-    if (upBad && done) t.append(incBadge(v ? "bad" : "good", v ? "Act on this" : "All clear"));
-    if (done && h.length > 2) t.append(incSpark(h.map((x) => x[key] ?? 0)));
-    box.append(t);
+    const at = k === "usernames" && !r.usernames ? "accounts" : k, done = !!r[at], key = { usernames: "accounts", mentions: "pages" }[k] || k;
+    tile(k, label, v, sub, { done, bad, hot: /^(passwords|stealers)$/.test(k), badge: bad && done ? incBadge(v ? "bad" : "good", v ? "Take action" : "Clear") : null, trend: done ? h.map((x) => x[key] ?? 0) : [], quiet: k === "mentions" && !s.pages_new, open: () => incOpen(at) });
   }
   // brokers are tracked by hand
-  const t = el("button", undefined, "inc-tile");
-  t.type = "button";
-  t.onclick = () => $("inc-brokers")?.scrollIntoView({ behavior: "smooth", block: "start" });
-  const open = count("found") + count("asked"), left = count("");
-  t.append(el("span", incYou("Data brokers with your data"), "lab"), el("span", incNum(open), "val"),
-    el("span", `${incNum(count("removed"))} removed · ${incNum(left)} not checked`, "sub"));
-  if (open) t.append(incBadge("bad", b.some((x) => x.late) ? "No answer in time" : count("found") ? "Ask them to remove" : "Waiting for an answer"));
-  else if (!left) t.append(incBadge("good", "All checked"));
-  box.append(t);
+  const open = count("found") + count("asked");
+  tile("brokers", "Data brokers with your data", open, `${incNum(count("removed"))} removed\u2002 ${incNum(count(""))} not checked`, { open: () => vwTo("tools", "inc-brokers") });
+  if (!incPerson) box.append(vwNet());
   return box;
 }
 
-function incBadge(kind, text) {
-  const s = el("span", undefined, "inc-badge " + kind);
-  s.append(el("span", kind === "bad" ? "!" : "✓", "dot"), text);
-  return s;
-}
+function incBadge(kind, text) { return el("span", text, "inc-badge " + kind); }
 
-function incSpark(vals) {  // a small trend line: earlier checks quiet, the newest one in the accent
-  const w = 120, hgt = 28, max = Math.max(1, ...vals), step = w / Math.max(1, vals.length - 1);
-  const pts = vals.map((v, i) => [i * step, hgt - 3 - (v / max) * (hgt - 6)]);
-  const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg");
-  svg.setAttribute("viewBox", `-4 0 ${w + 8} ${hgt}`); svg.setAttribute("class", "inc-spark"); svg.setAttribute("aria-hidden", "true");
-  const line = document.createElementNS(ns, "polyline");
-  line.setAttribute("points", pts.map((p) => p.join(",")).join(" "));
-  const dot = document.createElementNS(ns, "circle"), [x, y] = pts[pts.length - 1];
-  dot.setAttribute("cx", x); dot.setAttribute("cy", y); dot.setAttribute("r", 4);
-  svg.append(line, dot);
-  return svg;
+function incSpark(vals, cls) {  // a thin line through the last checks, with a dot at the newest one
+  const w = 280, hgt = 40, v = vals.length > 1 ? vals : [0, 0], low = Math.min(...v), span = Math.max(...v) - low || 1, step = (w - 12) / (v.length - 1);
+  const pts = v.map((x, i) => [2 + i * step, hgt - 6 - ((x - low) / span) * (hgt - 12)]), [x, y] = pts[pts.length - 1];
+  return incSvg("svg", { viewBox: `0 0 ${w} ${hgt}`, class: "inc-spark " + (cls || ""), "aria-hidden": "true" }, incSvg("polyline", { points: pts.map((p) => p.map((n) => n.toFixed(1)).join(",")).join(" ") }), incSvg("circle", { cx: x, cy: y, r: 4.5 }));
 }
 
 // ---------- charts, only where there is something to show
 
-function incCharts(d) {
-  const r = d.results, list = [];
-  const leaks = new Map();
+function incCharts(d) {  // four columns of cards; the cards say what there is, so an empty one is left out
+  const r = d.results, cols = [[], [], [], []], leaks = new Map();
   for (const x of r.breaches?.items || []) for (const b of x.breaches) leaks.set(b.name.toLowerCase(), b);
   const years = {};
   for (const b of leaks.values()) { const y = /^(19|20)\d\d/.exec(b.date || "")?.[0]; if (y) years[y] = (years[y] || 0) + 1; }
   const ys = Object.keys(years).map(Number);
   if (ys.length) {
-    const from = Math.max(Math.min(...ys), Math.max(...ys) - 19), cols = [];
-    for (let y = from; y <= Math.max(...ys); y++) cols.push([String(y), years[y] || 0]);
-    list.push(incChart("Leaks by year", incYou("When the breaches that held your emails happened"), incColumns(cols, (n) => `${n} ${n === 1 ? "leak" : "leaks"}`)));
+    const from = Math.max(Math.min(...ys), Math.max(...ys) - 11), all = [];
+    for (let y = from; y <= Math.max(...ys); y++) all.push([String(y), years[y] || 0]);
+    cols[0].push(incChart("Leaks by year", "When the breaches happened", incColumns(all, (n) => `${n} ${n === 1 ? "leak" : "leaks"}`)));
   }
   const kinds = {};
   for (const b of leaks.values()) for (const k of b.data || []) kinds[k] = (kinds[k] || 0) + 1;
   const top = Object.entries(kinds).sort((a, b) => b[1] - a[1]).slice(0, 8);
-  if (top.length) list.push(incChart("What leaked", "Kinds of data in those breaches", incBars(top, (n) => `in ${n} ${n === 1 ? "leak" : "leaks"}`)));
-  const users = (r.usernames?.items || []).map((x) => [x.username, x.sites.filter((s) => s.found === true).length]);
-  if (users.some(([, n]) => n)) list.push(incChart("Accounts per username", "Sites where each username was found", incBars(users, (n) => `${n} sites`)));
+  if (top.length) cols[0].push(incChart("What leaked", "Kinds of data in those breaches", incBars(top, (n) => `in ${n} ${n === 1 ? "leak" : "leaks"}`, "hot")));
+  if (d.brokers.some((b) => b.status)) cols[0].push(incChart("Data brokers", incYou("Where your data is being held"), incStack(d)));
+  const users = (r.usernames?.items || []).map((x) => [x.username, x.sites.filter((s) => s.found === true).length]).filter(([, n]) => n).sort((a, b) => b[1] - a[1]);
+  if (users.length) cols[1].push(incChart("Accounts per username", "Where the usernames are registered", incBars(users.slice(0, 16), (n) => `${n} ${n === 1 ? "site" : "sites"}`, "hot")));
   if (d.platforms.count) {
     const names = Object.fromEntries(d.platforms.types.map((x) => [x.name, x.platforms.map((y) => y.name)])), body = el("div");
-    body.append(incBars(d.platforms.types.map((x) => [x.name, x.platforms.length]), (n, k) => `${n} ${n === 1 ? "platform" : "platforms"} (${names[k].slice(0, 8).join(", ")}${n > 8 ? ` and ${n - 8} more` : ""})`), incSmall("See the platforms", () => dosPlatforms()));
-    list.push(incChart(incYou("Where your accounts are"), `${incNum(d.platforms.count)} ${d.platforms.count === 1 ? "platform" : "platforms"}, by type`, body));
-    const social = d.platforms.types.find((x) => x.name === "Social media")?.platforms || [], list2 = el("div", undefined, "inc-social");
-    for (const y of social.slice(0, 12)) {
-      const sure = y.finds.some((f) => f.mark === "me"), row = el("div"), t = el("span", y.name);
-      t.append(el("small", [...new Set(y.finds.flatMap((f) => f.with))].join(", "))); row.append(t, sure ? incBadge("good", "Correct") : el("small", "Not looked at")); list2.append(row);
-    }
+    body.append(incBars(d.platforms.types.map((x) => [x.name, x.platforms.length]), (n, k) => `${n} ${n === 1 ? "platform" : "platforms"} (${names[k].slice(0, 8).join(", ")}${n > 8 ? ` and ${n - 8} more` : ""})`), btn("See the platforms", () => dosPlatforms(), "link"));
+    cols[1].push(incChart(incYou("Where your accounts are"), `${incNum(d.platforms.count)} ${d.platforms.count === 1 ? "platform" : "platforms"}, by type`, body));
+    const social = d.platforms.types.find((x) => x.name === "Social media")?.platforms || [];
     if (social.length) {
-      const all = el("div"), ok = social.filter((y) => y.finds.some((f) => f.mark === "me")).length;
-      all.append(list2, incSmall(social.length > 12 ? `See all ${social.length}` : "Look through them", () => dosPlatforms("Social media")));
-      list.push(incChart("Social media", `${incNum(social.length)} ${social.length === 1 ? "platform" : "platforms"}, ${incNum(ok)} marked correct`, all));
+      const all = el("div"), rows = social.map((y) => [y.name, y.finds.length]).sort((a, b) => b[1] - a[1]);
+      all.append(incBars(rows.slice(0, 16), (n) => `${n} ${n === 1 ? "account" : "accounts"}`), btn(rows.length > 16 ? `See all ${rows.length}` : "Look through them", () => dosPlatforms("Social media"), "link"));
+      cols[2].push(incChart("Social media platforms", "Accounts on social media platforms", all));
     }
   }
-  const pages = (r.mentions?.items || []).map((x) => [x.query.replace(/^"([^"]*)"$/, "$1"), x.results.filter((y) => y.on !== "no" && !y.gone && !/^(not|gone)$/.test(d.marks[y.url])).length]).filter(([, n]) => n).sort((a, b) => b[1] - a[1]).slice(0, 8);
-  if (pages.length) list.push(incChart("Pages per search", incYou("Search results for each of your details"), incBars(pages, (n) => `${n} pages`)));
-  if (d.subs.total) list.push(nwsChart(d.subs));
-  if (d.brokers.some((b) => b.status)) list.push(incChart("Data brokers", "Where you are with each company", incStack(d)));
-  if (!list.length) return null;
-  const p = el("div", undefined, "panel");
-  p.id = "inc-charts";
+  if (d.subs.total) cols[3].push(nwsChart(d.subs));
+  const full = cols.filter((c) => c.length);
+  if (!full.length) return null;
   const g = el("div", undefined, "inc-charts");
-  g.append(...list);
-  p.append(g);
-  return p;
+  g.id = "inc-charts";
+  for (const c of full) { const x = el("div"); x.append(...c); g.append(x); }
+  return g;
 }
 
 function incChart(title, sub, body) {
-  const f = el("figure", undefined, "inc-chart");
+  const f = el("figure", undefined, "inc-chart panel");
   const cap = el("figcaption");
   cap.append(el("strong", title), el("span", sub, "hint"));
   f.append(cap, body);
@@ -456,8 +358,8 @@ function incTipShow(node) {
   tip.style.top = Math.max(8, b.top - tip.offsetHeight - 8) + "px";
 }
 
-function incBars(rows, unit) {  // horizontal bars, value at the tip
-  const max = Math.max(1, ...rows.map(([, n]) => n)), box = el("div", undefined, "inc-bars");
+function incBars(rows, unit, cls = "") {  // horizontal bars, value at the tip
+  const max = Math.max(1, ...rows.map(([, n]) => n)), box = el("div", undefined, ("inc-bars " + cls).trim());
   for (const [name, n] of rows) {
     const row = incTip(el("div", undefined, "inc-brow"), `${name}: ${unit(n, name)}`);
     const track = el("span", undefined, "track"), fill = el("span", undefined, "fill");
@@ -469,28 +371,28 @@ function incBars(rows, unit) {  // horizontal bars, value at the tip
   return box;
 }
 
-function incColumns(cols, unit) {  // one column per year from one baseline; the highest one is labelled
-  const max = Math.max(1, ...cols.map(([, n]) => n)), box = el("div", undefined, "inc-cols"), every = cols.length > 12 ? 5 : 1;
-  cols.forEach(([name, n], i) => {
+function incColumns(cols, unit) {  // one column per year from one baseline
+  const max = Math.max(1, ...cols.map(([, n]) => n)), box = el("div", undefined, "inc-cols");
+  for (const [name, n] of cols) {
     const c = incTip(el("div", undefined, "col"), `${name}: ${unit(n)}`), bar = el("span", undefined, "bar");
     bar.style.height = (n / max) * 100 + "%";
-    if (n === max) bar.append(el("b", incNum(n)));
-    c.append(bar, el("span", i % every === 0 || i === cols.length - 1 ? name : "", "yr"));
+    if (n) bar.append(el("b", incNum(n)));
+    c.append(bar, el("span", name, "yr"));
     box.append(c);
-  });
+  }
   return box;
 }
 
 function incStack(d) {  // one bar, a segment per status, with a legend: never colour alone
   const box = el("div"), bar = el("div", undefined, "inc-stack"), key = el("div", undefined, "inc-key"), n = d.brokers.length;
-  for (const st of ["found", "asked", "", "none", "removed"]) {  // red never next to green
+  for (const st of ["", "found", "asked", "none", "removed"]) {
     const name = d.statuses[st], c = d.brokers.filter((b) => b.status === st).length;
     if (!c) continue;
     const seg = incTip(el("span", undefined, "st-" + (st || "none-yet")), `${name}: ${c} of ${n}`);
     seg.style.flexGrow = c;
     bar.append(seg);
     const k = el("span");
-    k.append(el("i", undefined, "st-" + (st || "none-yet")), `${name} ${c}`);
+    k.append(el("i", undefined, "st-" + (st || "none-yet")), name, el("b", incNum(c)));
     key.append(k);
   }
   box.append(bar, key);
@@ -504,22 +406,34 @@ function incPartNote(k, d) {
   const r = d.results[k], left = r ? dosLeft(k, d) : 0;
   return !r ? "Not checked yet" : (left ? `${left} to look at · ` : "") + incWhen(r.time);
 }
+function incPartSub(k, r, d) {  // the line under a card's title
+  const items = r?.items || [], n = (c, one, many) => `${incNum(c)} ${c === 1 ? one : many}`;
+  if (k === "passwords") { const bad = items.filter((x) => x.count > 0).length; return !r ? "Which passwords in the vault are known from leaks" : bad ? `${bad} of ${items.length} ${items.length === 1 ? "password" : "passwords"} ${bad === 1 ? "is in known leaks. Change it, and do not use it" : "are in known leaks. Change them, and do not use them"} anywhere` : `None of your ${items.length} passwords is in the known leaks`; }
+  if (k === "stealers") return "From Hudson Rock, which collects what password-stealing viruses copied. Only your emails are sent to it";
+  if (k === "breaches") return r ? `${n(items.filter((x) => x.breaches.length).length, "email is", "emails are")} in known leaks` : "Which known leaks hold your emails";
+  if (k === "google") return "Which emails lead to a public Google account";
+  if (k === "usernames") return "Which platforms have accounts with your usernames";
+  if (k === "accounts") return "Which platforms show that your email address is used there";
+  if (k === "mentions") return "Pages that were opened to see if your name is there";
+  return "When a page is marked Removed, this looks whether the Internet Archive (web.archive.org) still shows an old copy of it";
+}
 function incPart(k, name, r, d) {
-  const p = el("details", undefined, "inc-part"), head = el("div", undefined, "inc-bar"), sum = el("summary");
-  p.id = "inc-" + k; p.open = incShown.has(k);
-  p.ontoggle = () => { incShown[p.open ? "add" : "delete"](k); };
-  sum.append(el("span", incYou(name)), el("span", incPartNote(k, d), "hint"));
-  p.append(sum);
-  head.append(incSmall(r ? "Check again" : "Check now", async () => {
+  const p = el("section", undefined, "panel inc-part"), foot = el("div", undefined, "inc-bar foot");
+  p.id = "inc-" + k;
+  p.append(vwHead(incYou(name), incYou(incPartSub(k, r, d)), el("span", incPartNote(k, d), "hint when")));
+  incPartBody(p, k, r, d);
+  foot.append(btn(r ? "Check again" : "Check now", async () => {
     try { incStarted(await post(incUrl("/run"), { parts: [k] })); incLive.box.scrollIntoView({ behavior: "smooth", block: "center" }); }
     catch (e) { await question({ title: "Not started", text: e.message, ok: "OK" }); }
   }));
-  p.append(head);
-  if (k === "mentions") {
-    p.append(incOwnBrowser(d), incAddPage(), el("p", `The next check makes ${d.plan} searches, about ${Math.max(1, Math.round(d.plan * 8 / 60))} min, plus news and podcasts, then opens the pages. Other names, words about you and the sites to look in are in Settings above.`.replace("words about you", incPerson ? "words about them" : "words about you"), "hint inc-src"));
-  }
-  if (!r) return p;
+  p.append(foot);
+  return vwFold(p, dosLeft(k, d) > 0);
+}
+function incPartBody(p, k, r, d) {
+  if (k === "mentions") p.append(incOwnBrowser(d), incAddPage(), el("p", `The next check makes ${d.plan} searches, about ${Math.max(1, Math.round(d.plan * 8 / 60))} min, plus news and podcasts, then opens the pages. Other names, words about ${incPerson ? "them" : "you"} and the sites to look in are in Settings, under Scans.`, "hint inc-src"));
+  if (!r) return;
   const items = r.items || [];
+  if (r.left?.length) p.append(el("p", `Not reached in the last scan: ${r.left.slice(0, 6).join(", ")}${r.left.length > 6 ? ` and ${r.left.length - 6} more` : ""}. The next scan starts with ${r.left.length === 1 ? "it" : "them"}.`, "hint inc-src"));
   const row = (title, small, ...extra) => {
     const x = el("div", undefined, "item inc-row"), t = el("span");
     t.append(title);
@@ -534,19 +448,16 @@ function incPart(k, name, r, d) {
   };
   if (k === "passwords") {
     const bad = items.filter((x) => x.count > 0).sort((a, b) => b.count - a.count);
-    p.append(el("p", bad.length ? `${bad.length} of ${items.length} passwords are in known leaks. Change them, and do not use them anywhere.` : `None of your ${items.length} passwords is in the known leaks.`, bad.length ? "error" : ""));
     some(p, bad.map((x) => dosRow(row(x.where, `Seen ${incNum(x.count)} times in leaks`, dosButtons("password/" + x.where)), "password/" + x.where)));
   }
   if (k === "stealers") {
-    p.append(el("p", "From Hudson Rock, which collects what password-stealing viruses copied. Only your emails are sent to it.", "hint inc-src"));
     for (const x of items) {
       if (!x.computers.length) p.append(row(x.email, "Not among the computers it knows."));
       for (const c of x.computers) p.append(dosRow(row(c.computer || "Unknown computer", [x.email, incDate(c.date) && "infected " + incDate(c.date), c.system, c.virus && "virus " + c.virus, c.sites + c.work > 0 && `passwords of about ${incNum(c.sites + c.work)} sites`].filter(Boolean).join(" · "), dosButtons(incComputer(x.email, c))), incComputer(x.email, c)));
     }
-    p.append(incLink("Hudson Rock", "https://www.hudsonrock.com/free-tools"));
+    const more = el("p", undefined, "hint inc-src"); more.append(incLink("Open Hudson Rock", "https://www.hudsonrock.com/free-tools")); p.append(more);
   }
   if (k === "copies") {
-    p.append(el("p", "When a page is marked Removed, this looks whether the Internet Archive (web.archive.org) still shows an old copy of it.", "hint inc-src"));
     if (!items.length) p.append(el("p", "No page is marked Removed yet."));
     for (const x of [...items].sort((a, b) => !!b.found - !!a.found)) {
       const now = d.copies.includes(x.url), wait = d.asks.some((b) => b.copy === x.url && b.status === "asked");
@@ -555,7 +466,8 @@ function incPart(k, name, r, d) {
     }
   }
   if (k === "breaches") for (const x of items) {
-    p.append(el("h3", `${x.email}: ${x.breaches.length ? x.breaches.length + " leaks" : "no known leaks"}`), el("p", "Source: " + x.source, "hint inc-src"));
+    const top = el("div", undefined, "inc-who"), who = el("span", x.email), n = x.breaches.length; who.append(el("small", "Source: " + x.source));
+    top.append(who, el("span", n ? `${n} ${n === 1 ? "leak" : "leaks"}` : "No known leaks", n ? "no" : "yes")); p.append(top);
     some(p, [...x.breaches].sort((a, b) => String(b.date).localeCompare(String(a.date)))
       .map((b) => dosRow(row(b.name + (b.domain ? ` (${b.domain})` : ""), [incDate(b.date) || b.date, b.data.join(", ")].filter(Boolean).join(" · "), dosButtons("leak/" + b.name), ...ltrLeak(b.name, b.domain)), "leak/" + b.name)));
   }
@@ -570,18 +482,18 @@ function incPart(k, name, r, d) {
     p.append(el("h3", `${x.username}: found on ${found.length} ${found.length === 1 ? "site" : "sites"}`));
     p.append(el("p", "Checked with " + Object.entries(x.checked || {}).map(([k, v]) => `${k} (${v})`).join(", ") + ". Open each one: it may be someone else.", "hint inc-src"));
     for (const e of x.errors || []) p.append(el("p", e, "error"));
-    const about = (s) => [`Found by ${(s.by || []).join(", ")}`, ...Object.entries(s.info || {}).map(([k, v]) => `${k.replace(/_/g, " ")}: ${v}`)].join(" · ");
+    const about = (s) => [s.old && "From an earlier deep scan", `Found by ${(s.by || []).join(", ")}`, ...Object.entries(s.info || {}).map(([k, v]) => `${k.replace(/_/g, " ")}: ${v}`)].filter(Boolean).join(" · ");
     if (found.length > 1) p.append(dosAll(found.map((s) => "account/" + s.url)));
     some(p, found.map((s) => dosRow(row(s.site, about(s), dosButtons("account/" + s.url), incLink("Open", s.url)), "account/" + s.url)), 8);
     const more = el("div", undefined, "inc-more");
     if (unsure.length) {
       const u = el("details");
       u.append(el("summary", `${unsure.length} ${unsure.length === 1 ? "site" : "sites"} gave no clear answer`));
-      for (const s of unsure) u.append(row(s.site, "", incLink("Open", s.url)));
+      for (const s of unsure) u.append(dosRow(row(s.site, "", dosButtons("account/" + s.url), incLink("Open", s.url)), "account/" + s.url));
       more.append(u);
     }
     const hand = el("details");
-    hand.append(el("summary", `Check ${x.by_hand.length} big sites yourself`));
+    hand.append(el("summary", `Check ${x.by_hand.length} big ${x.by_hand.length === 1 ? "site" : "sites"} yourself`));
     for (const s of x.by_hand) hand.append(row(s.site, "", incLink("Open", s.url)));
     more.append(hand);
     p.append(more);
@@ -596,7 +508,6 @@ function incPart(k, name, r, d) {
     p.append(dosRow(row(x.email + (x.id ? ` (Google ID ${x.id})` : ""), facts, dosButtons("google/" + x.email), ...(x.maps ? [incLink("Maps profile", x.maps)] : [])), "google/" + x.email));
   }
   if (k === "mentions") incPages(p, r, d);
-  return p;
 }
 
 // ---------- pages about you: each one once, with the passage that names you
@@ -736,7 +647,7 @@ function incOwnBrowser(d) {
 const incChannel = "BroadcastChannel" in window ? new BroadcastChannel("incognito") : null;
 function incArrived() {  // called when Incognito opens; true if results are waiting
   if (!incWaiting) return false;
-  go("incognito");
+  go("scan");
   return true;
 }
 function incTake(w) {
@@ -749,8 +660,8 @@ if (incChannel) incChannel.onmessage = (ev) => {
   if (!w) return;
   incChannel.postMessage({ kind: "taken", id: ev.data.id });
   const asked = Date.now() - incAskedAt < 3600000;
-  if (asked && tab === "incognito" && document.querySelector(".inc-own")) incBring(w.label, w.rows, document.querySelector(".inc-own > [role=status]"), incFamily.some((m) => m.id === incAskedFor) ? incAskedFor : "");
-  else { incWaiting = w; go("incognito"); }
+  if (asked && tab !== "settings" && document.querySelector(".inc-own")) incBring(w.label, w.rows, document.querySelector(".inc-own > [role=status]"), incFamily.some((m) => m.id === incAskedFor) ? incAskedFor : "");
+  else { incWaiting = w; go("scan"); }
 };
 if (location.hash.startsWith("#found=")) {
   let w = null;
@@ -769,7 +680,7 @@ function incAddPage() {  // a page you know of
   i.type = "url"; i.required = true; i.maxLength = 500; i.placeholder = incYou("https://… a page about you that is missing"); i.setAttribute("aria-label", incYou("Address of a page about you")); msg.setAttribute("role", "status");
   f.onsubmit = async (ev) => {
     ev.preventDefault(); b.disabled = true; msg.className = "hint"; msg.textContent = "Opening it…";
-    try { await post(incUrl("/page/add"), { url: i.value }); await showIncognito(); incOpen("mentions"); }
+    try { await post(incUrl("/page/add"), { url: i.value }); await showIncognito(); await incOpen("mentions"); }
     catch (e) { msg.textContent = e.message; msg.className = "error"; b.disabled = false; }
   };
   f.append(i, b, msg);
@@ -779,14 +690,12 @@ function incAddPage() {  // a page you know of
 // ---------- data brokers, tracked by hand
 
 function incBrokers(d) {
-  const p = el("section", undefined, "panel inc-part"), head = el("div", undefined, "inc-head");
+  const p = el("section", undefined, "panel inc-part");
   p.id = "inc-brokers";
-  const title = el("div");
-  title.append(el("h2", "Data brokers"), el("p", incPerson ? `Search, and if ${incFirst()} is there, send the letter. It is written in ${incFirst()}'s name. The time they have to answer is counted here.` : "Search, and if you are there, send the letter. The time they have to answer is counted here.", "hint"));
+  const about = el("p", incPerson ? `Search, and if ${incFirst()} is there, send the letter. It is written in ${incFirst()}'s name. The time they have to answer is counted here.` : "Search, and if you are there, send the letter. The time they have to answer is counted here.", "hint");
   const acts = el("div", undefined, "inc-bar"), mine = d.brokers.filter((b) => b.status === "found"), late = d.brokers.filter((b) => b.late);
   if (mine.length > 1) acts.append(incSmall(`Write to all ${mine.length}`, () => ltrAll(mine), "main"));
-  head.append(title, acts);
-  p.append(head);
+  p.append(vwHead("Data brokers", about, acts));
   if (late.length) p.append(el("p", `${late.length === 1 ? "1 company has" : late.length + " companies have"} not answered in time.`, "error"));
   const order = { found: 0, asked: 1, "": 2, none: 3, removed: 4 };  // what needs you first
   const rows = [], sorted = [...d.brokers].sort((a, c) => c.late - a.late || order[a.status] - order[c.status] || a.name.localeCompare(c.name));
@@ -815,26 +724,16 @@ function incBrokers(d) {
   const first = incShown.has("brokers") ? rows.length : Math.max(6, sorted.filter((b) => b.status === "found" || b.status === "asked").length + 4);
   rows.slice(0, first).forEach((x) => p.append(x));
   if (rows.length > first) p.append(incSmall(`Show all ${rows.length} companies`, (ev) => { incShown.add("brokers"); ev.currentTarget.replaceWith(...rows.slice(first)); }));
-  return p;
+  return vwFold(p, !!(mine.length || late.length));
 }
 
-// ---------- settings: folded away under the Settings button
-
-function incSettings(d) {  // two tabs: how checks are done, and the family
-  const p = el("div", undefined, "inc-settings"), bar = el("div", undefined, "chips"), views = { checks: incSettingsTab(d), details: dosDetailsTab(d), family: incFamilyTab() }, tabs = {};
-  bar.setAttribute("role", "tablist");
-  const show = (k) => { p.dataset.tab = k; for (const t in views) { views[t].hidden = t !== k; tabs[t].setAttribute("aria-selected", String(t === k)); tabs[t].setAttribute("aria-pressed", String(t === k)); } };
-  for (const [k, n] of [["checks", "Checks"], ["details", incPerson ? "Details of " + incFirst() : "My details"], ["family", "Family"]]) { tabs[k] = btn(n, () => { show(k); incSetTab = k; }, "chip"); tabs[k].setAttribute("role", "tab"); bar.append(tabs[k]); }
-  p.append(bar, views.checks, views.details, views.family);
-  show(incSetTab || "checks");
-  p.hidden = !incSetTab;
-  return p;
-}
+// ---------- how scans are done, a part of Settings
 
 function incSettingsTab(d) {
   const p = el("div"), msg = el("p");
   msg.setAttribute("role", "status");
   const has = d.installed, tl = d.settings.tools;
+  p.append(el("p", "Quick Scan leaves out Sherlock, Maigret and user-scanner. Deep Scan uses every tool to its full extent. What you tick here is for the weekly check and for “Check again” on one card. user-scanner and Hudson Rock see your emails: switched off here, no scan uses them.", "hint"));
   const f = fields(p, [["auto", "Check again every week", { type: "checkbox", note: "Passwords only while the vault is open." }],
     ["sherlock", "Sherlock for usernames (about 400 sites)", { type: "checkbox" }],
     ["maigret", "Maigret for usernames (500 sites)", { type: "checkbox" }],
@@ -847,14 +746,14 @@ function incSettingsTab(d) {
   const pg = d.settings.pages, rows = (v) => v.split(/[\n,;]/).map((x) => x.trim()).filter(Boolean);
   p.append(el("h3", incYou("Finding pages about you")));
   if (incPerson) p.append(el("p", `Only for ${d.targets.name}, except the key. What is above this is the same for everyone. Words about them are in the Family tab.`, "hint"));
-  const g = fields(p, [["names", "Other names", { rows: 3, max: 400, note: "First and last name together: another spelling, a former name, or the name in Cyrillic. One per line. Nicknames of one word go under Usernames" + (incPerson ? " in the Family tab." : " in the main Settings.") }],
+  const g = fields(p, [["names", "Other names", { rows: 3, max: 400, note: "First and last name together: another spelling, a former name, or the name in Cyrillic. One per line. Nicknames of one word go under Usernames" + (incPerson ? " in the Family tab." : " under About me.") }],
     ["words", "Words about you", { rows: 3, max: 1500, note: "Employer, school, town, hobby, a show or project you were in. They find more pages, and tell you from others with your name. The first 6 are searched for." }],
     ["sites", "Sites to look in", { rows: 3, max: 1000, note: "News sites often name people only in the text, so each is searched on its own. Up to 12." }],
     ["region", "Country for the search", { options: [["ee-et", "Estonia"], ["lv-lv", "Latvia"], ["lt-lt", "Lithuania"], ["fi-fi", "Finland"], ["se-sv", "Sweden"], ["ru-ru", "Russia"], ["de-de", "Germany"], ["uk-en", "United Kingdom"], ["us-en", "United States"], ["wt-wt", "No country"]] }],
     ["service", "Search with your own key too", { options: [["", "No, only DuckDuckGo"], ["serper", "Serper (Google's results)"], ["brave", "Brave Search"]] }],
-    ["search_key", "Key for it", { type: "password", max: 200, note: d.settings.search_key ? "A key is saved. Leave empty to keep it." : "Optional. Google's results usually find the most. The same key as in Chat's Options works." }],
+    ["search_key", "Key for it", { type: "password", max: 200, note: d.settings.search_key ? "A key is saved. Leave empty to keep it." : "Optional. Google's results usually find the most." }],
     ["podcasts", "Look in podcasts (Apple's free directory)", { type: "checkbox" }],
-    ["profile", "Use my work, projects and schools from Settings as words about me", { type: "checkbox", note: d.targets.about?.length ? "Now: " + d.targets.about.join(", ") + ". They are sent to the search engines together with your name." : "Settings has none yet." }]].filter(([k]) => !incPerson || (k !== "words" && k !== "profile")),
+    ["profile", "Use my work, projects and schools from About me as words about me", { type: "checkbox", note: d.targets.about?.length ? "Now: " + d.targets.about.join(", ") + ". They are sent to the search engines together with your name." : "Settings has none yet." }]].filter(([k]) => !incPerson || (k !== "words" && k !== "profile")),
   { ...pg, names: pg.names.join("\n"), words: pg.words.join("\n"), sites: pg.sites.join("\n") });
   g.inputs.search_key.autocomplete = "off";
   p.append(el("p", has === null ? "The online check helper is not running." :
@@ -866,12 +765,11 @@ function incSettingsTab(d) {
     try {
       await post(incUrl("/settings"), { search_key: w.search_key || null,
         pages: { region: w.region, service: w.service, podcasts: w.podcasts, profile: w.profile ?? true, names: rows(w.names), words: rows(w.words || ""), sites: rows(w.sites) }, auto: v.auto, hibp_key: v.hibp_key || null, tools: { sherlock: v.sherlock, maigret: v.maigret, maigret_all: v.maigret_all, userscanner: v.userscanner, hudson: v.hudson } });
-      const now = await get(incUrl("")); document.querySelector(".inc-tiles")?.replaceWith(incTiles(now));  // a check switched off takes its number along
       msg.textContent = "Saved."; msg.className = ""; f.inputs.hibp_key.value = g.inputs.search_key.value = "";
     } catch (e) { msg.textContent = e.message; msg.className = "error"; }
   }, "main"));
-  if (d.settings.search_key) tools.append(incSmall("Remove the search key", async () => { try { await post(incUrl("/settings"), { auto: f().auto, search_key: "" }); await showIncognito(); } catch (e) { msg.textContent = e.message; msg.className = "error"; } }));
-  if (d.settings.hibp) tools.append(incSmall("Remove the leak-check key", async () => { try { await post(incUrl("/settings"), { auto: f().auto, hibp_key: "" }); await showIncognito(); } catch (e) { msg.textContent = e.message; msg.className = "error"; } }));
+  if (d.settings.search_key) tools.append(incSmall("Remove the search key", async () => { try { await post(incUrl("/settings"), { auto: f().auto, search_key: "" }); await showAgain(); } catch (e) { msg.textContent = e.message; msg.className = "error"; } }));
+  if (d.settings.hibp) tools.append(incSmall("Remove the leak-check key", async () => { try { await post(incUrl("/settings"), { auto: f().auto, hibp_key: "" }); await showAgain(); } catch (e) { msg.textContent = e.message; msg.className = "error"; } }));
   p.append(tools, msg);
   return p;
 }

@@ -1,0 +1,182 @@
+"""Quick and deep scans, scans for several people, stopping one, and what the new pages need."""
+import subprocess
+import sys
+import threading
+import time
+
+from fastapi.testclient import TestClient
+from test_incognito import KEY, clean, me  # noqa: F401
+from test_private import c  # noqa: F401
+
+from app import check
+from private import files, vault
+from private import incognito as inc
+
+EVERY = {"sherlock": True, "maigret": True, "ghunt": True, "ghunt_signed_in": True, "userscanner": True}
+
+
+def fake(monkeypatch, wait=None):
+    """Stands in for the check helper. -> what was asked, as (path, body)."""
+    asked = []
+
+    def call(path, body, seconds=180):
+        asked.append((path, body))
+        if wait:
+            wait(path)
+        u = body.get("username")
+        return {"/tools": EVERY, "/pwned-range": {}, "/email-breaches": {"source": "X", "breaches": []}, "/stealers": {"computers": []}, "/email-accounts": {"accounts": []},
+                "/user-scanner": {"checked": 1, "unsure": 0, "left_out": 0, "sites": []}, "/username": {"sites": [{"site": "GitHub", "url": f"https://github.com/{u}", "found": True}], "by_hand": []},
+                "/sherlock": {"checked": 400, "sites": [{"site": "Steam", "url": f"https://steam.com/{u}", "found": True}]}, "/maigret": {"sites": []},
+                "/google": {"found": False}, "/mentions": {"results": []}, "/news": {"results": []}, "/podcasts": {"results": []}}.get(path, {})
+    monkeypatch.setattr(inc, "call", call)
+    monkeypatch.setattr(inc, "GAP", 0)
+    return asked
+
+
+def scan(c, **k):  # noqa: F811
+    r = c.post("/api/incognito/run", json=k)
+    assert r.status_code == 200, r.text
+    return done()
+
+
+def done():
+    for _ in range(300):
+        if not inc._run["running"] and not inc._queue:
+            time.sleep(0.05)
+            if not inc._run["running"]:
+                return
+        time.sleep(0.05)
+    raise AssertionError("the scan did not end")
+
+
+def test_quick_scan_leaves_out_the_slow_programs_and_keeps_their_finds(c, clean, monkeypatch):  # noqa: F811
+    me(c, usernames=["kimo"], social={})
+    asked = fake(monkeypatch)
+    scan(c, depth="deep")
+    assert {"/sherlock", "/maigret", "/username", "/user-scanner", "/stealers"} <= {p for p, _ in asked}
+    assert all(b["all"] for p, b in asked if p == "/maigret")  # to the full extent, though the settings say 500 sites
+    asked.clear()
+    scan(c, depth="quick")
+    assert {p for p, _ in asked} <= {"/tools", "/pwned-range", "/email-breaches", "/stealers", "/email-accounts", "/username"}
+    assert [p["id"] for p in inc._run["parts"]] == [p for p in inc.QUICK if p in inc.parts()]
+    sites = {s["site"]: s for s in inc.load()["results"]["usernames"]["items"][0]["sites"]}
+    assert sites["Steam"]["old"] is True and not sites["GitHub"].get("old")  # Sherlock's find of the deep scan is still there
+
+
+def test_a_switched_off_service_never_gets_an_email(c, clean, monkeypatch):  # noqa: F811
+    me(c, usernames=["kimo"], social={})
+    asked = fake(monkeypatch)
+    with files._lock:
+        d = inc.load()
+        d["settings"]["tools"].update(userscanner=False, hudson=False)
+        inc._save(d)
+    scan(c, depth="deep")
+    scan(c, depth="quick")
+    assert not {"/user-scanner", "/stealers"} & {p for p, _ in asked}
+
+
+def test_quick_scan_ends_in_time_and_the_rest_comes_first_next_time(c, clean, monkeypatch):  # noqa: F811
+    assert max(inc.QUICK_END, *inc.QUICK_ENDS.values()) < 120
+    me(c, usernames=[f"kimo{i}" for i in range(8)], social={})
+    fake(monkeypatch)
+    real, limit = inc.call, {"on": True}
+
+    def slow(path, body, seconds=180):
+        if path == "/username" and limit["on"]:
+            if time.time() + 0.4 > inc._until.get():
+                raise inc.Late("There was no time left.")
+            time.sleep(0.4)
+        return real(path, body, seconds)
+    monkeypatch.setattr(inc, "call", slow)
+    monkeypatch.setattr(inc, "QUICK_ENDS", {"usernames": 1.0})
+    began = time.time()
+    scan(c, depth="quick")
+    r = inc.load()["results"]["usernames"]
+    assert time.time() - began < 10 and r["left"] and len(r["left"]) + len(r["items"]) == 8
+    assert inc._due("usernames", inc.targets()["usernames"])[:len(r["left"])] and set(inc._due("usernames", inc.targets()["usernames"])[:len(r["left"])]) == set(r["left"])
+    limit["on"] = False
+    scan(c, depth="quick")
+    r = inc.load()["results"]["usernames"]
+    assert not r.get("left") and len(r["items"]) == 8
+
+
+def test_a_call_waits_no_longer_than_the_scan(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(inc.httpx, "post", lambda *a, timeout, **k: seen.update(t=timeout) or (_ for _ in ()).throw(inc.httpx.ReadTimeout("x")))
+    held = inc._until.set(time.time() + 5)
+    try:
+        for left in (5, -1):
+            inc._until.set(time.time() + left)
+            try:
+                inc.call("/username", {"username": "kimo"})
+                raise AssertionError("no error")
+            except inc.Late:
+                pass
+        assert 3 < seen["t"] <= 5
+    finally:
+        inc._until.reset(held)
+
+
+def test_scan_for_everyone(c, clean, monkeypatch):  # noqa: F811
+    me(c, usernames=["kimo"], social={})
+    pid = c.post("/api/incognito/family", json={"name": "Mari Maasikas", "emails": ["mari@y.com"], "usernames": ["mari"], "agreed": True}).json()["id"]
+    asked = fake(monkeypatch)
+    scan(c, depth="quick", people=["", pid])
+    assert {b["username"] for p, b in asked if p == "/username"} == {"kimo", "mari"} and "/sherlock" not in {p for p, _ in asked}
+    d = c.get("/api/incognito").json()
+    m = c.get("/api/incognito", params={"person": pid}).json()
+    assert d["given"]["usernames"] == 1 and m["given"]["usernames"] == 1 and d["given_all"]["usernames"] == 2
+    assert d["given_all"]["emails"] == d["given"]["emails"] + 1 and "companies" in d["given"] and "companies" not in m["given"]
+
+
+def test_stop(c, clean, monkeypatch):  # noqa: F811
+    me(c, usernames=["kimo"], social={})
+    at, free = threading.Event(), threading.Event()
+
+    def wait(path):
+        if path == "/sherlock":
+            at.set()
+            free.wait(10)
+        if path == "/stop":
+            free.set()
+    asked = fake(monkeypatch, wait)
+    assert c.post("/api/incognito/stop", json={}).status_code == 200 and not asked  # nothing to stop
+    assert c.post("/api/incognito/run", json={"depth": "deep"}).status_code == 200
+    assert at.wait(10)
+    assert c.post("/api/incognito/stop", json={}).status_code == 200
+    done()
+    now = {p for p, _ in asked}
+    assert "/stop" in now and not {"/maigret", "/mentions"} & now
+    assert inc.load()["results"]["usernames"]["items"][0]["sites"]  # what was found stays
+    assert c.get("/api/incognito").json()["progress"]["stop"] is True
+
+
+def test_helper_ends_its_programs(monkeypatch):
+    monkeypatch.delenv("CREDENTIALS_DIRECTORY", raising=False)
+    monkeypatch.setenv("INCOGNITO_CHECK_KEY", KEY)
+    t = TestClient(check.app, headers={"x-check-key": KEY})
+    assert TestClient(check.app).post("/stop", json={}).status_code == 403
+    p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    check._scans.add(p)
+    try:
+        assert t.post("/stop", json={}).json() == {"stopped": 1}
+        assert p.wait(10) != 0
+    finally:
+        check._scans.discard(p)
+        p.poll() is None and p.kill()
+
+
+def test_passwords_are_counted_only_while_known(c, clean):  # noqa: F811
+    vault.create("vault pass 1")
+    c.post("/api/vault/save", json={"entries": [{"where": "a", "password": "x1"}, {"where": "b", "password": "x2"}]})
+    assert c.get("/api/vault").json()["count"] == 2
+
+
+def test_fonts_come_from_this_computer(c):  # noqa: F811
+    r = c.get("/fonts/Inter-Light.woff2")
+    assert r.status_code == 200 and r.content[:4] == b"wOF2" and c.get("/fonts/Inter-Bold.woff2").status_code == 404
+    page = c.get("/")
+    assert "font-src 'self'" in page.headers["content-security-policy"] and "/style.css" in page.text and "space.css" not in page.text
+    css = c.get("/style.css").text
+    assert "http" not in css.replace("http://www.w3.org/2000/svg", "")  # nothing is loaded from elsewhere
+    assert "prefers-color-scheme:dark" in css

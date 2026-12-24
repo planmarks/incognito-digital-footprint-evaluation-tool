@@ -7,7 +7,7 @@ const hhMany = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 
 function hhPanel() {
   hh.box = el("section", undefined, "panel hh"); hh.box.id = "inc-home";
-  hh.box.append(el("h2", "Home network and devices"), el("p", "Loading…", "hint"));
+  hh.box.append(vwHead("Home network and devices", "Loading…")); vwFold(hh.box);
   hhLoad();
   return hh.box;
 }
@@ -15,7 +15,7 @@ async function hhLoad() {
   clearTimeout(hh.timer);
   const box = hh.box;
   let d;
-  try { d = await get(hhUrl); } catch (e) { if (hh.box === box) box.replaceChildren(el("h2", "Home network and devices"), el("p", e.message, "error")); return; }
+  try { d = await get(hhUrl); } catch (e) { if (hh.box === box) box.replaceChildren(vwHead("Home network and devices", el("p", e.message, "error"))); vwFold(box); return; }
   if (hh.box !== box || !box.isConnected) return;  // the page was drawn again meanwhile
   const was = hh.d?.progress.running || hh.wait;  // a quick check may end before it was ever seen running
   hh.d = d;
@@ -41,18 +41,20 @@ async function hhDo(path, body, after = "") {  // sends a change, then shows how
   await hhLoad();
 }
 function hhDraw() {
-  const d = hh.d, box = hh.box, head = el("div", undefined, "inc-head"), title = el("div"), tabs = el("div", undefined, "inc-bar"), run = d.progress.running;
+  const d = hh.d, box = hh.box, tabs = el("div", undefined, "inc-bar"), run = d.progress.running;
   const near = d.scan?.devices || [], strange = near.filter((x) => !x.known && !x.router).length;
-  title.append(el("h2", "Home network and devices"), el("p", d.scan ? `${hhMany(near.length, "device")} on the network${strange ? `, ${strange} not confirmed` : ""}. Checked ${incWhen(d.scan.time)}.` : "See what is on your network, which doors are open, and known flaws of your devices.", "hint"));
-  for (const [k, name] of [["net", "Network"], ["dev", "Smart home" + (d.devices.length ? ` (${d.devices.length})` : "")]]) {
+  const about = (d.scan ? `${hhMany(near.length, "device")} on the network${strange ? `, ${strange} not confirmed` : ""}. Checked ${incWhen(d.scan.time)}.` : "See what is on your network, which doors are open, and known flaws of your devices.");
+  for (const [k, name] of [["net", "Network"], ["dev", "Smart Home" + (d.devices.length ? ` (${d.devices.length})` : "")]]) {
     const b = btn(name, () => { hh.view = k; hhDraw(); }, "chip"); b.setAttribute("aria-pressed", String(hh.view === k)); tabs.append(b);
   }
-  head.append(title, tabs);
+  const head = vwHead("Home network and devices", about, tabs);
   const state = el("p", run ? d.progress.step + "…" : hh.note, run || !hh.note ? "hint" : hh.note.startsWith("Finished.") ? "hh-said" : "error");
   state.setAttribute("role", "status"); state.hidden = !state.textContent;
   box.replaceChildren(head, hh.view === "net" ? hhNetBar(d, run) : hhDevBar(d, run), state);
   if (hh.view === "net") hhNet(box, d); else hhDevices(box, d);
+  vwFold(box, strange > 0 || run); vwNetFresh();
 }
+const hhWifiGood = (w) => /WPA[23]|OWE|802\.1X/.test(w.security) && !/WPA1/.test(w.security);
 function hhTasks(box, test) {  // the same tasks as in the report
   const rows = dos.d.report.tasks.filter((a) => a.key.startsWith("home/") && test(a.key) && !a.done);
   if (!rows.length) return 0;
@@ -63,7 +65,7 @@ function hhTasks(box, test) {  // the same tasks as in the report
 
 // ---------- the network
 function hhNetBar(d, run) {
-  const bar = el("div", undefined, "inc-bar dos-tools"), a = incSmall(d.scan ? "Check again" : "Check my home network", hhScan, "main"), b = incSmall("Look from the internet", hhOutside), w = incSmall("Find my Wi-Fi on the public map", hhWigle);
+  const bar = el("div", undefined, "inc-bar dos-tools"), a = incSmall(d.scan ? "Check again" : "Check", hhScan), b = incSmall("Look from the internet", hhOutside), w = incSmall("Find my Wi-Fi on public map", hhWigle);
   a.disabled = b.disabled = w.disabled = run;
   bar.append(a, b, w, hhAuto(d));
   return bar;
@@ -109,13 +111,13 @@ async function hhWigle() {
 function hhWifiRow(m, x) {
   const row = hhLine(x.found ? "bad" : "good", x.found ? `${x.name || "Your Wi-Fi"} is on WiGLE's public map` : "Your Wi-Fi is not on WiGLE's public map",
     [x.found && `Last recorded ${incDate(x.last)}, first ${incDate(x.first)}`, x.found && x.place, m.toUpperCase(), "looked up " + incWhen(x.time)].filter(Boolean).join(" · "));
-  if (x.found) row.append(incSmall("Ask WiGLE to delete it", () => { location.href = `mailto:WiGLE-admin@WiGLE.net?subject=${encodeURIComponent("Please remove my access point")}&body=${encodeURIComponent(`Hello,\r\n\r\nPlease remove my own Wi-Fi access point from your database.\r\n\r\nBSSID (MAC): ${m.toUpperCase()}\r\n\r\nThank you`)}`; }));
+  if (x.found) row.append(incLink("Take a look", "https://wigle.net/search?netid=" + encodeURIComponent(m.toUpperCase())), incSmall("Request removal", () => { location.href = `mailto:WiGLE-admin@WiGLE.net?subject=${encodeURIComponent("Please remove my access point")}&body=${encodeURIComponent(`Hello,\r\n\r\nPlease remove my own Wi-Fi access point from your database.\r\n\r\nBSSID (MAC): ${m.toUpperCase()}\r\n\r\nThank you`)}`; }));
   return row;
 }
 function hhLine(kind, text, small) {
   const x = el("div", undefined, "item inc-row"), t = el("span", text);
   if (small) t.append(el("small", small));
-  x.append(t); if (kind) x.append(incBadge(kind, kind === "good" ? "Good" : "Look at this"));
+  x.append(t, kind ? incBadge(kind, kind === "good" ? "Good" : "Warning") : el("span", undefined, "inc-badge none")); x.classList.add("hh-line");
   return x;
 }
 function hhNet(box, d) {
@@ -125,7 +127,7 @@ function hhNet(box, d) {
   if (s || o || maps.length) box.append(el("h3", "Overview"));
   if (s) {
     const w = s.wifi, open = s.forwards.length;
-    if (w.name) box.append(hhLine(/WPA[23]|OWE|802\.1X/.test(w.security) && !/WPA1/.test(w.security) ? "good" : "bad", `Wi-Fi ${w.name}`, w.security ? "Protection: " + w.security : "No password"));
+    if (w.name) box.append(hhLine(hhWifiGood(w) ? "good" : "bad", `Wi-Fi ${w.name}`, w.security ? "Protection: " + w.security : "No password"));
     else box.append(hhLine("", "Wi-Fi protection was not checked", "The computer is on a cable, or Ubuntu did not say."));
     box.append(s.upnp ? hhLine("bad", "The router opens doors when programs ask (UPnP)", open ? `${hhMany(open, "door")} open now` : "None open now") : hhLine("good", "The router did not offer to open doors (UPnP)", "Doors you opened yourself in the router are not seen from here."));
   }
@@ -133,7 +135,7 @@ function hhNet(box, d) {
     `${o.ip}, ${incWhen(o.time)}${o.flaws.length ? ". Flaws: " + o.flaws.slice(0, 5).join(", ") : ""}`));
   for (const m of maps) box.append(hhWifiRow(m, d.wigle[m]));
   if (!s) return;
-  box.append(el("h3", `Devices on the network (${s.devices.length})`));
+  box.append(el("h3", `Devices on network (${s.devices.length})`));
   const rows = s.devices.map(hhNetRow), first = hh.all ? rows.length : 12;
   box.append(...rows.slice(0, first));
   if (rows.length > first) box.append(incSmall(`Show all ${rows.length}`, (ev) => { hh.all = true; ev.currentTarget.replaceWith(...rows.slice(first)); }));
@@ -148,12 +150,14 @@ function hhNetRow(x) {
     x.doors.forEach((o, i) => p.append(i ? ", " : "", el("span", `${o.name} (${o.port})`, o.level ? "hh-bad" : "")));
     t.append(p);
   }
-  if (!x.known && !x.router) {
-    acts.append(incSmall("I know it", async () => {
+  if (!x.known && !x.router) row.classList.add("hh-new");
+  if (!x.self) {  // yours, or not
+    const yes = incSmall("I know it", async () => {
       const name = await question({ title: "Your name for it", label: "Name", value: x.label === "Unknown device" ? "" : x.label, ok: "Save" });
       if (name) await hhDo("/known", { mac: x.mac, name });
-    }, "main"));
-    row.classList.add("hh-new");
+    }, "yes"), no = incSmall("Unknown device", () => { if (x.known) hhDo("/known", { mac: x.mac, name: "", known: false }); }, "no");
+    yes.setAttribute("aria-pressed", String(x.known)); no.setAttribute("aria-pressed", String(!x.known && !x.router));
+    acts.append(yes, no);
   }
   const mine = hh.d.devices.find((o) => o.id === x.device);
   if (!x.self) acts.append(mine ? incSmall("Details", () => hhEdit(mine)) : incSmall("Add to smart home", () => hhEdit(null, { name: x.label === "Unknown device" ? "" : x.label, maker: x.maker || x.card, model: x.model, kind: x.kind || "Other", mac: x.mac })));
