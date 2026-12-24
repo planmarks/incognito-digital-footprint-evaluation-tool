@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+venv/
+.venv/
+.claude/
+.env
+# your own details and results, when started with start.py
+data/
+*.mbox
+*.eml
+auth.json

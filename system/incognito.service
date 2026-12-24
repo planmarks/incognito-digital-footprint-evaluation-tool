@@ -1,0 +1,53 @@
+[Unit]
+Description=Incognito: the page, your details and results
+After=network.target
+
+[Service]
+User=incognito
+Group=incognito
+UMask=0077
+WorkingDirectory=/opt/incognito
+ExecStart=/opt/incognito/venv/bin/uvicorn private.main:app --host 127.0.0.1 --port 8091 --no-server-header --no-access-log
+Restart=on-failure
+RestartSec=5
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=INCOGNITO_DATA=/var/lib/incognito
+# the key for the online check helper
+LoadCredential=check-key:/etc/incognito/check.key
+# the key for the home network check
+LoadCredential=lan-key:/etc/incognito/lan.key
+# the key the desktop notifier shows when it asks for titles
+LoadCredential=notify-key:/etc/incognito-notify/incognito.key
+
+# Your details: this program can only talk to the computer itself.
+IPAddressDeny=any
+# only these two, so name lookups through the system helper at 127.0.0.53 are blocked too
+IPAddressAllow=127.0.0.1 ::1
+StateDirectory=incognito
+StateDirectoryMode=0700
+ProtectSystem=strict
+InaccessiblePaths=-/srv -/var/lib/incognito-check -/var/lib/local-ai -/var/lib/local-private -/run/systemd/resolve -/run/dbus
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+MemoryMax=800M
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target

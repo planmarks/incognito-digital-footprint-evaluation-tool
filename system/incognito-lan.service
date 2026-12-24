@@ -1,0 +1,47 @@
+[Unit]
+Description=Incognito: the home network check (home network only, no internet, no files)
+After=network.target
+
+[Service]
+User=incognito-lan
+Group=incognito-lan
+UMask=0077
+WorkingDirectory=/opt/incognito
+ExecStart=/opt/incognito/venv/bin/uvicorn app.lan:app --host 127.0.0.1 --port 8095 --no-server-header --no-access-log
+Restart=on-failure
+RestartSec=5
+Environment=PYTHONDONTWRITEBYTECODE=1
+# the key that only the page knows
+LoadCredential=lan-key:/etc/incognito/lan.key
+
+# The home network only, never the internet: what it learns about your devices can only go back to Incognito.
+# The last two are the group addresses where devices say their names (mDNS, SSDP).
+IPAddressDeny=any
+IPAddressAllow=127.0.0.1 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 224.0.0.251 239.255.255.250
+# It gets no files.
+ProtectSystem=strict
+InaccessiblePaths=-/srv -/var/lib/incognito -/var/lib/incognito-check -/var/lib/local-ai -/var/lib/local-private -/etc/incognito -/etc/local-ai
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+MemoryMax=400M
+TasksMax=256
+
+[Install]
+WantedBy=multi-user.target

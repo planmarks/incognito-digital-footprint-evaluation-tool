@@ -1,0 +1,206 @@
+"use strict";
+// Forms, and the Settings page: your details, the password vault, companies and notifications. Loaded after space.js.
+let setDirty = false, dateNo = 0;
+function clearSettings() {
+  setDirty = vaultDirty = false;
+  $("settings").textContent = ""; $("form-body").textContent = "";
+}
+
+// a set of labelled fields; returns a function that reads them
+function fields(box, list, data = {}, onChange) {
+  const grid = el("div", undefined, "grid"), got = {};
+  for (const [key, label, o = {}] of list) {
+    const cell = el("div", undefined, o.wide ? "wide" : ""), id = "f" + ++dateNo;
+    const i = el(o.options ? "select" : o.rows ? "textarea" : "input");
+    i.id = id;
+    if (o.rows) i.rows = o.rows; else if (!o.options) i.type = o.type || "text";
+    if (o.type === "number-text") { i.type = "text"; i.inputMode = "decimal"; }
+    if (!o.options && o.type !== "date" && o.type !== "checkbox") { i.maxLength = o.max || 300; i.placeholder = o.hint || ""; i.autocomplete = "off"; }
+    for (const [v, t] of o.options || []) { const x = el("option", t); x.value = v; i.append(x); }
+    if (o.type === "checkbox") {
+      i.checked = !!data[key];
+      const l = el("label", undefined, "check");
+      l.append(i, " " + label); cell.append(l);
+    } else {
+      const l = el("label", label);
+      l.htmlFor = id; i.value = data[key] ?? o.value ?? "";
+      cell.append(l, i);
+    }
+    if (o.required) i.required = true;
+    if (o.note) cell.append(el("p", o.note, "hint"));
+    i.oninput = () => onChange?.();
+    got[key] = i;
+    grid.append(cell);
+  }
+  box.append(grid);
+  const read = () => Object.fromEntries(Object.entries(got).map(([k, i]) => [k, i.type === "checkbox" ? i.checked : i.value.trim()]));
+  read.inputs = got;
+  return read;
+}
+
+// a window with fields. save() may throw; the window then stays open
+let formDirty = false;
+function openForm(title, ok, build, save) {
+  $("form-title").textContent = title; $("form-ok").textContent = ok; $("form-msg").textContent = ""; $("form-body").textContent = "";
+  formDirty = false;
+  const read = build($("form-body"), () => { formDirty = true; });
+  return new Promise((done) => {
+    let result = null;
+    $("form-form").onsubmit = async (ev) => {
+      ev.preventDefault();
+      $("form-ok").disabled = true;
+      $("form-msg").textContent = ""; $("form-msg").className = "error";
+      try { result = await save(read); formDirty = false; $("form").close(); }
+      catch (e) { $("form-msg").textContent = e.message; }
+      $("form-ok").disabled = false;
+    };
+    $("form").onclose = () => { $("form-body").textContent = ""; done(result); };
+    $("form").showModal();
+  });
+}
+async function closeForm() {
+  if (formDirty && !(await question({ title: "Close without saving?", text: "What you typed will be lost.", ok: "Close", danger: true }))) return;
+  formDirty = false;
+  $("form").close();
+}
+$("form-close").onclick = closeForm;
+$("form").addEventListener("cancel", (ev) => { if (formDirty) { ev.preventDefault(); closeForm(); } });
+window.addEventListener("beforeunload", (ev) => { if (setDirty || vaultDirty || formDirty) ev.preventDefault(); });
+
+// ---------- settings
+
+const SETS = { about: "About me", firms: "Companies", vault: "Password vault", tell: "Notifications" };
+let setShown = "about";  // one part of the settings shows at a time; what is typed in the others stays
+async function showSettings() {
+  if (setDirty || vaultDirty) return;  // typed but not saved: keep it on the screen
+  const [m, n] = await Promise.all([get("/api/me"), get("/api/notify/settings")]), box = $("settings"), bar = el("div", undefined, "seg"), vault = vaultPanel();
+  vault.dataset.part = "vault";
+  bar.setAttribute("role", "tablist"); bar.setAttribute("aria-label", "Settings");
+  for (const [k, name] of Object.entries(SETS)) { const t = btn(name, () => showSet(k)); t.dataset.set = k; t.setAttribute("role", "tab"); bar.append(t); }
+  box.replaceChildren(bar, personal(m), vault, telling(n));
+  showSet(setShown);
+}
+function showSet(k) {
+  setShown = k;
+  for (const t of $("settings").querySelectorAll("[data-set]")) t.setAttribute("aria-selected", t.dataset.set === k);
+  for (const e of $("settings").querySelectorAll("[data-part]")) e.hidden = !e.dataset.part.split(" ").includes(k);
+}
+
+function personal(m) {
+  const p = el("div", undefined, "panel"), msg = el("p"), about = el("div"), firms = el("div"), cards = el("div"), all = [];  // two parts, one button saves both
+  msg.setAttribute("role", "status");
+  about.dataset.part = "about"; firms.dataset.part = "firms"; p.dataset.part = "about firms";
+  const dirty = () => { setDirty = true; msg.textContent = "Not saved yet."; msg.className = ""; };
+  const lines = (v) => v.split("\n").map((x) => x.trim()).filter(Boolean), text = (k) => [k, m[k].join("\n")];
+  about.append(el("p", "What Incognito looks for online. Everything is optional, and stays on this computer until you start a check.", "hint"));
+  const read = fields(about, [["name", "Full name", { hint: "First and last name" }], ["email", "Email", { type: "email" }], ["phone", "Phone number", { type: "tel" }], ["address", "Address"]], m, dirty);
+  const more = fields(about, [["other_emails", "Other emails", { rows: 3, max: 6000, hint: "One per line" }],
+    ["other_phones", "Other phone numbers", { rows: 3, max: 6000, hint: "One per line, such as +372 5123 4567" }],
+    ["usernames", "Usernames", { rows: 3, max: 6000, hint: "One per line: names you use on websites and apps" }],
+    ["known", "Work, projects and schools", { rows: 3, max: 6000, hint: "One per line", note: "They tell pages about you from pages about others with your name. The first ten are used." }]],
+  Object.fromEntries(["other_emails", "other_phones", "usernames", "known"].map(text)), dirty);
+  about.append(el("h3", "Social media"), el("p", "Links to your profiles. Leave empty what you do not use.", "hint"));
+  const social = fields(about, Object.entries(m.social_names).map(([k, n]) => [k, n, { max: 300, hint: "https://" }]), m.social, dirty);
+  const others = fields(about, [["other_links", "Other profiles and links", { rows: 3, wide: true, max: 9000, hint: "One per line" }]], Object.fromEntries([text("other_links")]), dirty);
+  const add = (data = {}, fresh) => {
+    const card = el("div", undefined, "cardrow"), r = fields(card, [["name", "Company"], ["website", "Website", { hint: "https://" }], ["email", "Email", { type: "email" }]], data, dirty);
+    card.append(btn("Remove", () => { all.splice(all.indexOf(r), 1); card.remove(); dirty(); }));
+    all.push(r); cards.append(card);
+    if (fresh) r.inputs.name.focus();
+  };
+  m.companies.forEach((x) => add(x));
+  firms.append(el("h2", "Companies"), el("p", "Your own companies. Incognito can show what public lists tell about the domains of their websites and emails.", "hint"), cards, btn("Add a company", () => add({}, true)));
+  const tools = el("div", undefined, "tools savebar");
+  tools.append(btn("Save", async () => {
+    try {
+      const v = more(), rows = all.map((r) => r());
+      if (rows.some((r) => !r.name && (r.website || r.email))) throw new Error("Write the name of each company.");
+      await post("/api/me", { ...read(), ...Object.fromEntries(Object.entries(v).map(([k, x]) => [k, lines(x)])), other_links: lines(others().other_links), social: social(), companies: rows });
+      setDirty = false; msg.textContent = "Saved."; msg.className = "";
+    } catch (e) { msg.textContent = e.message; msg.className = "error"; }
+  }, "main"));
+  p.append(about, firms, tools, msg);
+  return p;
+}
+
+function telling(s) {
+  const p = el("div", undefined, "panel"), msg = el("p"), save = async () => {
+    try { await post("/api/notify/settings", f()); msg.textContent = "Saved."; msg.className = ""; } catch (e) { msg.textContent = e.message; msg.className = "error"; }
+  };
+  p.dataset.part = "tell"; msg.setAttribute("role", "status");
+  p.append(el("h2", "Notifications"), el("p", "The bell shows letters without an answer, removed pages that were found again, and news from the check of your home network.", "hint"));
+  const f = fields(p, [["desktop", "On the desktop, also with the browser closed", { options: [["titles", "Show the title"], ["plain", "Show only what kind it is"], ["off", "Do not show"]] }]], s, save);
+  p.append(el("p", s.running ? "The desktop notifier is running." : "The desktop notifier is not running. On Ubuntu it starts when you sign in, after the installer has set it up.", "hint"));
+  if (!s.running && "Notification" in window && Notification.permission === "default") p.append(btn("Show them as pop-ups of this browser", async (ev) => { const b = ev.currentTarget; await Notification.requestPermission(); b.remove(); }));
+  p.append(msg);
+  return p;
+}
+
+// ---------- password vault: its own password, and it locks by itself
+let vaultDirty = false;
+function vaultPanel() {
+  const p = el("div", undefined, "panel"), body = el("div"), msg = el("p");
+  msg.setAttribute("role", "status");
+  p.append(el("h2", "Password vault"), el("p", "Your passwords, locked with a vault password of their own. They are never sent anywhere. " +
+    "Incognito can check them against leaked passwords: it sends only the first 5 letters of a fingerprint, never the password.", "hint"), body, msg);
+  const say = (t, bad) => { msg.textContent = t; msg.className = bad ? "error" : ""; };
+  const pw = (label, auto) => { const i = el("input"); i.type = "password"; i.maxLength = 500; i.autocomplete = auto; i.setAttribute("aria-label", label); i.placeholder = label; return i; };
+  const show = async () => {
+    body.textContent = ""; vaultDirty = false;
+    let s;
+    try { s = await get("/api/vault"); } catch (e) { say(e.message, true); return; }
+    if (!s.exists) return start("Create a vault", "Choose a vault password, at least 10 characters. If you forget it, nobody can open the vault.", "/api/vault/create", true);
+    if (!s.open) return start("Unlock", `The vault locks after ${s.idle_minutes} minutes without use, and when you sign out.`, "/api/vault/unlock", false);
+    try { open((await get("/api/vault/entries")).entries); } catch { start("Unlock", "", "/api/vault/unlock", false); }
+  };
+  const start = (ok, hint, path, twice) => {
+    const f = el("form", undefined, "tools"), a = pw("Vault password", twice ? "new-password" : "current-password"), b = pw("Vault password again", "new-password");
+    f.append(a);
+    if (twice) f.append(b);
+    f.append(btn(ok, undefined, "main"));
+    f.lastChild.type = "submit";
+    f.onsubmit = async (ev) => {
+      ev.preventDefault();
+      if (twice && a.value !== b.value) return say("The two passwords are not the same.", true);
+      say("Opening…");
+      try { const r = await post(path, { password: a.value }); a.value = b.value = ""; say(""); open(r.entries); } catch (e) { say(e.message, true); }
+    };
+    body.append(el("p", hint, "hint"), f);
+    a.focus();
+  };
+  const open = (entries) => {
+    body.textContent = "";
+    const list = el("div"), rows = [];
+    const add = (e = {}, fresh) => {
+      const row = el("div", undefined, "vaultrow"), where = el("input"), secret = pw("Password", "off");
+      where.maxLength = 200; where.placeholder = "Where: website or app"; where.autocomplete = "off"; where.setAttribute("aria-label", "Where");
+      where.value = e.where || ""; secret.value = e.password || "";
+      where.oninput = secret.oninput = () => { vaultDirty = true; say("Not saved yet."); };
+      const eye = btn("Show", () => { const hid = secret.type === "password"; secret.type = hid ? "text" : "password"; eye.textContent = hid ? "Hide" : "Show"; });
+      const r = { where, secret };
+      row.append(where, secret, eye, btn("Remove", () => { rows.splice(rows.indexOf(r), 1); row.remove(); vaultDirty = true; say("Not saved yet."); }));
+      rows.push(r); list.append(row);
+      if (fresh) where.focus();
+    };
+    entries.forEach((e) => add(e));
+    if (!entries.length) add();
+    const tools = el("div", undefined, "tools");
+    tools.append(btn("Add a line", () => add({}, true)), btn("Save vault", async () => {
+      try { const r = await post("/api/vault/save", { entries: rows.map((r) => ({ where: r.where.value, password: r.secret.value })) }); vaultDirty = false; say(`Saved ${r.entries.length} passwords.`); }
+      catch (e) { say(e.message, true); }
+    }, "main"), btn("Change vault password", async () => {
+      await openForm("Change vault password", "Change", (box) => {
+        const g = fields(box, [["old", "Old vault password", { type: "password" }], ["new", "New vault password", { type: "password", note: "At least 10 characters." }], ["again", "New password again", { type: "password" }]]);
+        for (const i of Object.values(g.inputs)) i.autocomplete = "new-password";
+        return g;
+      }, async (get) => { const v = get(); if (v.new !== v.again) throw new Error("The two new passwords are not the same."); await post("/api/vault/password", { old: v.old, new: v.new }); });
+    }), btn("Lock", async () => {
+      if (vaultDirty && !(await question({ title: "Lock without saving?", text: "Changes since the last save will be lost.", ok: "Lock", danger: true }))) return;
+      try { await post("/api/vault/lock", {}); } catch { /* it locks by itself too */ }
+      say("Locked."); show();
+    }));
+    body.append(list, tools);
+  };
+  show();
+  return p;
+}

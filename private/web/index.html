@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Incognito</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/space.css">
+</head>
+<body>
+<header>
+  <strong>Incognito</strong>
+  <nav id="nav" hidden>
+    <span id="bell-root"></span>
+    <button type="button" data-tab="incognito">Overview</button>
+    <button type="button" class="cog" data-tab="settings" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM12 15.3a3.3 3.3 0 1 1 0-6.6 3.3 3.3 0 0 1 0 6.6z"/></svg></button>
+    <button id="lock" type="button" class="cog lock" aria-label="Lock Incognito" title="Lock"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10V7a5 5 0 0 1 10 0v3h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zm2 0h6V7a3 3 0 0 0-6 0zm3 4a1.5 1.5 0 0 0-1 2.6V18h2v-1.4a1.5 1.5 0 0 0-1-2.6z"/></svg></button>
+  </nav>
+</header>
+<main>
+  <section id="login" hidden>
+    <h1>Incognito</h1>
+    <p class="hint">Where do your details show up online? Your details and results stay on this computer.</p>
+    <form id="login-form">
+      <label for="pw">Password</label>
+      <input id="pw" type="password" autocomplete="current-password" required>
+      <button class="main">Open</button>
+    </form>
+    <p id="login-error" class="error" role="alert"></p>
+  </section>
+  <section id="space" hidden>
+    <p id="msg" role="status"></p>
+    <div id="incognito" hidden></div>
+    <div id="settings" hidden></div>
+  </section>
+</main>
+
+<dialog id="ask" aria-labelledby="ask-title">
+  <form id="ask-form">
+    <h2 id="ask-title"></h2>
+    <p id="ask-text"></p>
+    <label id="ask-label" for="ask-input"></label>
+    <input id="ask-input" maxlength="150" autocomplete="off">
+    <select id="ask-select" aria-label="Folder"></select>
+    <div class="tools">
+      <button class="main" id="ask-ok"></button>
+      <button id="ask-no" type="button">Cancel</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="form" aria-labelledby="form-title">
+  <div class="newshead"><h2 id="form-title"></h2><button id="form-close" type="button">Close</button></div>
+  <form id="form-form">
+    <div id="form-body"></div>
+    <p id="form-msg" role="status"></p>
+    <div class="tools"><button class="main" id="form-ok"></button></div>
+  </form>
+</dialog>
+<script src="/space.js"></script>
+<script src="/settings.js"></script>
+<script src="/bell.js"></script>
+<script src="/incognito.js"></script>
+<script src="/dossier.js"></script>
+<script src="/household.js"></script>
+<script src="/letters.js"></script>
+<script src="/mailbox.js"></script>
+<script src="/company.js"></script>
+<script src="/delist.js"></script>
+<script src="/newsletters.js"></script>
+</body>
+</html>

@@ -1,0 +1,201 @@
+"""Incognito: the web server for the page. The system blocks this program from the internet (see system/incognito.service)."""
+import threading
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Literal
+from urllib.parse import urlsplit
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel, Field
+
+from app import auth
+
+from . import business as biz
+from . import files, household, incognito, notify, vault
+from .incognito_api import api
+
+auth.AGE = 12 * 3600
+WEB = Path(__file__).resolve().parent / "web"
+PAGES = {"": WEB / "index.html", **{f.name: f for f in WEB.iterdir() if f.suffix in (".js", ".css")}}
+HOSTS = {"localhost", "127.0.0.1"}
+PORT = 8091
+
+
+@asynccontextmanager
+async def start(_):
+    threading.Thread(target=incognito.forever, daemon=True).start()
+    threading.Thread(target=household.forever, daemon=True).start()
+    yield
+
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=start)
+
+
+def token(req):
+    return req.headers.get("authorization", "").removeprefix("Bearer ")
+
+
+@app.middleware("http")
+async def guard(req: Request, call_next):
+    if (urlsplit("//" + req.headers.get("host", "")).hostname or "") not in HOSTS:
+        return JSONResponse({"detail": f"Open this page on the computer at http://localhost:{PORT}"}, 403)
+    if req.method not in ("GET", "HEAD", "POST"):
+        return JSONResponse({"detail": "Not allowed"}, 405)
+    path = req.url.path
+    if path.startswith("/api/"):
+        # the key travels in a header, not a cookie, so no other program on this computer can ever receive it
+        if path == "/api/desktop":  # the desktop notifier, with its own key: titles, nothing else
+            if not notify.allowed(req.headers.get("x-notify-key", "")):
+                return JSONResponse({"detail": "Not allowed"}, 403)
+        elif path != "/api/login" and not auth.valid(token(req)):
+            return JSONResponse({"detail": "Please log in"}, 401)
+        if req.method == "POST":
+            size = req.headers.get("content-length", "")
+            if not size.isdigit() or int(size) > 3_000_000:
+                return JSONResponse({"detail": "Too long"}, 413)
+            if not req.headers.get("content-type", "").startswith("application/json"):
+                return JSONResponse({"detail": "JSON only"}, 415)
+    r = await call_next(req)
+    r.headers["Content-Security-Policy"] = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
+                                            "img-src blob: data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+    r.headers["X-Content-Type-Options"] = "nosniff"
+    r.headers["Referrer-Policy"] = "no-referrer"
+    r.headers["Cache-Control"] = "no-store"
+    return r
+
+
+@app.exception_handler(files.Bad)
+async def bad(_, e):
+    return JSONResponse({"detail": str(e)}, 400)
+
+
+@app.exception_handler(PermissionError)
+async def denied(_, e):
+    return JSONResponse({"detail": "This program may not open or change that. Run the installer again to fix file permissions."}, 403)
+
+
+@app.exception_handler(OSError)
+async def broken(_, e):
+    return JSONResponse({"detail": f"The disk refused: {e.strerror or type(e).__name__}"}, 500)
+
+
+class Login(BaseModel):
+    password: str = Field(max_length=500)
+
+
+@app.post("/api/login")
+def login(b: Login, req: Request):
+    try:
+        t = auth.login(b.password, req.client.host)
+    except PermissionError:
+        raise HTTPException(429, "Too many wrong tries. Wait 5 minutes.")
+    if not t:
+        raise HTTPException(401, "Wrong password")
+    return {"token": t}
+
+
+@app.post("/api/logout")
+def logout(req: Request):
+    auth.logout(token(req))
+    vault.lock()
+    return {"ok": True}
+
+
+# ---------- your own details
+
+class Company(BaseModel):
+    name: str = Field("", max_length=300)
+    website: str = Field("", max_length=300)
+    email: str = Field("", max_length=300)
+
+
+class Me(BaseModel):
+    name: str = Field("", max_length=300)
+    email: str = Field("", max_length=300)
+    phone: str = Field("", max_length=300)
+    address: str = Field("", max_length=300)
+    other_emails: list[str] = Field([], max_length=50)
+    other_phones: list[str] = Field([], max_length=50)
+    usernames: list[str] = Field([], max_length=80)
+    other_links: list[str] = Field([], max_length=60)
+    known: list[str] = Field([], max_length=50)
+    social: dict[str, str] = {}
+    companies: list[Company] = Field([], max_length=50)
+
+
+@app.get("/api/me")
+def me():
+    return {**biz.me(), "social_names": biz.SOCIAL}
+
+
+@app.post("/api/me")
+def me_save(b: Me):
+    biz.save_me(b.model_dump(exclude_unset=True))
+    return {"ok": True}
+
+
+# ---------- the bell and the desktop notifier
+
+class Id(BaseModel):
+    id: str = Field(max_length=40)
+
+
+class Snooze(Id):
+    minutes: int = Field(0, ge=0, le=7 * 24 * 60)
+    tomorrow: bool = False
+
+
+class Nothing(BaseModel):
+    pass
+
+
+class Show(BaseModel):
+    desktop: Literal["titles", "plain", "off"]
+
+
+@app.get("/api/notifications")
+def notifications():
+    return {"items": notify.refresh(), "desktop": notify.running() and notify.settings()["desktop"] != "off"}
+
+
+@app.get("/api/desktop")
+def for_the_desktop():
+    return {"items": notify.desktop()}
+
+
+@app.post("/api/notification/done")
+def notification_done(b: Id):
+    notify.done(b.id)
+    return {"items": notify.refresh()}
+
+
+@app.post("/api/notification/snooze")
+def notification_snooze(b: Snooze):
+    notify.snooze(b.id, b.minutes, b.tomorrow)
+    return {"items": notify.refresh()}
+
+
+@app.post("/api/notifications/done")
+def notifications_done(_: Nothing):
+    notify.done_all()
+    return {"items": notify.refresh()}
+
+
+@app.get("/api/notify/settings")
+def notify_settings():
+    return {**notify.settings(), "running": notify.running()}
+
+
+@app.post("/api/notify/settings")
+def notify_settings_save(b: Show):
+    return {**notify.save_settings(b.desktop), "running": notify.running()}
+
+
+app.include_router(api)
+
+
+@app.get("/{name:path}")
+def page(name: str):
+    if name not in PAGES:
+        raise HTTPException(404, "Not found")
+    return FileResponse(PAGES[name])

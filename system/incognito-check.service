@@ -1,0 +1,48 @@
+[Unit]
+Description=Incognito: the online checks (internet, but no files)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# its own user, which owns only /var/lib/incognito-check (Maigret's site list, GHunt's Google sign-in)
+User=incognito-check
+Group=incognito-check
+UMask=0077
+StateDirectory=incognito-check
+StateDirectoryMode=0700
+Environment=HOME=/var/lib/incognito-check
+WorkingDirectory=/opt/incognito
+ExecStart=/opt/incognito/venv/bin/uvicorn app.check:app --host 127.0.0.1 --port 8092 --no-server-header --no-access-log
+Restart=on-failure
+RestartSec=5
+Environment=PYTHONDONTWRITEBYTECODE=1
+# the key that only the page knows
+LoadCredential=check-key:/etc/incognito/check.key
+
+# It reads the web, so it gets no files at all. Sherlock, Maigret, GHunt, user-scanner, theHarvester and SpiderFoot run inside these same walls.
+ProtectSystem=strict
+InaccessiblePaths=-/srv -/var/lib/incognito -/var/lib/local-ai -/var/lib/local-private -/etc/incognito -/etc/local-ai
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+MemoryMax=1500M
+TasksMax=256
+
+[Install]
+WantedBy=multi-user.target
