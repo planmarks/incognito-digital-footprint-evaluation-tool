@@ -107,6 +107,11 @@ class Company(BaseModel):
     name: str = Field("", max_length=300)
     website: str = Field("", max_length=300)
     email: str = Field("", max_length=300)
+    registration: str = Field("", max_length=100)
+    vat: str = Field("", max_length=100)
+    phone: str = Field("", max_length=100)
+    address: str = Field("", max_length=300)
+    industry: str = Field("", max_length=200)
 
 
 class Me(BaseModel):

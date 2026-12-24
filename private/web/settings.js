@@ -114,7 +114,8 @@ function personal(m) {
   const social = fields(about, Object.entries(m.social_names).map(([k, n]) => [k, n, { max: 300, hint: "https://" }]), m.social, dirty);
   const others = fields(about, [["other_links", "Other profiles and links", { rows: 3, wide: true, max: 9000, hint: "One per line" }]], Object.fromEntries([text("other_links")]), dirty);
   const add = (data = {}, fresh) => {
-    const card = el("div", undefined, "cardrow"), r = fields(card, [["name", "Company"], ["website", "Website", { hint: "https://" }], ["email", "Email", { type: "email" }]], data, dirty);
+    const card = el("div", undefined, "cardrow"), r = fields(card, [["name", "Company"], ["website", "Website", { hint: "https://" }], ["email", "Email", { type: "email" }],
+      ["registration", "Registration nr", { max: 100 }], ["vat", "VAT nr", { max: 100 }], ["phone", "Business phone", { type: "tel", max: 100 }], ["address", "Address"], ["industry", "Industry", { max: 200 }]], data, dirty);
     card.append(btn("Remove", () => { all.splice(all.indexOf(r), 1); card.remove(); dirty(); }));
     all.push(r); cards.append(card);
     if (fresh) r.inputs.name.focus();

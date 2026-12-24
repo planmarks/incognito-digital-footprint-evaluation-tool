@@ -69,7 +69,14 @@ def save_me(d):
         for k, most in LISTS.items():
             out[k] = list(dict.fromkeys(x for x in (line(v, 300) for v in d.get(k) or []) if x))[:most]
         out["social"] = {k: line(d["social"].get(k), 300) for k in SOCIAL if line(d["social"].get(k), 300)}
-        out["companies"] = [{k: line(x.get(k)) for k in ("name", "website", "email")} for x in d["companies"] if line(x.get("name"))][:20]
+        cos = []
+        for x in d["companies"]:
+            if not line(x.get("name")):
+                continue
+            c = {k: line(x.get(k), 300) for k in ("name", "website", "email")}  # always kept, even when empty
+            c.update({k: v for k in ("registration", "vat", "phone", "address", "industry") if (v := line(x.get(k), 300))})  # the rest only when filled in
+            cos.append(c)
+        out["companies"] = cos[:20]
         _file().parent.mkdir(parents=True, exist_ok=True)
         _write(_file(), json.dumps(out, ensure_ascii=False, indent=1))
 

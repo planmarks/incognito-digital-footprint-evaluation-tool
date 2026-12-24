@@ -8,7 +8,7 @@
   --card:#ffffff; --pop:#ffffff; --field:#f7f7f8; --raise:#f4f4f5;
   --edge:linear-gradient(135deg, rgba(0,0,0,.34), rgba(0,0,0,.12) 22%, rgba(0,0,0,.1) 78%, rgba(0,0,0,.3));
   --depth:inset 0 0 26px rgba(0,0,0,.025), 0 1px 2px rgba(0,0,0,.04);
-  --main:#1f5fcc; --purple:#8a22d8; --hot:#c93636; --bar-hot:#e06060; --bar:#2f74e2; --good:#14781a; --good-fill:#22ab24; --red:#d93f3f; --warn:#9a5b00;
+  --main:#1f5fcc; --purple:#8a22d8; --hot:#c93636; --bar-hot:#e06060; --bar:#2f74e2; --good:#0d7a44; --good-fill:#10a257; --red:#d93f3f; --warn:#9a5b00;
   --shadow:0 18px 50px rgba(0,0,0,.18);
 }
 @media (prefers-color-scheme:dark) {
@@ -18,7 +18,7 @@
     --card:#191919; --pop:#202020; --field:#121212; --raise:#2b2b2b;
     --edge:linear-gradient(135deg, rgba(255,255,255,.75), rgba(255,255,255,.2) 12%, rgba(255,255,255,.2) 88%, rgba(255,255,255,.6));
     --depth:inset 0 0 26px rgba(0,0,0,.28);
-    --main:#5b96f5; --purple:#b35cff; --hot:#ee6a6a; --bar-hot:#e66d6d; --bar:#2f74e2; --good:#2fbf33; --good-fill:#22ab24; --red:#e44e4e; --warn:#ffb143;
+    --main:#5b96f5; --purple:#b35cff; --hot:#ee6a6a; --bar-hot:#e66d6d; --bar:#2f74e2; --good:#33c87a; --good-fill:#10a257; --red:#e44e4e; --warn:#ffb143;
     --shadow:0 18px 50px rgba(0,0,0,.6);
   }
 }
@@ -116,10 +116,16 @@ nav button.cog, button.bell-btn { width:42px; padding:0; }
 .inc-tile .val.hot { color:var(--red); }
 .inc-tile .sub { color:var(--soft); }
 .inc-tile .val.bump { animation:inc-bump .35s ease-out; }
-.inc-spark { width:100%; height:auto; margin-top:auto; overflow:visible; --dot:var(--bar); }
-.inc-spark.hot { --dot:var(--red); } .inc-spark.quiet { --dot:var(--off); }
-.inc-spark polyline { fill:none; stroke:var(--soft); stroke-opacity:.6; stroke-width:1.2; stroke-linejoin:round; }
-.inc-spark circle { fill:var(--dot); }
+.inc-spark { width:100%; height:auto; margin-top:auto; overflow:visible; --accent:var(--bar); }
+.inc-spark.hot { --accent:var(--red); } .inc-spark.quiet { --accent:var(--off); }
+.inc-spark .axis { stroke:var(--line); stroke-width:1; }
+.inc-spark .area { fill:var(--accent); fill-opacity:.14; stroke:none; }
+.inc-spark .line { fill:none; stroke:var(--accent); stroke-opacity:.85; stroke-width:2; stroke-linejoin:round; stroke-linecap:round; }
+.inc-spark .dot { fill:var(--accent); }
+.inc-tilebar { display:flex; width:100%; height:12px; margin-top:auto; border-radius:7px; overflow:hidden; background:var(--raise); gap:2px; }
+.inc-tilebar .seg { height:100%; }
+.inc-tilebar .seg.found { background:var(--red); } .inc-tilebar .seg.asked { background:var(--bar); } .inc-tilebar .seg.removed { background:var(--good-fill); }
+.inc-tilebar .seg.none { background:var(--off); } .inc-tilebar .seg.empty { width:100%; background:transparent; }
 .inc-tile dl { display:grid; grid-template-columns:auto 1fr; gap:5px 20px; margin:4px 0 0; font-weight:300; }
 .inc-tile dt { color:var(--soft); } .inc-tile dd { margin:0; font-weight:500; }
 .ok, .inc-who .yes { color:var(--good); } .bad, .inc-who .no { color:var(--hot); } .warn { color:var(--warn); }
@@ -176,9 +182,10 @@ nav button.cog, button.bell-btn { width:42px; padding:0; }
 .inc-live.scan .sweep { display:block; animation:inc-turn 3.2s linear infinite; }
 .inc-radar g { fill:var(--bar); } .inc-radar g.bad { fill:var(--red); }
 .inc-radar .ping { opacity:0; transform-box:fill-box; transform-origin:center; animation:inc-ping 1.1s ease-out 2; }
-.inc-spot { fill:var(--soft); fill-opacity:.4; }
-.inc-spot.now { fill:var(--bar); fill-opacity:1; animation:inc-breathe 1.4s ease-in-out infinite; }
-.inc-spot.done { fill:var(--good-fill); fill-opacity:1; } .inc-spot.skipped { fill:var(--red); fill-opacity:1; }
+.inc-spot { color:var(--soft); opacity:.5; }
+.inc-spot path { fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+.inc-spot.now { color:var(--bar); opacity:1; animation:inc-breathe 1.4s ease-in-out infinite; }
+.inc-spot.done { color:var(--good-fill); opacity:1; } .inc-spot.skipped { color:var(--red); opacity:1; }
 .inc-hit { --fill:var(--raise); display:flex; gap:14px; align-items:center; height:164px; overflow:hidden; padding:14px 27px; border-radius:21px; }
 .inc-hit > div { flex:1; min-width:0; align-self:flex-start; }
 .inc-hit .what { display:block; font-size:24px; line-height:1.4; color:var(--soft); }

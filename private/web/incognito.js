@@ -62,6 +62,21 @@ async function incMember(m) {  // add or change a family member
   if (saved) { if (!m && tab !== "settings") incPerson = saved.id; await showAgain(); }
 }
 
+async function incAddUsername(u) {  // put a username (e.g. one found in the mails) into the chosen person's usernames, so later scans look for it everywhere
+  u = (u || "").trim();
+  if (!u) return false;
+  const same = (list) => (list || []).some((x) => x.toLowerCase() === u.toLowerCase());
+  if (!incPerson) {
+    const m = await get("/api/me");
+    if (!same(m.usernames)) await post("/api/me", { usernames: [...m.usernames, u] });
+  } else {
+    const m = incFamily.find((x) => x.id === incPerson);
+    if (!m) throw new Error("That family member is no longer here.");
+    if (!same(m.usernames)) await post(incUrl("/family"), { id: m.id, name: m.name, address: m.address || "", emails: m.emails, phones: m.phones, usernames: [...m.usernames, u], about: m.about, social: m.social || {}, agreed: true });
+  }
+  return true;
+}
+
 function incFamilyTab() {
   const p = el("div");
   p.append(el("p", "People you check for, such as your partner or children. Their details and results are kept only here, and anyone who can open Incognito on this computer sees them. Passwords are checked only for you.", "hint"));
@@ -146,9 +161,10 @@ const incLive = (() => {
     L.dots, incSvg("circle", { cx: 105, cy: 105, r: 4, class: "mid" }));
   L.icons = {}; L.bars = {};
   const bars = el("div", undefined, "inc-live-bars");
-  Object.entries(INC_LIVE).forEach(([k, [name]], i) => {
-    const [x, y] = incTurn((i + 0.5) * INC_SLICE, 95), ic = incSvg("circle", { cx: x, cy: y, r: 4.2, class: "inc-spot" }, incSvg("title", {}, name));
-    svg.append(ic); L.icons[k] = ic;  // one dot for each check around the radar
+  Object.entries(INC_LIVE).forEach(([k, [name, path]], i) => {
+    const [x, y] = incTurn((i + 0.5) * INC_SLICE, 93);  // the check's own icon sits around the edge of the radar
+    const ic = incSvg("g", { class: "inc-spot", transform: `translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(.7) translate(-12 -12)` }, incSvg("path", { d: path }), incSvg("title", {}, name));
+    svg.append(ic); L.icons[k] = ic;
     const b = el("div"), track = el("span", undefined, "track"), fill = el("span", undefined, "fill"); track.append(fill); b.append(track, el("span", name)); bars.append(b); L.bars[k] = [b, fill];
   });
   const radar = el("div", undefined, "inc-radar"); radar.append(svg);
@@ -256,13 +272,13 @@ function incTiles(d) {
   const s = d.summary, h = d.history, r = d.results, b = d.brokers;
   const count = (st) => b.filter((x) => x.status === st).length;
   const box = el("div", undefined, "inc-tiles");
-  const tile = (k, label, v, sub, { done = true, bad = false, hot = false, badge = null, trend = [], quiet = false, open }) => {
+  const tile = (k, label, v, sub, { done = true, bad = false, hot = false, badge = null, trend = [], quiet = false, open, graph = null }) => {
     const t = el("button", undefined, "inc-tile"), head = el("span", undefined, "lab"), change = trend.length > 1 ? trend[trend.length - 1] - trend[trend.length - 2] : 0;
     t.type = "button"; t.dataset.k = k; t.onclick = open;
     head.append(incYou(label), ...(badge ? [badge] : []));
     t.append(head, el("span", done ? incNum(v) : "–", "val" + (done && hot && v ? " hot" : "")), el("span", done ? incYou(String(sub)) : "Not checked yet", "sub"));
     if (change) t.title = `${Math.abs(change)} ${change > 0 ? "more" : "fewer"} than in the check before`;
-    t.append(incSpark(trend, quiet ? "quiet" : bad && change > 0 ? "hot" : ""));
+    t.append(graph || incSpark(trend, quiet ? "quiet" : bad && change > 0 ? "hot" : ""));
     box.append(t);
   };
   for (const [k, label, v, sub, bad] of [
@@ -277,19 +293,31 @@ function incTiles(d) {
     const at = k === "usernames" && !r.usernames ? "accounts" : k, done = !!r[at], key = { usernames: "accounts", mentions: "pages" }[k] || k;
     tile(k, label, v, sub, { done, bad, hot: /^(passwords|stealers)$/.test(k), badge: bad && done ? incBadge(v ? "bad" : "good", v ? "Take action" : "Clear") : null, trend: done ? h.map((x) => x[key] ?? 0) : [], quiet: k === "mentions" && !s.pages_new, open: () => incOpen(at) });
   }
-  // brokers are tracked by hand
+  // brokers are tracked by hand, so they have no trend over time: a proportion bar instead of a line
   const open = count("found") + count("asked");
-  tile("brokers", "Data brokers with your data", open, `${incNum(count("removed"))} removed\u2002 ${incNum(count(""))} not checked`, { open: () => vwTo("tools", "inc-brokers") });
+  tile("brokers", "Data brokers with your data", open, `${incNum(count("removed"))} removed\u2002 ${incNum(count(""))} not checked`,
+    { open: () => vwTo("tools", "inc-brokers"), graph: incTileBar([[count("found"), "found", "with your data"], [count("asked"), "asked", "asked to remove"], [count("removed"), "removed", "removed"], [count(""), "none", "not checked yet"]]) });
   if (!incPerson) box.append(vwNet());
   return box;
 }
 
 function incBadge(kind, text) { return el("span", text, "inc-badge " + kind); }
 
-function incSpark(vals, cls) {  // a thin line through the last checks, with a dot at the newest one
-  const w = 280, hgt = 40, v = vals.length > 1 ? vals : [0, 0], low = Math.min(...v), span = Math.max(...v) - low || 1, step = (w - 12) / (v.length - 1);
-  const pts = v.map((x, i) => [2 + i * step, hgt - 6 - ((x - low) / span) * (hgt - 12)]), [x, y] = pts[pts.length - 1];
-  return incSvg("svg", { viewBox: `0 0 ${w} ${hgt}`, class: "inc-spark " + (cls || ""), "aria-hidden": "true" }, incSvg("polyline", { points: pts.map((p) => p.map((n) => n.toFixed(1)).join(",")).join(" ") }), incSvg("circle", { cx: x, cy: y, r: 4.5 }));
+function incSpark(vals, cls) {  // a filled line through the last checks, a baseline, and a dot at the newest one
+  const w = 280, hgt = 48, pad = 5, base = hgt - pad, span = hgt - pad * 2;
+  const nums = (vals || []).map((n) => Math.max(0, +n || 0)), v = nums.length > 1 ? nums : [nums[0] || 0, nums[0] || 0];  // one check draws a flat line at its own value
+  const top = Math.max(...v, 1), step = (w - pad * 2) / (v.length - 1);
+  const pts = v.map((x, i) => [pad + i * step, base - (x / top) * span]), line = pts.map((p) => p.map((n) => n.toFixed(1)).join(",")).join(" "), [lx, ly] = pts[pts.length - 1];
+  return incSvg("svg", { viewBox: `0 0 ${w} ${hgt}`, class: "inc-spark " + (cls || ""), "aria-hidden": "true" },
+    incSvg("line", { x1: pad, y1: base.toFixed(1), x2: w - pad, y2: base.toFixed(1), class: "axis" }),
+    incSvg("polygon", { points: `${pad},${base} ${line} ${w - pad},${base}`, class: "area" }),
+    incSvg("polyline", { points: line, class: "line" }), incSvg("circle", { cx: lx.toFixed(1), cy: ly.toFixed(1), r: 4, class: "dot" }));
+}
+function incTileBar(parts) {  // a small proportion bar: [count, className, label] for each slice, for a tile whose number has no trend over time
+  const bar = el("div", undefined, "inc-tilebar"), total = parts.reduce((a, [n]) => a + n, 0);
+  for (const [n, kind, label] of parts) if (n) { const s = el("span", undefined, "seg " + kind); s.style.width = (100 * n / total) + "%"; s.title = `${incNum(n)} ${label}`; bar.append(s); }
+  if (!total) bar.append(el("span", undefined, "seg empty"));
+  return bar;
 }
 
 // ---------- charts, only where there is something to show

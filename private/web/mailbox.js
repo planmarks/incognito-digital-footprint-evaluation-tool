@@ -189,7 +189,13 @@ function mbxUsers(d, r) {  // new usernames from the mails: only a correct one g
   const rows = [...all].sort((a, b) => b[1][1].length - a[1][1].length || (a[0] < b[0] ? -1 : 1)).map(([k, [u, from]]) => {
     const row = el("div", undefined, "item inc-row"), t = el("span", u), names = from.map((x) => x.name || x.host);
     t.append(el("small", "in mails from " + names.slice(0, 4).join(", ") + (names.length > 4 ? ` and ${names.length - 4} more` : "")));
-    row.append(t, dosButtons("username/" + k)); if (from[0].kept) row.append(mbxLetters(from[0], row));
+    const add = incSmall("Add username", async () => {
+      add.disabled = true;
+      try { await incAddUsername(u); add.textContent = "Added \u2713"; add.classList.add("ok"); }
+      catch (e) { add.disabled = false; await question({ title: "Not added", text: e.message, ok: "OK" }); }
+    });
+    add.title = `Add this to ${incPerson ? incFirst() + "'s" : "your"} usernames so later scans look for it on other websites`;
+    row.append(t, dosButtons("username/" + k), add); if (from[0].kept) row.append(mbxLetters(from[0], row));
     return dosRow(row, "username/" + k);
   });
   const out = [el("h3", `Usernames found in these mails (${rows.length})`), el("p", `Mark one Correct and it is in the dossier, connected to its websites. To look for it on other websites too, add it to ${incPerson ? incFirst() + "'s" : "your"} usernames in ${incPerson ? "Family" : "Settings"}.`, "hint inc-src"), ...rows.slice(0, 10)];
