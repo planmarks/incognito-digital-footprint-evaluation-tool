@@ -100,6 +100,7 @@ function opened() {
   window.bellPoll?.();
   if (location.hash.length > 1) window.history.replaceState(null, "", "/");
   if (!window.incArrived?.()) go("dashboard");  // else: search results sent by the bookmark
+  window.tourMaybeStart?.();  // first-run Quick Setup and guided tour, once
 }
 
 // small question window; answers with text, or null for cancel

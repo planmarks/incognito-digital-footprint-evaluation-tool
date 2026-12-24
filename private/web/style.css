@@ -333,6 +333,21 @@ dialog h2 { font-size:24px; } #ask { max-width:480px; } dialog summary, .dos sum
 .tools input[type=password] { flex:1 1 220px; width:auto; }
 #login { max-width:420px; margin:14vh auto; padding:26px 31px 31px; border-radius:21px; } #login button { width:100%; margin-top:20px; }
 
+/* ---------- first-run Quick Setup and the guided tour */
+#tour { position:fixed; inset:0; z-index:2000; }
+#tour.tour-dim { display:flex; align-items:center; justify-content:center; padding:20px; background:rgba(0,0,0,.55); }
+.tour-card { width:min(520px, 100%); max-height:90vh; overflow:auto; padding:26px 30px 24px; border-radius:22px; background:var(--pop); border:1px solid var(--line); box-shadow:var(--shadow); }
+.tour-card h2 { margin:0 0 12px; } .tour-card p { margin:0 0 12px; }
+.tour-field { display:block; margin:14px 0; } .tour-field > span { display:block; margin-bottom:5px; font-size:15px; color:var(--soft); }
+.tour-field input, .tour-field textarea { width:100%; }
+.tour-acts { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:10px; margin-top:18px; }
+.tour-spot { position:fixed; border-radius:14px; box-shadow:0 0 0 3px var(--main), 0 0 0 9999px rgba(0,0,0,.6); pointer-events:none; transition:left .2s ease, top .2s ease, width .2s ease, height .2s ease; }
+.tour-pop { position:fixed; width:min(340px, calc(100vw - 24px)); padding:16px 20px 18px; border-radius:18px; background:var(--pop); border:1px solid var(--line); box-shadow:var(--shadow); }
+.tour-pop h3 { margin:8px 0 6px; } .tour-pop p { margin:0; }
+.tour-bar { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.tour-count { font-size:14px; color:var(--soft); } .tour-skip { font-size:14px; }
+.tour-help { font-size:21px; font-weight:500; }
+
 /* ---------- smaller windows (a phone layout of its own comes later) */
 @media (max-width:1320px) { nav button { font-size:20px; padding:6px 13px; } nav button[aria-current]::after { left:13px; right:13px; } nav .bar { margin:0 10px; } }
 @media (max-width:1160px) { .inc-tiles, .inc-charts { grid-template-columns:repeat(2, minmax(0,1fr)); } .inc-live-grid { grid-template-columns:300px minmax(0,1fr); gap:30px; } nav button { font-size:17px; padding:6px 10px; } nav button[aria-current]::after { left:10px; right:10px; } }
