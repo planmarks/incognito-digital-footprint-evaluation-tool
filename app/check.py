@@ -232,16 +232,16 @@ REGIONS = ("wt-wt", "ee-et", "lv-lv", "lt-lt", "fi-fi", "se-sv", "ru-ru", "de-de
 class Query(BaseModel):
     query: str = Field(min_length=2, max_length=200)
     region: str = Field("wt-wt", pattern="^(" + "|".join(REGIONS) + ")$")
-    service: str = Field("duckduckgo", pattern="^(duckduckgo|brave|serper)$")
+    service: str = Field("duckduckgo", pattern="^(duckduckgo|brave|serper|tavily)$")
     key: str = Field("", max_length=200, pattern=r"^[A-Za-z0-9_.:-]*$")
 
 
 @app.post("/mentions")
 def mentions(b: Query):
-    """Pages that a search finds. DuckDuckGo, free; if it asks for a human check we stop and say so. Brave and Serper
-    (Google's results) only with the user's own key."""
+    """Pages that a search finds. DuckDuckGo, free; if it asks for a human check we stop and say so. Serper
+    (Google's results), Brave and Tavily only with the user's own key."""
     from . import search
-    name = {"duckduckgo": "DuckDuckGo", "brave": "Brave Search", "serper": "Serper"}[b.service]
+    name = {"duckduckgo": "DuckDuckGo", "brave": "Brave Search", "serper": "Serper", "tavily": "Tavily"}[b.service]
     try:
         rows = search._duck(b.query, 30, False, "", b.region) if b.service == "duckduckgo" else search.CALLS[b.service](b.query, 20, False, b.key)
     except FetchError as e:

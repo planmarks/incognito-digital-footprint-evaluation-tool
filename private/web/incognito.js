@@ -767,30 +767,40 @@ function incSettingsTab(d) {
   f.inputs.hibp_key.autocomplete = "off";
   const pg = d.settings.pages, rows = (v) => v.split(/[\n,;]/).map((x) => x.trim()).filter(Boolean);
   p.append(el("h3", incYou("Finding pages about you")));
-  if (incPerson) p.append(el("p", `Only for ${d.targets.name}, except the key. What is above this is the same for everyone. Words about them are in the Family tab.`, "hint"));
+  if (incPerson) p.append(el("p", `Only for ${d.targets.name}, except the search-engine keys. What is above this is the same for everyone. Words about them are in the Family tab.`, "hint"));
   const g = fields(p, [["names", "Other names", { rows: 3, max: 400, note: "First and last name together: another spelling, a former name, or the name in Cyrillic. One per line. Nicknames of one word go under Usernames" + (incPerson ? " in the Family tab." : " under About me.") }],
     ["words", "Words about you", { rows: 3, max: 1500, note: "Employer, school, town, hobby, a show or project you were in. They find more pages, and tell you from others with your name. The first 6 are searched for." }],
     ["sites", "Sites to look in", { rows: 3, max: 1000, note: "News sites often name people only in the text, so each is searched on its own. Up to 12." }],
     ["region", "Country for the search", { options: [["ee-et", "Estonia"], ["lv-lv", "Latvia"], ["lt-lt", "Lithuania"], ["fi-fi", "Finland"], ["se-sv", "Sweden"], ["ru-ru", "Russia"], ["de-de", "Germany"], ["uk-en", "United Kingdom"], ["us-en", "United States"], ["wt-wt", "No country"]] }],
-    ["service", "Search with your own key too", { options: [["", "No, only DuckDuckGo"], ["serper", "Serper (Google's results)"], ["brave", "Brave Search"]] }],
-    ["search_key", "Key for it", { type: "password", max: 200, note: d.settings.search_key ? "A key is saved. Leave empty to keep it." : "Optional. Google's results usually find the most." }],
     ["podcasts", "Look in podcasts (Apple's free directory)", { type: "checkbox" }],
     ["profile", "Use my work, projects and schools from About me as words about me", { type: "checkbox", note: d.targets.about?.length ? "Now: " + d.targets.about.join(", ") + ". They are sent to the search engines together with your name." : "Settings has none yet." }]].filter(([k]) => !incPerson || (k !== "words" && k !== "profile")),
   { ...pg, names: pg.names.join("\n"), words: pg.words.join("\n"), sites: pg.sites.join("\n") });
-  g.inputs.search_key.autocomplete = "off";
+  const sk = d.settings.search_keys || {}, keyNote = (e, hint) => (sk[e] ? "A key is saved. Leave empty to keep it." : hint);
+  p.append(el("h3", "Search engines"),
+    el("p", "DuckDuckGo is free and always used. Add a key for any engine below to search more and to keep going when DuckDuckGo asks for a human check. When one engine hits its limit, the next one takes over the rest of the searches.", "hint"));
+  const eng = fields(p, [
+    ["paid_first", "Use my paid engines first, before DuckDuckGo", { type: "checkbox", note: "On: a paid engine does the searching and DuckDuckGo is the backup. Off: DuckDuckGo searches first, and a paid engine takes over only when it hits a limit." }],
+    ["serper", "Serper key — Google's results", { type: "password", max: 200, note: keyNote("serper", "From serper.dev. Google's results usually find the most. Free tier about 2,500 searches.") }],
+    ["brave", "Brave Search key", { type: "password", max: 200, note: keyNote("brave", "From api.search.brave.com. Free tier about 2,000 searches a month.") }],
+    ["tavily", "Tavily key", { type: "password", max: 200, note: keyNote("tavily", "From tavily.com. Free tier about 1,000 searches a month.") }]],
+  { paid_first: pg.paid_first });
+  for (const e of ["serper", "brave", "tavily"]) eng.inputs[e].autocomplete = "off";
   p.append(el("p", has === null ? "The online check helper is not running." :
     ["Sherlock", "Maigret", "GHunt", "user-scanner"].map((n) => `${n} ${has[n.toLowerCase().replace("-", "")] ? "✓" : "not installed"}`).join(" · ") +
     (has.ghunt ? (has.ghunt_signed_in ? " · GHunt signed in" : " · GHunt not signed in (see the README)") : ""), "hint"));
   const tools = el("div", undefined, "inc-bar");
   tools.append(incSmall("Save settings", async () => {
-    const v = f(), w = g();
+    const v = f(), w = g(), e = eng(), search_keys = {};
+    for (const name of ["serper", "brave", "tavily"]) if (e[name]) search_keys[name] = e[name];  // only what you typed; empty leaves a saved key as it is
     try {
-      await post(incUrl("/settings"), { search_key: w.search_key || null,
-        pages: { region: w.region, service: w.service, podcasts: w.podcasts, profile: w.profile ?? true, names: rows(w.names), words: rows(w.words || ""), sites: rows(w.sites) }, auto: v.auto, hibp_key: v.hibp_key || null, tools: { sherlock: v.sherlock, maigret: v.maigret, maigret_all: v.maigret_all, userscanner: v.userscanner, hudson: v.hudson } });
-      msg.textContent = "Saved."; msg.className = ""; f.inputs.hibp_key.value = g.inputs.search_key.value = "";
-    } catch (e) { msg.textContent = e.message; msg.className = "error"; }
+      await post(incUrl("/settings"), { ...(Object.keys(search_keys).length ? { search_keys } : {}),
+        pages: { region: w.region, paid_first: e.paid_first, podcasts: w.podcasts, profile: w.profile ?? true, names: rows(w.names), words: rows(w.words || ""), sites: rows(w.sites) }, auto: v.auto, hibp_key: v.hibp_key || null, tools: { sherlock: v.sherlock, maigret: v.maigret, maigret_all: v.maigret_all, userscanner: v.userscanner, hudson: v.hudson } });
+      msg.textContent = "Saved."; msg.className = ""; f.inputs.hibp_key.value = eng.inputs.serper.value = eng.inputs.brave.value = eng.inputs.tavily.value = "";
+    } catch (err) { msg.textContent = err.message; msg.className = "error"; }
   }, "main"));
-  if (d.settings.search_key) tools.append(incSmall("Remove the search key", async () => { try { await post(incUrl("/settings"), { auto: f().auto, search_key: "" }); await showAgain(); } catch (e) { msg.textContent = e.message; msg.className = "error"; } }));
+  for (const [name, label] of [["serper", "Serper"], ["brave", "Brave"], ["tavily", "Tavily"]]) if (sk[name]) {
+    tools.append(incSmall(`Remove ${label} key`, async () => { try { await post(incUrl("/settings"), { auto: f().auto, search_keys: { [name]: "" } }); await showAgain(); } catch (err) { msg.textContent = err.message; msg.className = "error"; } }));
+  }
   if (d.settings.hibp) tools.append(incSmall("Remove the leak-check key", async () => { try { await post(incUrl("/settings"), { auto: f().auto, hibp_key: "" }); await showAgain(); } catch (e) { msg.textContent = e.message; msg.className = "error"; } }));
   p.append(tools, msg);
   return p;

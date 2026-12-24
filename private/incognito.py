@@ -26,7 +26,9 @@ PARTS = {"passwords": "Passwords in leaks", "breaches": "Emails in leaks", "stea
          "mentions": "Pages that mention you", "copies": "Old copies of removed pages"}
 TOOLS = {"sherlock": True, "maigret": True, "maigret_all": False, "userscanner": True, "hudson": True}  # which extra programs and services to use
 # how pages about you are looked for. names: other spellings; words: what tells you from others with your name
-PAGES = {"region": "ee-et", "names": [], "words": [], "sites": ["postimees.ee", "delfi.ee", "err.ee", "ohtuleht.ee"], "podcasts": True, "service": "", "profile": True}
+PAGES = {"region": "ee-et", "names": [], "words": [], "sites": ["postimees.ee", "delfi.ee", "err.ee", "ohtuleht.ee"], "podcasts": True, "paid_first": True, "profile": True}
+ENGINES = {"duckduckgo": "DuckDuckGo", "serper": "Serper", "brave": "Brave Search", "tavily": "Tavily"}
+PAID = ["serper", "brave", "tavily"]  # the search engines you give a key for, best first; DuckDuckGo is free and always there
 QUICK = ["passwords", "breaches", "stealers", "accounts", "usernames"]  # what the quick scan does
 QUICK_ENDS = {"usernames": 112}  # seconds after its start when a check of the quick scan must be over: two minutes for all of them
 QUICK_END = 70  # the same for the others, so that time is left for the usernames
@@ -73,11 +75,17 @@ def load():
     if _person.get():  # keys, programs and the weekly check are shared; how pages are looked for is each one's own
         with person(""):
             mine = load()["settings"]
-        own = (d.get("settings") or {}).get("pages") or {k: mine["pages"][k] for k in ("region", "sites", "service", "podcasts")}
+        own = (d.get("settings") or {}).get("pages") or {k: mine["pages"][k] for k in ("region", "sites", "paid_first", "podcasts")}
         d["settings"] = {**mine, "pages": own}
     d.setdefault("settings", {"hibp_key": "", "auto": False})
     d["settings"]["tools"] = {**TOOLS, **(d["settings"].get("tools") or {})}
     d["settings"]["pages"] = {**PAGES, **(d["settings"].get("pages") or {})}
+    d["settings"].setdefault("search_keys", {})  # {engine: key} for the paid search engines
+    if "search_key" in d["settings"]:  # from before each engine had its own key: move the single key to its engine
+        old, svc = d["settings"].pop("search_key"), d["settings"]["pages"].get("service")
+        if old and svc in PAID:
+            d["settings"]["search_keys"].setdefault(svc, old)
+    d["settings"]["pages"].pop("service", None)
     d.setdefault("marks", {})  # page: "me", "not" or "gone" (it was about you and was taken down), as you said
     d.setdefault("removed", {})  # {what is marked "gone": when, and what it was}
     d.setdefault("back", {})  # {what was marked "gone" and found again later: when}
@@ -1035,41 +1043,49 @@ def _mentions(jobs):
             _step("", len(news) - i)
             break
         _step("", 1)
+    keys = d["settings"].get("search_keys") or {}
+    paid = [e for e in PAID if keys.get(e)]  # the paid engines you have a key for, best first
+    chain = paid + ["duckduckgo"] if s.get("paid_first", True) else ["duckduckgo"] + paid  # which engine answers, and who takes over next
+    cur = 0  # the engine working now; when one hits its limit the next one does the rest
     for i, (q, region) in enumerate(jobs):
         if _run["stop"]:
             late, left = f"You stopped the scan after {i} of {len(jobs)} searches. The next one starts with the rest.", jobs[i:]
             break
-        for again in (False, True):
-            _step(f"Searching the web for {q}")
+        waited = False
+        while cur < len(chain):
+            eng = chain[cur]
+            _step(f"Searching {ENGINES[eng]} for {q}")
             try:
-                add(q, call("/mentions", {"query": q, "region": region})["results"])
+                body = {"query": q, "region": region} if eng == "duckduckgo" else {"query": q, "service": eng, "key": keys[eng]}
+                add(q, call("/mentions", body)["results"])
             except files.Bad as e:
-                if "human check" not in str(e):
-                    add(q, [], str(e))
-                elif again or pauses >= 5 or not i:  # it said no: stop, never try to get around it
-                    late = (f"DuckDuckGo asked for a human check after {i} of {len(jobs)} searches. The next check starts with the rest. "
-                            "To go on now, use Search in your own browser below.")
-                    _say("DuckDuckGo wants a human now, so its searches wait. You can search in your own browser instead")
-                    left = jobs[i:]
-                else:  # it may only want us slower: one wait, then the same search once more
-                    pauses += 1
-                    _step("DuckDuckGo asked to slow down. Waiting a little")
-                    time.sleep(PAUSE)
-                    continue
+                msg, last = str(e), cur == len(chain) - 1
+                if eng != "duckduckgo" and ("limit is used up" in msg or "did not accept the key" in msg):
+                    cur += 1  # this engine is spent, or its key is wrong: the next one does the rest
+                    if not last:
+                        continue  # try this same search on the next engine
+                    late, left = f"All of your search engines hit a limit after {i} of {len(jobs)} searches. The next check starts with the rest.", jobs[i:]
+                elif eng == "duckduckgo" and "human check" in msg:
+                    if not last:
+                        cur += 1  # DuckDuckGo wants a human: let a paid engine take over the rest
+                        continue
+                    if waited or pauses >= 5 or not i:  # it said no and nothing else is left: stop, never try to get around it
+                        late = (f"DuckDuckGo asked for a human check after {i} of {len(jobs)} searches. The next check starts with the rest. "
+                                "To go on now, use Search in your own browser below.")
+                        _say("DuckDuckGo wants a human now, so its searches wait. You can search in your own browser instead")
+                        left = jobs[i:]
+                    else:  # it may only want us slower: one wait, then the same search once more
+                        waited, pauses = True, pauses + 1
+                        _step("DuckDuckGo asked to slow down. Waiting a little")
+                        time.sleep(PAUSE)
+                        continue
+                else:
+                    add(q, [], msg)  # a problem with just this search: keep the engine and go on
             break
         if late:
             _step("", len(jobs) - i)
             break
         _step("", 1)
-    key = d["settings"].get("search_key", "")
-    if s["service"] and key and not _run["stop"]:
-        for q in list(dict.fromkeys(q for q, _ in jobs if any(n in q for n in who)))[:20]:
-            _step(f"Searching with your own key for {q}")
-            try:
-                add(q, call("/mentions", {"query": q, "service": s["service"], "key": key})["results"])
-            except files.Bad as e:
-                add(q, [], str(e))
-                break
     if s["podcasts"] and not _run["stop"]:
         for n in who:
             _step(f"Looking for {n} in podcasts")
@@ -1144,7 +1160,7 @@ def page_settings(v):
             raise files.Bad(f"{biz.line(x, 60)} is not a website. Write it like postimees.ee.")
         sites.append(h)
     return {"region": v["region"], "names": tidy(v.get("names", []), 5), "words": tidy(v.get("words", []), 20),
-            "sites": list(dict.fromkeys(filter(None, sites)))[:12], "podcasts": bool(v.get("podcasts")), "profile": bool(v.get("profile", True)), "service": v.get("service", "")}
+            "sites": list(dict.fromkeys(filter(None, sites)))[:12], "podcasts": bool(v.get("podcasts")), "profile": bool(v.get("profile", True)), "paid_first": bool(v.get("paid_first", True))}
 
 
 def weekly():

@@ -87,7 +87,7 @@ def incognito():
     t = inc.targets()
     return {"targets": t, "queries": inc.queries(t), "parts": inc.parts(), "details": dossier.details(), "dossier": dossier.graph(d, t), "new": dossier.new(d, t), "subs": newsletters.counts(), "platforms": dossier.on_platforms(dossier.findings(d, t)), "report": dossier.report(d, t), "person": inc._person.get(), "family": inc.family(), "social_names": biz.SOCIAL, "results": d["results"], "progress": inc.progress(),
             "settings": {"auto": bool(d["settings"].get("auto")), "hibp": bool(d["settings"].get("hibp_key")), "tools": d["settings"]["tools"],
-                         "pages": d["settings"]["pages"], "search_key": bool(d["settings"].get("search_key"))},
+                         "pages": d["settings"]["pages"], "search_keys": {e: bool((d["settings"].get("search_keys") or {}).get(e)) for e in inc.PAID}},
             "marks": d["marks"], "copies": [x["url"] for x in inc.old_copies(d)], "back": {k: x["time"] for k, x in d["back"].items()}, "plan": len(inc.searches(t, d["settings"]["pages"], d)),
             "browser": list(dict.fromkeys(q for q, _ in inc.searches(t, d["settings"]["pages"], d))),
             "installed": inc.installed(), "summary": inc.summary(d["results"], d["marks"]), "history": d["history"][-12:],
@@ -124,7 +124,10 @@ class PageSettings(BaseModel):
     sites: list[str] = Field([], max_length=50)
     podcasts: bool = True
     profile: bool = True
-    service: Literal["", "brave", "serper"] = ""
+    paid_first: bool = True  # use your paid engines before DuckDuckGo, or only when DuckDuckGo hits a limit
+
+
+SearchKey = Annotated[str, Field(max_length=200, pattern=r"^[A-Za-z0-9_.:-]*$")]  # "" removes that engine's key
 
 
 class Settings(BaseModel):
@@ -132,7 +135,7 @@ class Settings(BaseModel):
     hibp_key: str | None = Field(None, max_length=100, pattern=r"^[A-Za-z0-9]*$")  # None keeps the saved key, "" removes it
     tools: dict[str, bool] | None = None
     pages: PageSettings | None = None
-    search_key: str | None = Field(None, max_length=200, pattern=r"^[A-Za-z0-9_.:-]*$")  # as hibp_key
+    search_keys: dict[Literal["serper", "brave", "tavily"], SearchKey] | None = None  # only the engines named change; as hibp_key
 
 
 @api.post("/incognito/settings")
@@ -150,8 +153,14 @@ def incognito_settings(b: Settings):
             d["settings"]["hibp_key"] = b.hibp_key
         if b.tools is not None:
             d["settings"]["tools"] = {k: bool(b.tools.get(k, v)) for k, v in inc.TOOLS.items()}
-        if b.search_key is not None:
-            d["settings"]["search_key"] = b.search_key
+        if b.search_keys is not None:  # only the engines named change: a value sets its key, "" removes it
+            kept = dict(d["settings"].get("search_keys") or {})
+            for e, k in b.search_keys.items():
+                if k == "":
+                    kept.pop(e, None)
+                else:
+                    kept[e] = k
+            d["settings"]["search_keys"] = kept
         inc._save(d)
     return {"ok": True}
 

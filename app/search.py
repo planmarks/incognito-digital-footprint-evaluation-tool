@@ -1,4 +1,4 @@
-"""Web searches: DuckDuckGo, and Brave or Serper with your own key."""
+"""Web searches: DuckDuckGo, and Serper, Brave or Tavily with your own key."""
 import json
 from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
 
@@ -55,4 +55,11 @@ def _serper(q, n, recent, key):
     return _rows(d.get("organic"), "link", "title", "snippet")
 
 
-CALLS = {"duckduckgo": _duck, "brave": _brave, "serper": _serper}
+def _tavily(q, n, recent, key):
+    d = _json("https://api.tavily.com/search", {},
+              {"api_key": key, "query": q, "max_results": n, "search_depth": "basic",
+               **({"topic": "news", "days": 7} if recent else {})})
+    return _rows(d.get("results"), "url", "title", "content")
+
+
+CALLS = {"duckduckgo": _duck, "brave": _brave, "serper": _serper, "tavily": _tavily}

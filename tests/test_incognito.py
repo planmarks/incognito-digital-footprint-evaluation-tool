@@ -393,15 +393,39 @@ def test_mentions_are_opened_and_marked(c, clean, monkeypatch):  # noqa: F811
 
 def test_page_settings(c, clean, monkeypatch):  # noqa: F811
     monkeypatch.setattr(inc, "installed", lambda: None)
-    p = {"region": "ee-et", "names": [' Kim "K" Õun ', "", "Kim K Õun"], "words": ["Rannamaja"], "sites": ["https://www.delfi.ee/x", "err.ee", ""], "podcasts": False, "service": "serper", "profile": False}
-    assert c.post("/api/incognito/settings", json={"auto": False, "pages": p, "search_key": "abc123"}).status_code == 200
+    p = {"region": "ee-et", "names": [' Kim "K" Õun ', "", "Kim K Õun"], "words": ["Rannamaja"], "sites": ["https://www.delfi.ee/x", "err.ee", ""], "podcasts": False, "paid_first": False, "profile": False}
+    assert c.post("/api/incognito/settings", json={"auto": False, "pages": p, "search_keys": {"serper": "abc123"}}).status_code == 200
     r = c.get("/api/incognito")
     s = r.json()["settings"]
-    assert s["pages"] == {**p, "names": ["Kim K Õun"], "sites": ["delfi.ee", "err.ee"]} and s["search_key"] is True and "abc123" not in r.text
+    assert s["pages"] == {**p, "names": ["Kim K Õun"], "sites": ["delfi.ee", "err.ee"]} and s["search_keys"] == {"serper": True, "brave": False, "tavily": False} and "abc123" not in r.text
     assert c.post("/api/incognito/settings", json={"auto": False, "pages": {**p, "sites": ["not a site"]}}).status_code == 400
     assert c.post("/api/incognito/settings", json={"auto": False, "pages": {**p, "region": "xx"}}).status_code == 422
+    assert c.post("/api/incognito/settings", json={"search_keys": {"serper": "a b"}}).status_code == 422  # a bad key is refused
     c.post("/api/incognito/settings", json={"auto": True})
-    assert inc.load()["settings"]["pages"]["words"] == ["Rannamaja"] and inc.load()["settings"]["search_key"] == "abc123"  # kept
+    assert inc.load()["settings"]["pages"]["words"] == ["Rannamaja"] and inc.load()["settings"]["search_keys"]["serper"] == "abc123"  # kept
+
+
+def test_search_engine_failover(c, clean, monkeypatch):  # noqa: F811
+    me(c)
+    monkeypatch.setattr(inc, "PAUSE", 0)
+    assert c.post("/api/incognito/settings", json={"pages": {"region": "ee-et", "paid_first": True}, "search_keys": {"serper": "k1"}}).status_code == 200
+    asked = []
+
+    def call(path, body, seconds=180):
+        if path in ("/news", "/podcasts"):
+            return {"results": []}
+        if path == "/page":
+            return {"on": "unknown", "title": "T", "quote": "q", "where": "text", "also": [], "date": "", "gone": False, "why": ""}
+        asked.append(body.get("service", "duckduckgo"))
+        if body.get("service") == "serper":  # the lead engine is out of quota
+            raise files.Bad("Serper says its limit is used up.")
+        return {"results": [{"url": "https://a.ee/1", "title": "x", "text": ""}]}
+    monkeypatch.setattr(inc, "call", call)
+    inc._all(["mentions"])
+    m = inc.load()["results"]["mentions"]
+    # Serper is tried once, hits its limit, then DuckDuckGo does the rest; no searches are lost
+    assert not m.get("late") and asked.count("serper") == 1 and "duckduckgo" in asked
+    assert asked.index("serper") < asked.index("duckduckgo") and any(x["results"] for x in m["items"])
 
 
 def test_check_helper_pages(monkeypatch):
