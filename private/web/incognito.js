@@ -506,25 +506,19 @@ function incPartBody(p, k, r, d) {
     for (const a of x.accounts) p.append((a.found === true ? dosRow : (z) => z)(row(a.site, (a.found === true ? "Found" : a.found === false ? "Not found" : "Not sure") + (a.count ? ` (${a.count})` : ""), ...(a.found === true ? [dosButtons("account/" + a.url)] : []), incLink("Open", a.url)), "account/" + a.url));
   }
   if (k === "usernames") for (const x of items) {
-    const found = x.sites.filter((s) => s.found === true), unsure = x.sites.filter((s) => s.found === null);
+    const found = x.sites.filter((s) => s.found === true);  // only confirmed accounts; sites with a missing profile or that did not answer are left out
     p.append(el("h3", `${x.username}: found on ${found.length} ${found.length === 1 ? "site" : "sites"}`));
-    p.append(el("p", "Checked with " + Object.entries(x.checked || {}).map(([k, v]) => `${k} (${v})`).join(", ") + ". Open each one: it may be someone else.", "hint inc-src"));
+    p.append(el("p", "Checked with " + Object.entries(x.checked || {}).map(([k, v]) => `${k} (${v})`).join(", ") + ". Each platform is shown once. Open each one: it may be someone else.", "hint inc-src"));
     for (const e of x.errors || []) p.append(el("p", e, "error"));
     const about = (s) => [s.old && "From an earlier deep scan", `Found by ${(s.by || []).join(", ")}`, ...Object.entries(s.info || {}).map(([k, v]) => `${k.replace(/_/g, " ")}: ${v}`)].filter(Boolean).join(" · ");
     if (found.length > 1) p.append(dosAll(found.map((s) => "account/" + s.url)));
     some(p, found.map((s) => dosRow(row(s.site, about(s), dosButtons("account/" + s.url), incLink("Open", s.url)), "account/" + s.url)), 8);
-    const more = el("div", undefined, "inc-more");
-    if (unsure.length) {
-      const u = el("details");
-      u.append(el("summary", `${unsure.length} ${unsure.length === 1 ? "site" : "sites"} gave no clear answer`));
-      for (const s of unsure) u.append(dosRow(row(s.site, "", dosButtons("account/" + s.url), incLink("Open", s.url)), "account/" + s.url));
-      more.append(u);
+    if (x.by_hand?.length) {
+      const hand = el("details", undefined, "inc-more");
+      hand.append(el("summary", `Check ${x.by_hand.length} big ${x.by_hand.length === 1 ? "site" : "sites"} yourself`));
+      for (const s of x.by_hand) hand.append(row(s.site, "", incLink("Open", s.url)));
+      p.append(hand);
     }
-    const hand = el("details");
-    hand.append(el("summary", `Check ${x.by_hand.length} big ${x.by_hand.length === 1 ? "site" : "sites"} yourself`));
-    for (const s of x.by_hand) hand.append(row(s.site, "", incLink("Open", s.url)));
-    more.append(hand);
-    p.append(more);
   }
   if (k === "google") for (const x of items) {
     if (x.error) { p.append(row(x.email, x.error)); continue; }

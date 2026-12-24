@@ -285,15 +285,14 @@ function mbxSenders(p, d, r) {
   if (!r) return;
   const line = (x, sure) => {
     const u = "account/https://" + x.host, row = el("div", undefined, "item inc-row"), t = el("span", x.name && x.name.toLowerCase() !== x.host ? `${x.name} (${x.host})` : x.host), old = Date.now() - Date.parse(x.last) > 2 * 365 * 864e5;
-    t.append(el("small", [`last mail ${incDate(x.last)}`, `first ${incDate(x.first)}`, hhMany(x.n, "mail"), x.why.map((w) => MBX_SAYS[w]).join(", "), x.users?.length && "username " + x.users.join(", ")].filter(Boolean).join(" · "), sure && old ? "hh-bad" : ""));
+    t.append(el("small", [`last mail ${incDate(x.last)}`, `first ${incDate(x.first)}`, hhMany(x.n, "mail"), x.emails?.length && "to " + x.emails.join(", "), x.why.map((w) => MBX_SAYS[w]).join(", "), x.users?.length && "username " + x.users.join(", ")].filter(Boolean).join(" · "), sure && old ? "hh-bad" : ""));
     row.append(t, dosButtons(u), ...(x.kept ? [mbxLetters(x, row)] : []), incLink("Open", "https://" + x.host), incSmall("Deletion letter", () => ltrWrite("erase", null, { found: "https://" + x.host })));
     return dosRow(row, u);
   };
   const part = (rows, sure, first) => { const out = rows.slice(0, first).map((x) => line(x, sure)); if (rows.length > first) out.push(incSmall(`Show all ${rows.length}`, (ev) => ev.currentTarget.replaceWith(...rows.slice(first).map((x) => line(x, sure))))); return out; };
-  const yes = r.items.filter((x) => x.sure), no = r.items.filter((x) => !x.sure);
+  const yes = r.items.filter((x) => x.sure);
   p.append(...mbxUsers(d, r));
   if (yes.length && !yes.some((x) => x.kept)) p.append(el("p", "This list was made before mails were kept. Read the mailbox again to see the mails and the usernames in them.", "hint"));
   else if (yes.length && !yes.some((x) => x.sent)) p.append(el("p", "Read the mailbox again to also find old email addresses of yours.", "hint"));
   if (yes.length) { const w = el("details"); w.open = true; w.append(el("summary", "They welcomed you, or wrote about a password or a sign-in"), el("p", "The longest silent ones come first. A false mail can also claim to be about your account, so open the site yourself and not from an old mail.", "hint inc-src"), ...part(yes, true, 8)); p.append(w); } else p.append(el("p", "No mail about an account was found."));
-  if (no.length) { const x = el("details"); x.append(el("summary", `${hhMany(no.length, "other sender")}: newsletters, shops and people`), el("p", "Mark one Correct if you have an account there. Then it is in the report too.", "hint inc-src"), ...part(no, false, 15)); p.append(x); }
 }

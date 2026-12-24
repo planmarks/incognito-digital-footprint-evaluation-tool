@@ -777,6 +777,11 @@ def _site_key(url):
     return (s.netloc.removeprefix("www.") + s.path).rstrip("/")
 
 
+def _host_key(url):
+    """One platform, by its host alone: the same site from several tools, or under different paths, counts once."""
+    return urlsplit(url.lower()).netloc.removeprefix("www.") or _site_key(url)
+
+
 def _usernames(users):
     from concurrent.futures import ThreadPoolExecutor
     from contextvars import copy_context
@@ -797,23 +802,26 @@ def _usernames(users):
 
         def add(rows_, by):
             for s in rows_:
-                k = _site_key(s["url"])
+                k = _host_key(s["url"])  # one entry per platform, however many tools (or paths) report it
                 x = sites.setdefault(k, {"site": s["site"], "url": s["url"], "found": s["found"], "by": [], "info": {}})
-                x["by"].append(by)
-                if s["found"] is True and k not in told:
-                    told.add(k)
-                    _found(x["url"], "Account found", s["site"], f"{u} · found by {by}", url=s["url"])
                 if s["found"] is True:
+                    if x["found"] is not True:  # the first tool to confirm the account gives it its name and address
+                        x["site"], x["url"] = s["site"], s["url"]
                     x["found"] = True
+                    if by not in x["by"]:
+                        x["by"].append(by)
+                    if k not in told:
+                        told.add(k)
+                        _found(x["url"], "Account found", x["site"], f"{u} · found by {by}", url=x["url"])
                 x["info"].update(s.get("info") or {})
                 if s.get("tags"):
                     x["tags"] = s["tags"]
         add(got["sites"], "Built-in check")
         if u in before:  # what only the other programs can find stays from the last deep scan
             for s in before[u]["sites"]:
-                x = sites.get(_site_key(s["url"]))
+                x = sites.get(_host_key(s["url"]))
                 if (x is None or x["found"] is not True) and set(s.get("by") or []) - {"Built-in check"}:
-                    sites[_site_key(s["url"])] = {**s, "old": True}
+                    sites[_host_key(s["url"])] = {**s, "old": True}
                     if s["found"] is True:
                         _found(s["url"], "Account found", s["site"], u, url=s["url"], again=True)
             checked = {**{k: v if "earlier" in v else v + ", earlier" for k, v in before[u].get("checked", {}).items()}, **checked}
