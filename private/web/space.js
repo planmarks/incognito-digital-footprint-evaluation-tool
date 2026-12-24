@@ -82,7 +82,8 @@ function signedOut() {
   for (const d of ["ask", "form"]) if ($(d).open) $(d).close();
   clearSettings(); clearInterval(incTimer); $("incognito").textContent = "";
   window.bellPoll?.();
-  $("space").hidden = $("nav").hidden = true; $("login").hidden = false; $("pw").focus();
+  $("space").hidden = $("nav").hidden = $("site-footer").hidden = true; $("login").hidden = false; $("pw").focus();
+  window.tocBuild?.();
 }
 $("login-form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
@@ -96,7 +97,7 @@ $("login-form").addEventListener("submit", async (ev) => {
 $("lock").onclick = async () => { await post("/api/logout", {}).catch(() => {}); signedOut(); };
 
 function opened() {
-  $("login").hidden = true; $("space").hidden = $("nav").hidden = false;
+  $("login").hidden = true; $("space").hidden = $("nav").hidden = $("site-footer").hidden = false;
   window.bellPoll?.();
   if (location.hash.length > 1) window.history.replaceState(null, "", "/");
   if (!window.incArrived?.()) go("dashboard");  // else: search results sent by the bookmark
@@ -134,6 +135,7 @@ async function go(k) {  // the four pages of Incognito are drawn together and st
   document.querySelectorAll("#incognito > [data-view]").forEach((x) => { x.hidden = x.dataset.view !== k; });
   if (from !== k) window.scrollTo(0, 0);
   try { if (k === "settings") await showSettings(); else if (from === "settings" || incWaiting || !$("incognito").childNodes.length) await showIncognito(); } catch (e) { say(e.message, true); }
+  window.tocBuild?.();
 }
 for (const b of document.querySelectorAll("nav [data-tab]")) b.onclick = () => go(b.dataset.tab);
 $("brand").onclick = () => { if (!$("space").hidden) go("dashboard"); };
