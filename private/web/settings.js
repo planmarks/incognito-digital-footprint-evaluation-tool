@@ -154,7 +154,9 @@ function vaultPanel() {
   const p = el("div", undefined, "panel"), body = el("div"), msg = el("p");
   msg.setAttribute("role", "status");
   p.append(el("h2", "Password vault"), el("p", "Your passwords, locked with a vault password of their own. They are never sent anywhere. " +
-    "Incognito can check them against leaked passwords: it sends only the first 5 letters of a fingerprint, never the password.", "hint"), body, msg);
+    "Incognito can check them against leaked passwords: it sends only the first 5 letters of a fingerprint, never the password.", "hint"),
+    el("p", "Under “Where”, write what the password is for, with commas between: websites, apps, emails, usernames. For example: shop.ee, Canva, me@mail.com, myname. If one of them was in a leak together with passwords, the password counts as leaked. " +
+      "Name the website as well as the email: with an email alone, every leak of that email counts. What you write there is saved with the results, so do not write the password in it.", "hint"), body, msg);
   const say = (t, bad) => { msg.textContent = t; msg.className = bad ? "error" : ""; };
   const pw = (label, auto) => { const i = el("input"); i.type = "password"; i.maxLength = 500; i.autocomplete = auto; i.setAttribute("aria-label", label); i.placeholder = label; return i; };
   const show = async () => {
@@ -185,11 +187,11 @@ function vaultPanel() {
     const list = el("div"), rows = [];
     const add = (e = {}, fresh) => {
       const row = el("div", undefined, "vaultrow"), where = el("input"), secret = pw("Password", "off");
-      where.maxLength = 200; where.placeholder = "Where: website or app"; where.autocomplete = "off"; where.setAttribute("aria-label", "Where");
+      where.maxLength = 500; where.placeholder = "Where: websites, apps, emails, usernames"; where.title = "Separate them with commas"; where.autocomplete = "off"; where.setAttribute("aria-label", "Where");
       where.value = e.where || ""; secret.value = e.password || "";
       where.oninput = secret.oninput = () => { vaultDirty = true; say("Not saved yet."); };
       const eye = btn("Show", () => { const hid = secret.type === "password"; secret.type = hid ? "text" : "password"; eye.textContent = hid ? "Hide" : "Show"; });
-      const r = { where, secret };
+      const r = { where, secret, was: e.password || "", changed: e.changed || 0 };
       row.append(where, secret, eye, btn("Remove", () => { rows.splice(rows.indexOf(r), 1); row.remove(); vaultDirty = true; say("Not saved yet."); }));
       rows.push(r); list.append(row);
       if (fresh) where.focus();
@@ -198,7 +200,8 @@ function vaultPanel() {
     if (!entries.length) add();
     const tools = el("div", undefined, "tools");
     tools.append(btn("Add a line", () => add({}, true)), btn("Save vault", async () => {
-      try { const r = await post("/api/vault/save", { entries: rows.map((r) => ({ where: r.where.value, password: r.secret.value })) }); vaultDirty = false; say(`Saved ${r.entries.length} passwords.`); }
+      for (const r of rows) if (r.secret.value !== r.was) { if (r.was) r.changed = Date.now() / 1000; r.was = r.secret.value; }  // a new password: leaks from before it no longer count
+      try { const r = await post("/api/vault/save", { entries: rows.map((r) => ({ where: r.where.value, password: r.secret.value, changed: r.changed })) }); vaultDirty = false; say(`Saved ${r.entries.length} passwords.`); }
       catch (e) { say(e.message, true); }
     }, "main"), btn("Change vault password", async () => {
       await openForm("Change vault password", "Change", (box) => {

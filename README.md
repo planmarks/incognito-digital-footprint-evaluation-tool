@@ -23,7 +23,7 @@ Everything runs **on your own computer**. Your name, emails, passwords and resul
 
 | Check | What it looks for |
 |---|---|
-| 🔑 Leaked passwords | Whether your passwords appear in known breaches (only a fingerprint is sent, never the password) |
+| 🔑 Leaked passwords | Whether your passwords appear in known breaches (only a fingerprint is sent, never the password), or belong to an email or website that leaked together with passwords |
 | 📧 Leaked emails | Whether your email addresses show up in data breaches |
 | 💻 Infected computers | Whether a password-stealing virus ever captured your logins |
 | 👤 Accounts | Profiles tied to your usernames across hundreds of sites |

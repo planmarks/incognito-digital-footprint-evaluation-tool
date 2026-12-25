@@ -10,7 +10,7 @@ from datetime import date
 from urllib.parse import urlsplit
 
 from . import business as biz
-from . import company, files, household, letters, pdf, platforms
+from . import company, files, household, leaks, letters, pdf, platforms
 from . import incognito as inc
 
 
@@ -159,9 +159,9 @@ def findings(d, t):
         x = out.setdefault(key, {"key": key, "kind": kind, "sub": "", "url": "", "by": [], "mark": marks.get(k if kind == "page" else key, ""), **more})
         x["by"] += [b for b in by if b not in x["by"]]
         return x
-    for x in items("passwords"):
-        if x.get("count", 0) > 0:
-            add("password", x["where"], [], title=x["where"], sub=f"Seen {x['count']:,} times in leaks")
+    for where, x in leaks.leaked(res, marks, t).items():
+        add("password", where, ["email:" + e for e in x["emails"]] + ["user:" + u for u in x["users"]], title=where, sub=x["say"], sites=x["sites"],
+            links=[["leak/" + n, n, "this leak held the password"] for n in x["leaks"]] + [["leak/" + n, n, "this leak held a password, maybe this one"] for n in x["maybe"]])
     for x in items("breaches"):
         for b in x.get("breaches", []):
             add("leak", b["name"], ["email:" + x["email"]], title=b["name"], sub=", ".join(b.get("data") or []), date=str(b.get("date") or ""),
@@ -319,10 +319,11 @@ def done(key, yes):
 # ---------- what is connected to what
 
 def graph(d, t=None):
-    """{nodes, edges, more}: the person, their details, the findings, and why two things are connected."""
+    """{nodes, edges, more}: the person, their details, the findings, and why two things are connected. A leaked password is there under
+    the name it has in the vault, if that ties it to something. hot: what it is used with."""
     t = t or inc.targets()
-    all_ = [f for f in findings(d, t) if f["mark"] not in ("not", "gone") and f["kind"] != "password"]
-    order = {"username": 0, "address": 0, "stealer": 0, "google": 0, "leak": 1, "account": 2, "page": 3}
+    all_ = [f for f in findings(d, t) if f["mark"] not in ("not", "gone") and (f["kind"] != "password" or f["by"] or f["links"])]
+    order = {"password": 0, "username": 0, "address": 0, "stealer": 0, "google": 0, "leak": 1, "account": 2, "page": 3}
     accounts = {f["key"]: f for f in all_ if f["kind"] == "account"}
     pairs = _same(accounts.values())
     named = {k for f in all_ for k, _, _ in f.get("links", [])} | {f["key"] for p in pairs for f in p[:2]}  # what ties your details together goes first
@@ -354,6 +355,11 @@ def graph(d, t=None):
         for account, _, why in f.get("links", []):
             if account in here:
                 link(f["key"], account, why)
+    for f in rows:
+        if f["kind"] == "password":
+            for a in accounts.values():
+                if a["host"] and _site(a["host"]) in f["sites"]:
+                    link(f["key"], a["key"], "the leaked password is for this website")
     # a profile found by username and an account found by email on the same website: then both details lead to the profile
     for a, b, sure in pairs:
         if a["key"] in here and b["key"] in here:
@@ -390,9 +396,10 @@ def graph(d, t=None):
                 link(f["key"], g["key"], f"the profile at {f['title']} links to it")
     dev_nodes = _devices(d, link)  # the home network and the MAC addresses in your details
     broker_nodes = _brokers(link)  # data brokers that have your data or that you are waiting on
-    st = d.get("state", {})
-    nodes = [{"id": "me", "kind": "me", "title": t["name"] or "You", "mark": "me"}, *({**i, "mark": "me"} for i in ids.values()),
-             *({"id": f["key"], "kind": "sender" if f.get("mail") else f["kind"], "state": st.get(f["key"], ""), **{k: f.get(k, "") for k in ("title", "sub", "url", "mark", "date", "host")}, "shows": f.get("shows", [])} for f in rows),
+    st, bad = d.get("state", {}), {f["key"] for f in rows if f["kind"] == "password"}
+    hot = {x for e in edges for x in e if bad & set(e)} - bad
+    nodes = [{"id": "me", "kind": "me", "title": t["name"] or "You", "mark": "me"}, *({**i, "mark": "me", "hot": i["id"] in hot} for i in ids.values()),
+             *({"id": f["key"], "kind": "sender" if f.get("mail") else f["kind"], "state": st.get(f["key"], ""), **{k: f.get(k, "") for k in ("title", "sub", "url", "mark", "date", "host")}, "shows": f.get("shows", []), "hot": f["key"] in hot} for f in rows),
              *dev_nodes, *broker_nodes]
     return {"nodes": nodes, "edges": [{"a": a, "b": b, "why": w} for (a, b), w in edges.items()], "more": more}
 
@@ -678,7 +685,7 @@ def make(d):
             say = "not checked for flaws" if not f else f"no known flaws listed on {_day(f['time'])}" if not f["items"] else f"known flaws: {len(f['items'])}" + (f", used in attacks: {hot}" if hot else "")
             text(_short(f"{x['name']}: {say}", 160), "", 10, x=left + 4)
 
-    names = {n["id"]: _short(n["title"], 60) + {"leak": " (leak)", "account": " (account)"}.get(n["kind"], "") for n in g["nodes"]}
+    names = {n["id"]: _short(n["title"], 60) + {"leak": " (leak)", "account": " (account)", "password": " (password)"}.get(n["kind"], "") for n in g["nodes"]}
     good = {f["key"]: f for f in r["findings"]}
     ids = [n for n in g["nodes"] if n["kind"] in ("name", "email", "user", "phone", "domain", "plate")]
     rows = [(i, [good[e["b"]] for e in g["edges"] if e["a"] == i["id"] and e["b"] in good and "maybe" not in e["why"]]) for i in ids]

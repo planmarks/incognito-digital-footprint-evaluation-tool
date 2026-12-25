@@ -2,12 +2,12 @@
 // Incognito's dossier: a map of how a person's details, accounts, leaks and pages hang together, the report of what to do,
 // and the buttons that say if a finding is correct. Loaded after incognito.js and uses its helpers. Names start with dos.
 const dos = { view: "map", sure: false, off: new Set(), pick: "", at: new Map(), who: null, d: null, box: null, types: new Set() };
-const DOS_KINDS = { name: "Names", email: "Emails", user: "Usernames", phone: "Phones", domain: "Domains", plate: "Number plates", stealer: "Infected computers", google: "Google", leak: "Leaks", username: "Usernames found", address: "Emails found", account: "Accounts", sender: "Mail senders", page: "Pages", home: "Home network", device: "Device", broker: "Data broker" };
+const DOS_KINDS = { name: "Names", email: "Emails", user: "Usernames", phone: "Phones", domain: "Domains", plate: "Number plates", stealer: "Infected computers", password: "Leaked passwords", google: "Google", leak: "Leaks", username: "Usernames found", address: "Emails found", account: "Accounts", sender: "Mail senders", page: "Pages", home: "Home network", device: "Device", broker: "Data broker" };
 const DOS_ICON = { me: "M12 8m-4 0a4 4 0 1 0 8 0a4 4 0 1 0-8 0M4 21c0-4 4-6.500 8-6.500s8 2.500 8 6.500", name: "M4 5h16v14H4zM8 10h8M8 14h5", email: "M3 6h18v12H3zM3 7l9 6 9-6", phone: "M7 3h10v18H7zM11 18h2",
   domain: "M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0-18 0M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18", plate: "M2 7h20v10H2zM6 10v4M10 10v4M14 10v4M18 10v4", leak: "M12 4 21 20H3zM12 10v4M12 17v.1", google: "M19 8a8 8 0 1 0 1 4h-7", page: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6",
   account: "M4 4h16v16H4zM12 10m-2.500 0a2.500 2.500 0 1 0 5 0a2.500 2.500 0 1 0-5 0M7.500 17c.5-2.500 2.500-3.500 4.500-3.500s4 1 4.500 3.500",
   sender: "M4 20V5l8-3v18M12 20V9l8 3v8M3 20h18M7 8v2M7 13v2M15 13v2" };
-DOS_ICON.user = DOS_ICON.username = INC_LIVE.usernames[1]; DOS_ICON.address = DOS_ICON.email; DOS_ICON.stealer = INC_LIVE.stealers[1];
+DOS_ICON.user = DOS_ICON.username = INC_LIVE.usernames[1]; DOS_ICON.address = DOS_ICON.email; DOS_ICON.stealer = INC_LIVE.stealers[1]; DOS_ICON.password = INC_LIVE.passwords[1];
 DOS_ICON.home = "M4 11l8-7 8 7M6 10v9h12v-9"; DOS_ICON.device = "M4 5h16v10H4zM3 19h18M10 15v4M14 15v4";
 DOS_ICON.broker = "M5 21V4h9v17M14 21V9h5v12M3 21h18M8 7h2M8 11h2M8 15h2M17 13h0.1M17 16h0.1";
 
@@ -213,7 +213,7 @@ function dosMap(box, g) {
   const drawnE = edges.map((e) => { const leak = names.get(e.a)?.kind === "leak" || names.get(e.b)?.kind === "leak"; const l = incSvg("line", { class: (e.why ? "why" : "") + (leak ? " leak" : "") }); if (e.why) l.append(incSvg("title", {}, e.why)); lines.append(l); return l; });
   const drawn = nodes.map((x) => {
     const r = x.id === "me" ? 30 : x.kind in { name: 1, email: 1, user: 1, phone: 1, domain: 1, plate: 1 } ? 17 : 11;
-    const c = incSvg("g", { class: `dos-n k-${x.kind}` + (x.mark === "me" ? "" : " open") + (x.state ? " life-" + x.state : ""), tabindex: 0, role: "button", "aria-label": `${x.id === "me" ? "Person" : DOS_KINDS[x.kind]}: ${x.title}` });
+    const c = incSvg("g", { class: `dos-n k-${x.kind}` + (x.mark === "me" ? "" : " open") + (x.state ? " life-" + x.state : "") + (x.hot ? " hot" : ""), tabindex: 0, role: "button", "aria-label": `${x.id === "me" ? "Person" : DOS_KINDS[x.kind]}: ${x.title}` });
     c.append(incSvg("circle", { r }));
     const photo = x.id === "me" && dos.d.details.photo;
     if (photo) c.append(incSvg("clipPath", { id: "dos-face" }, incSvg("circle", { r: r - 2 })), incSvg("image", { href: photo, x: -r, y: -r, width: 2 * r, height: 2 * r, "clip-path": "url(#dos-face)", preserveAspectRatio: "xMidYMid slice" }));
@@ -274,7 +274,7 @@ function dosSide(side, x, near, names, pick, g) {
   if (!x) {
     side.append(el("b", "How to read it"), el("p", "Click a circle to see what it is and what it is connected to. Drag to move things.", "hint"));
     const key = el("div", undefined, "dos-key");
-    key.append(el("span", "Correct", "full"), el("span", "Not looked at yet", "open"), el("span", "A connection between findings", "why"));
+    key.append(el("span", "Correct", "full"), el("span", "Not looked at yet", "open"), ...(g.nodes.some((x) => x.hot) ? [el("span", "Used with a leaked password", "hot")] : []), el("span", "A connection between findings", "why"));
     side.append(key);
     const ties = g.edges.filter((e) => e.why && names.has(e.a) && names.has(e.b));
     if (ties.length) side.append(el("b", `${ties.length} ${ties.length === 1 ? "connection" : "connections"} between findings`));
@@ -284,6 +284,7 @@ function dosSide(side, x, near, names, pick, g) {
   side.append(el("small", x.id === "me" ? "Person" : DOS_KINDS[x.kind], "hint"), el("b", x.title));
   const say = (t) => t && side.append(el("p", t, "hint"));
   say([x.host, incDate(x.date) || String(x.date || "").slice(0, 4)].filter(Boolean).join(" · ")); say(x.sub && x.sub.length > 260 ? x.sub.slice(0, 259) + "…" : x.sub);
+  if (x.hot) side.append(el("p", x.kind === "leak" ? "Held a password from the vault" : "Used with a leaked password", "error"));
   if (x.shows?.length) side.append(el("p", "Shows " + (incPerson ? incFirst() + "'s " : "your ") + x.shows.join(", "), "error"));
   if (x.kind in INC_FOUND) {
     const acts = el("div", undefined, "inc-bar"); acts.append(dosButtons(x.id)); if (x.kind === "leak") acts.append(...ltrLeak(x.title, x.host)); if (x.url) acts.append(incLink("Open", x.url)); side.append(acts);
@@ -294,8 +295,8 @@ function dosSide(side, x, near, names, pick, g) {
   for (const [k, why] of near) list.append(btn(dosName(names.get(k)) + (why ? ": " + why : ""), () => pick(k), "link"));
   side.append(list);
 }
-const dosName = (x) => x.title + ({ leak: " (leak)", account: " (account)", sender: " (mail sender)", google: " (Google)", stealer: " (infected computer)" }[x.kind] || "");
-const INC_FOUND = { username: 1, address: 1, stealer: 1, google: 1, leak: 1, account: 1, sender: 1, page: 1 };  // the kinds that are findings, not your own details
+const dosName = (x) => x.title + ({ leak: " (leak)", account: " (account)", sender: " (mail sender)", google: " (Google)", stealer: " (infected computer)", password: " (password)" }[x.kind] || "");
+const INC_FOUND = { password: 1, username: 1, address: 1, stealer: 1, google: 1, leak: 1, account: 1, sender: 1, page: 1 };  // the kinds that are findings, not your own details
 
 // ---------- the platforms: where the accounts are, by type
 function dosPlatforms(type) {  // from the statistics, with one type open
@@ -419,7 +420,7 @@ function dosTask(a) {
 }
 function dosLeft(k, d) {  // findings of one check that are not looked at
   const m = d.marks, items = d.results[k]?.items || [], n = (rows) => rows.filter((x) => !m[x]).length;
-  if (k === "passwords") return n(items.filter((x) => x.count > 0).map((x) => "password/" + x.where));
+  if (k === "passwords") return n(items.filter((x) => d.leaked[x.where]).map((x) => "password/" + x.where));
   if (k === "breaches") return n([...new Set(items.flatMap((x) => x.breaches.map((b) => "leak/" + b.name)))]);
   if (k === "stealers") return n(items.flatMap((x) => x.computers.map((c) => incComputer(x.email, c))));
   if (k === "copies") return 0;

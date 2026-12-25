@@ -294,7 +294,7 @@ function incTiles(d, page) {
   ]) {
     if (/^(passwords|stealers)$/.test(k) && !d.parts[k]) continue;
     const at = k === "usernames" && !r.usernames ? "accounts" : k, done = !!r[at], key = { usernames: "accounts", mentions: "pages" }[k] || k;
-    const exact = k === "usernames";  // the Accounts found tile shows an exact count (this scan, or your correct ones), not the running peak
+    const exact = k === "usernames" || k === "passwords";  // an exact count, not the running peak: accounts (this scan, or your correct ones), and passwords, which go down when you change them
     const trend = done ? h.map((x) => x[key] ?? 0) : [], top = !exact && done ? Math.max(v || 0, ...trend) : v;  // the most ever found, so a flaky re-scan never lowers it
     tile(k, label, top, sub, { done, bad, hot: /^(passwords|stealers)$/.test(k), badge: bad && done ? incBadge(top ? "bad" : "good", top ? "Take action" : "Clear") : null, trend, peak: !exact && top > (v || 0) ? v || 0 : null, quiet: k === "mentions" && !s.pages_new, open: () => incOpen(at) });
   }
@@ -493,7 +493,7 @@ function incPartNote(k, d) {
 }
 function incPartSub(k, r, d) {  // the line under a card's title
   const items = r?.items || [], n = (c, one, many) => `${incNum(c)} ${c === 1 ? one : many}`;
-  if (k === "passwords") { const bad = items.filter((x) => x.count > 0).length; return !r ? "Which passwords in the vault are known from leaks" : bad ? `${bad} of ${items.length} ${items.length === 1 ? "password" : "passwords"} ${bad === 1 ? "is in known leaks. Change it, and do not use it" : "are in known leaks. Change them, and do not use them"} anywhere` : `None of your ${items.length} passwords is in the known leaks`; }
+  if (k === "passwords") { const bad = items.filter((x) => d.leaked[x.where]).length; return !r ? "Which passwords in the vault are known from leaks" : bad ? `${bad} of ${items.length} ${items.length === 1 ? "password" : "passwords"} ${bad === 1 ? "is in known leaks. Change it, and do not use it" : "are in known leaks. Change them, and do not use them"} anywhere` : `None of your ${items.length} passwords is in the known leaks`; }
   if (k === "stealers") return "From Hudson Rock, which collects what password-stealing viruses copied. Only your emails are sent to it";
   if (k === "breaches") return r ? `${n(items.filter((x) => x.breaches.length).length, "email is", "emails are")} in known leaks` : "Which known leaks hold your emails";
   if (k === "google") return "Which emails lead to a public Google account";
@@ -532,8 +532,13 @@ function incPartBody(p, k, r, d) {
     if (rows.length > first) box.append(incSmall(`Show all ${rows.length}`, (ev) => { ev.currentTarget.replaceWith(...rows.slice(first)); }));
   };
   if (k === "passwords") {
-    const bad = items.filter((x) => x.count > 0).sort((a, b) => b.count - a.count);
-    some(p, bad.map((x) => dosRow(row(x.where, `Seen ${incNum(x.count)} times in leaks`, dosButtons("password/" + x.where)), "password/" + x.where)));
+    const bad = items.filter((x) => d.leaked[x.where]).sort((a, b) => b.count - a.count || d.leaked[b.where].sure - d.leaked[a.where].sure);
+    some(p, bad.map((x) => dosRow(row(x.where, d.leaked[x.where].say, dosButtons("password/" + x.where)), "password/" + x.where)));
+    if (bad.length) p.append(el("p", "Changed one already? Put the new password in the vault, then check again: leaks from before the change no longer count.", "hint inc-src"));
+    if (d.unchecked.length) {
+      const x = el("p", `Not looked up in leaks, because ${d.unchecked.length === 1 ? "it is" : "they are"} not among your emails: ${d.unchecked.slice(0, 6).join(", ")}${d.unchecked.length > 6 ? ` and ${d.unchecked.length - 6} more` : ""}. `, "hint inc-src");
+      x.append(btn("Add in Settings", () => openSettings("about"), "link")); p.append(x);
+    }
   }
   if (k === "stealers") {
     for (const x of items) {
@@ -552,8 +557,14 @@ function incPartBody(p, k, r, d) {
   if (k === "breaches") for (const x of items) {
     const top = el("div", undefined, "inc-who"), who = el("span", x.email), n = x.breaches.length; who.append(el("small", "Source: " + x.source));
     top.append(who, el("span", n ? `${n} ${n === 1 ? "leak" : "leaks"}` : "No known leaks", n ? "no" : "yes")); p.append(top);
-    some(p, [...x.breaches].sort((a, b) => String(b.date).localeCompare(String(a.date)))
-      .map((b) => dosRow(row(b.name + (b.domain ? ` (${b.domain})` : ""), [incDate(b.date) || b.date, b.data.join(", ")].filter(Boolean).join(" · "), dosButtons("leak/" + b.name), ...ltrLeak(b.name, b.domain)), "leak/" + b.name)));
+    some(p, [...x.breaches].sort((a, b) => String(b.date).localeCompare(String(a.date))).map((b) => {
+      const y = row(b.name + (b.domain ? ` (${b.domain})` : ""), [incDate(b.date) || b.date, b.data.join(", ")].filter(Boolean).join(" · "), dosButtons("leak/" + b.name), ...ltrLeak(b.name, b.domain));
+      for (const [how, say] of [["leaks", "Your password for "], ["maybe", "Maybe your password for "]]) {  // which lines of the vault it gave away
+        const held = Object.keys(d.leaked).filter((w) => d.marks["password/" + w] !== "not" && d.leaked[w][how].includes(b.name));
+        if (held.length) y.firstChild.append(el("small", say + held.slice(0, 3).join("; ") + (held.length > 3 ? ` and ${held.length - 3} more` : ""), "error"));
+      }
+      return dosRow(y, "leak/" + b.name);
+    }));
   }
   if (k === "accounts") for (const x of items) {
     p.append(el("h3", x.email));

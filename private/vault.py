@@ -107,11 +107,12 @@ def _need():
 
 
 def clean(entries):
+    """where: the websites, apps, emails and usernames a password is for. changed: when you last changed it here, if you did: older leaks no longer count."""
     out = []
     for e in entries[:1000]:
-        where, pw = " ".join(str(e.get("where", "")).split())[:200], str(e.get("password", ""))[:500]
+        where, pw = " ".join(str(e.get("where", "")).split())[:500], str(e.get("password", ""))[:500]
         if where or pw:
-            out.append({"where": where, "password": pw})
+            out.append({"where": where, "password": pw, **({"changed": min(float(e["changed"]), time.time())} if e.get("changed") else {})})
     return out
 
 

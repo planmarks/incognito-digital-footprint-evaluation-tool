@@ -647,6 +647,11 @@ def _all(parts, browser=False, pid="", depth=""):
                     for x in _rows(got):
                         x["new"] = x["url"] not in before and bool(before)  # the first check has nothing to compare with
                         d["seen"].setdefault(x["url"], now)
+                if p == "passwords":  # you said False when it was only a guess from a leak: now that the password itself is known, it counts again
+                    was = {x["where"]: x["count"] for x in (d["results"].get(p) or {}).get("items", [])}
+                    for x in got["items"]:
+                        if x["count"] and was.get(x["where"]) == 0 and d["marks"].get("password/" + x["where"]) == "not":
+                            del d["marks"]["password/" + x["where"]]
                 d["results"][p] = {"time": time.time(), **got}
                 _again(d, p, got, began)
                 _save(d)
@@ -711,6 +716,7 @@ def counts(y, marks):
 
 def summary(res, marks=None):
     """The numbers on the dashboard's tiles."""
+    from . import leaks as match
     def items(p):
         return (res.get(p) or {}).get("items") or []
     pw = items("passwords")
@@ -727,7 +733,7 @@ def summary(res, marks=None):
         return s
     sites = accts()
     pages = {y["url"]: y.get("new") for x in items("mentions") for y in x.get("results", []) if counts(y, marks)}
-    return {"passwords": sum(1 for x in pw if x["count"] > 0 and real("password", x["where"])), "passwords_total": len(pw), "breaches": len(leaks), "stealers": len({(x["email"], *stealer_key(y)) for x in items("stealers") for y in x["computers"] if real("stealer", "|".join((x["email"], *stealer_key(y))))}),
+    return {"passwords": sum(1 for w in match.leaked(res, marks, targets()) if real("password", w)), "passwords_total": len(pw), "breaches": len(leaks), "stealers": len({(x["email"], *stealer_key(y)) for x in items("stealers") for y in x["computers"] if real("stealer", "|".join((x["email"], *stealer_key(y))))}),
             "accounts": len(sites), "accounts_now": len(accts(fresh=True)), "accounts_sure": sum(1 for u in sites if marks.get("account/" + u) == "me"),
             "google": sum(1 for x in items("google") if x.get("found") and real("google", x["email"])),
             "pages": len(pages), "pages_new": sum(1 for v in pages.values() if v)}
@@ -755,15 +761,34 @@ def _passwords(_):
         raise files.Bad("unlock the password vault in Settings first, then check again.")
     hashes = [hashlib.sha1(e["password"].encode()).hexdigest().upper() if e["password"] else "" for e in items]
     ranges = call("/pwned-range", {"prefixes": sorted({h[:5] for h in hashes if h})}) if any(hashes) else {}
-    rows = [{"where": e["where"] or f"Line {i}", "count": ranges.get(h[:5], {}).get(h[5:], 0)}
-            for i, (e, h) in enumerate(zip(items, hashes), 1) if h]
-    for i, r in enumerate(rows):
+    rows, seen = [], {}
+    for i, (e, h) in enumerate(zip(items, hashes), 1):
+        if h:
+            where = e["where"] or f"Line {i}"
+            n = seen[where] = seen.get(where, 0) + 1  # two passwords for the same email are still two
+            rows.append({"where": f"{where} ({n})" if n > 1 else where, "count": ranges.get(h[:5], {}).get(h[5:], 0), **({"changed": e["changed"]} if e.get("changed") else {})})
+    for r in rows:
         if r["count"]:
-            _found(i, "Leaked password", r["where"], f"Seen {r['count']:,} times in leaks", bad=True)
+            _found(r["where"], "Leaked password", r["where"], f"Seen {r['count']:,} times in leaks", bad=True)
     clean = sum(1 for r in rows if not r["count"])
     _say(f"{clean} of {len(rows)} passwords {'is' if clean == 1 else 'are'} in no known leak")
+    if "breaches" not in [p["id"] for p in _run["parts"] if p["state"] == "waiting"]:  # otherwise when the emails were looked up as well
+        _match({**load()["results"], "passwords": {"items": rows}})
     _step("", 1)
     return {"items": rows}
+
+
+def _match(res):
+    """Passwords in the vault that belong to an email or a website in a leak: shown in the live view, and counted."""
+    from . import leaks
+    marks = load()["marks"]
+    rows = {w: x for w, x in leaks.leaked(res, marks, targets()).items() if marks.get("password/" + w) != "not"}
+    with _lock:
+        live = _run["live"].setdefault("passwords", set()) if rows else set()
+        for w, x in rows.items():
+            if w not in live:
+                live.add(w)
+                _event("found", x["say"][:300], what="Leaked password", title=w[:200], bad=True, url="")
 
 
 def _breaches(emails):
@@ -783,7 +808,9 @@ def _breaches(emails):
         if not r["breaches"]:
             _say(f"{e} is in no known leak")
         _step("", 1)
-    return _rest("breaches", "email", emails, rows)
+    out = _rest("breaches", "email", emails, rows)
+    _match({**load()["results"], "breaches": out})
+    return out
 
 
 def stealer_key(x):

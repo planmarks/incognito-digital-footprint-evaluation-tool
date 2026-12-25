@@ -305,7 +305,7 @@ progress { width:100%; height:8px; accent-color:var(--bar); }
 .dos-map line.why { stroke:var(--main); stroke-opacity:.9; stroke-dasharray:5 4; stroke-width:1.5; }
 .dos-map line.leak { stroke:color-mix(in srgb, var(--red) 55%, var(--soft)); stroke-opacity:.7; stroke-width:1.3; }
 .dos-n { cursor:pointer; outline:none; --k:var(--bar); }
-.dos-n.k-leak { --k:var(--red); }
+.dos-n.k-leak, .dos-n.k-password { --k:var(--red); }
 .dos-n.k-home, .dos-n.k-device { --k:var(--main); }
 .dos-n.k-broker { --k:var(--warn); }
 .dos-n.life-active { --k:var(--good); }
@@ -316,12 +316,13 @@ progress { width:100%; height:8px; accent-color:var(--bar); }
 .dos-n text { fill:var(--ink); font-size:11px; text-anchor:middle; paint-order:stroke; stroke:var(--field); stroke-width:3px; stroke-linejoin:round; display:none; }
 .dos-map.names .dos-n text, .dos-n.lit text, .dos-n:hover text, .dos-n:focus-visible text { display:block; }
 .dos-map.picked .dos-n:not(.lit), .dos-map.picked line:not(.lit) { opacity:.18; }
+.dos-n.hot > circle { stroke:var(--red); stroke-width:3.5; stroke-dasharray:none; }
 .dos-n.sel > circle, .dos-n:focus-visible > circle { stroke:var(--ink); stroke-width:3; stroke-dasharray:none; }
 .dos-side { display:flex; flex-direction:column; align-items:flex-start; gap:7px; max-height:600px; overflow:auto; overflow-wrap:anywhere; font-size:15px; }
 .dos-side p { margin:0; } .dos-side b { margin-top:6px; font-size:17px; } .dos-near { display:grid; gap:5px; justify-items:start; }
 .dos-key { display:grid; gap:5px; font-size:14px; color:var(--soft); }
 .dos-key span::before { content:""; display:inline-block; width:12px; height:12px; margin-right:9px; border-radius:50%; vertical-align:-1px; border:2px solid var(--bar); }
-.dos-key .full::before { background:var(--bar); } .dos-key .open::before { border-style:dashed; } .dos-key .why::before { height:0; border-width:2px 0 0; border-style:dashed; border-radius:0; vertical-align:4px; }
+.dos-key .full::before { background:var(--bar); } .dos-key .hot::before { border-color:var(--red); } .dos-key .open::before { border-style:dashed; } .dos-key .why::before { height:0; border-width:2px 0 0; border-style:dashed; border-radius:0; vertical-align:4px; }
 .dos-type { margin:0; border-top:1px solid var(--line); }
 .dos-type > summary { display:grid; grid-template-columns:19px minmax(120px,210px) minmax(0,1fr) 40px; gap:2px 12px; min-height:58px; font-size:16px; }
 .dos-type .fill { display:block; height:10px; min-width:4px; border-radius:3px; background:var(--bar); } .dos-type .num { font-weight:500; }
