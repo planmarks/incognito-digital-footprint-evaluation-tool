@@ -94,6 +94,7 @@ def load():
     d["settings"]["scope"] = list(SCOPE) if sc is None else [k for k in SCOPE if k in sc]
     d["settings"]["skip"] = {k: [str(x) for x in v] for k, v in (d["settings"].get("skip") or {}).items() if k in ("emails", "phones", "usernames") and isinstance(v, list)}
     d.setdefault("marks", {})  # page: "me", "not" or "gone" (it was about you and was taken down), as you said
+    d.setdefault("state", {})  # an account you marked correct: "active" or "old" (still reachable, or not), as you said
     d.setdefault("removed", {})  # {what is marked "gone": when, and what it was}
     d.setdefault("back", {})  # {what was marked "gone" and found again later: when}
     d.setdefault("added", [])  # pages you added yourself

@@ -13,9 +13,15 @@ DOS_ICON.user = DOS_ICON.username = INC_LIVE.usernames[1]; DOS_ICON.address = DO
 const dosWord = (v) => (v === "me" ? "Correct" : v === "not" ? "False" : v === "gone" ? "Removed" : "");
 async function dosSay(keys, value) {
   await post(incUrl("/mark"), { keys, value });
-  for (const k of keys) { const at = k.replace(/^page\//, ""); if (value) dos.d.marks[at] = value; else delete dos.d.marks[at]; }
+  for (const k of keys) { const at = k.replace(/^page\//, ""); if (value) dos.d.marks[at] = value; else delete dos.d.marks[at]; if (value !== "me") delete dos.d.state[k]; }
   document.querySelectorAll("#incognito [data-key]").forEach((x) => { if (keys.includes(x.dataset.key)) x.dataset.mark = value; });
   document.querySelectorAll("#incognito .dos-say").forEach((x) => { if (keys.includes(x.dataset.for)) x.show(value); });
+  await dosFresh();
+}
+async function dosLifeSay(key, value) {  // an account marked correct: active (still reachable) or old (gone/locked)
+  await post(incUrl("/state"), { keys: [key], value });
+  if (value) dos.d.state[key] = value; else delete dos.d.state[key];
+  document.querySelectorAll("#incognito .dos-life").forEach((x) => { if (x.dataset.for === key && x.show) x.show(value); });
   await dosFresh();
 }
 async function dosFresh() {  // the numbers, charts and the dossier follow; the lists stay where they are
@@ -31,7 +37,7 @@ async function dosFresh() {  // the numbers, charts and the dossier follow; the 
   if (hh.d && hh.box?.isConnected) hhDraw();
   for (const k of INC_ORDER) { const s = document.querySelector(`#inc-${k} .when`); if (s) s.textContent = incPartNote(k, d); }
 }
-function dosButtons(key) {
+function dosButtons(key, opts = {}) {
   const box = el("span", undefined, "dos-say");
   box.dataset.for = key;
   const make = (value, sign, title) => {
@@ -48,9 +54,29 @@ function dosButtons(key) {
   const yes = make("me", "Correct", "Correct: it is yours. Keep it in the dossier and on the map"), no = make("not", "False", "False: it is not yours. Hide it and leave it out");
   const at = key.replace(/^page\//, ""), back = dos.d.back[at] && incBadge("note", "Found again " + dosDay(dos.d.back[at]));
   const gone = /^(account|google|page)\//.test(key) && make("gone", "Removed", "Removed: it was yours and has been taken down. Keep it on record, off the active list");  // what leaked cannot be taken back
-  box.show = (v) => { for (const [b, w] of [[yes, "me"], [no, "not"], [gone, "gone"]]) if (b) b.setAttribute("aria-pressed", String(v === w)); };
+  // active / old: once an account is marked correct, say whether you can still reach it (green) or it is gone or locked (orange)
+  let life = null;
+  if (opts.life && /^account\//.test(key)) {
+    life = el("span", undefined, "dos-life"); life.dataset.for = key;
+    const lb = (value, sign, title) => {
+      const b = btn(sign, async () => {
+        const next = b.getAttribute("aria-pressed") === "true" ? "" : value;
+        life.querySelectorAll("button").forEach((x) => { x.disabled = true; });
+        try { await dosLifeSay(key, next); }
+        catch (e) { await question({ title: "Not saved", text: e.message, ok: "OK" }); }
+        life.querySelectorAll("button").forEach((x) => { x.disabled = false; });
+      }, "small " + { active: "live", old: "old" }[value]);
+      b.title = title; b.setAttribute("aria-label", title);
+      return b;
+    };
+    const act = lb("active", "Active", "Active: you can still reach this profile. Green on the map"), old = lb("old", "Old", "Old: this profile is gone or locked. Orange on the map");
+    life.show = (v) => { act.setAttribute("aria-pressed", String(v === "active")); old.setAttribute("aria-pressed", String(v === "old")); };
+    life.append(act, old);
+    life.show(dos.d.state[key] || "");
+  }
+  box.show = (v) => { for (const [b, w] of [[yes, "me"], [no, "not"], [gone, "gone"]]) if (b) b.setAttribute("aria-pressed", String(v === w)); if (life) life.hidden = v !== "me"; };
   if (back) box.append(back);
-  box.append(yes, no, ...(gone ? [gone] : []));
+  box.append(yes, no, ...(gone ? [gone] : []), ...(life ? [life] : []));
   box.show(dos.d.marks[at] || "");
   return box;
 }
@@ -170,10 +196,10 @@ function dosMap(box, g) {
   const show = () => svg.setAttribute("viewBox", view.join(" "));
   show();
   if (nodes.length <= 45) svg.classList.add("names");
-  const drawnE = edges.map((e) => { const l = incSvg("line", { class: e.why ? "why" : "" }); if (e.why) l.append(incSvg("title", {}, e.why)); lines.append(l); return l; });
+  const drawnE = edges.map((e) => { const leak = names.get(e.a)?.kind === "leak" || names.get(e.b)?.kind === "leak"; const l = incSvg("line", { class: (e.why ? "why" : "") + (leak ? " leak" : "") }); if (e.why) l.append(incSvg("title", {}, e.why)); lines.append(l); return l; });
   const drawn = nodes.map((x) => {
     const r = x.id === "me" ? 30 : x.kind in { name: 1, email: 1, user: 1, phone: 1, domain: 1, plate: 1 } ? 17 : 11;
-    const c = incSvg("g", { class: `dos-n k-${x.kind}` + (x.mark === "me" ? "" : " open"), tabindex: 0, role: "button", "aria-label": `${x.id === "me" ? "Person" : DOS_KINDS[x.kind]}: ${x.title}` });
+    const c = incSvg("g", { class: `dos-n k-${x.kind}` + (x.mark === "me" ? "" : " open") + (x.state ? " life-" + x.state : ""), tabindex: 0, role: "button", "aria-label": `${x.id === "me" ? "Person" : DOS_KINDS[x.kind]}: ${x.title}` });
     c.append(incSvg("circle", { r }));
     const photo = x.id === "me" && dos.d.details.photo;
     if (photo) c.append(incSvg("clipPath", { id: "dos-face" }, incSvg("circle", { r: r - 2 })), incSvg("image", { href: photo, x: -r, y: -r, width: 2 * r, height: 2 * r, "clip-path": "url(#dos-face)", preserveAspectRatio: "xMidYMid slice" }));

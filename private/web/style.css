@@ -51,8 +51,10 @@ button.small, a.inc-pill, button.chip { min-height:30px; padding:3px 16px; font-
 /* a coloured pill: coloured words on a dark tint of the same colour */
 .blue, button.main, a.ltr-mail, button.chip[aria-pressed=true], .pill[aria-pressed=true], .seg [aria-selected=true], .gone[aria-pressed=true] { --tint:var(--main); }
 .purple { --tint:var(--purple); }
-.yes[aria-pressed=true], .inc-badge.good { --tint:var(--good); }
+.yes[aria-pressed=true], .live[aria-pressed=true], .inc-badge.good { --tint:var(--good); }
 .no[aria-pressed=true], .inc-badge.bad, button.danger { --tint:var(--hot); }
+.old[aria-pressed=true] { --tint:var(--warn); }
+.dos-life { display:inline-flex; gap:5px; margin-left:3px; padding-left:8px; border-left:1px solid var(--line); }
 .blue, .purple, button.main, a.ltr-mail, button.danger, .inc-badge.good, .inc-badge.bad, button[aria-pressed=true], .seg [aria-selected=true] { color:var(--tint) !important; --fill:color-mix(in srgb, var(--tint) 11%, var(--card)); }
 button.link { display:inline; min-height:0; padding:0; border:0; background:none; box-shadow:none; color:var(--main); font:inherit; text-decoration:underline; text-underline-offset:3px; white-space:normal; text-align:left; }
 
@@ -289,7 +291,11 @@ progress { width:100%; height:8px; accent-color:var(--bar); }
 .dos-zoom { position:absolute; right:12px; bottom:12px; display:flex; gap:6px; }
 .dos-map line { stroke:var(--soft); stroke-opacity:.35; stroke-width:1.1; }
 .dos-map line.why { stroke:var(--main); stroke-opacity:.9; stroke-dasharray:5 4; stroke-width:1.5; }
+.dos-map line.leak { stroke:color-mix(in srgb, var(--red) 55%, var(--soft)); stroke-opacity:.7; stroke-width:1.3; }
 .dos-n { cursor:pointer; outline:none; --k:var(--bar); }
+.dos-n.k-leak { --k:var(--red); }
+.dos-n.life-active { --k:var(--good); }
+.dos-n.life-old { --k:var(--warn); }
 .dos-n circle { fill:var(--k); stroke:var(--field); stroke-width:2; }
 .dos-n path { fill:none; stroke:#fff; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
 .dos-n.open circle { fill:var(--card); stroke:var(--k); stroke-dasharray:4 3; } .dos-n.open path { stroke:var(--main); }

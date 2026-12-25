@@ -514,7 +514,7 @@ function incPartBody(p, k, r, d) {
     for (const e of x.errors || []) p.append(el("p", e, "error"));
     const about = (s) => [s.old && "From an earlier deep scan", `Found by ${(s.by || []).join(", ")}`, ...Object.entries(s.info || {}).map(([k, v]) => `${k.replace(/_/g, " ")}: ${v}`)].filter(Boolean).join(" · ");
     if (found.length > 1) p.append(dosAll(found.map((s) => "account/" + s.url)));
-    some(p, found.map((s) => dosRow(row(s.site, about(s), dosButtons("account/" + s.url), incLink("Open", s.url)), "account/" + s.url)), 8);
+    some(p, found.map((s) => dosRow(row(s.site, about(s), dosButtons("account/" + s.url, { life: true }), incLink("Open", s.url)), "account/" + s.url)), 8);
     if (x.by_hand?.length) {
       const hand = el("details", undefined, "inc-more");
       hand.append(el("summary", `Check ${x.by_hand.length} big ${x.by_hand.length === 1 ? "site" : "sites"} yourself`));

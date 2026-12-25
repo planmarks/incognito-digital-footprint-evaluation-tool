@@ -264,6 +264,8 @@ def mark(keys, value):
             k = key.removeprefix("page/")  # pages were marked before the others, by their address alone
             d["marks"].pop(k, None)
             d["back"].pop(k, None)
+            if value != "me":
+                d["state"].pop(k, None)  # active/old only makes sense while it is marked correct
             was = d["removed"].pop(k, None)
             letters.marked(d, key, (what.get(key) or was or {}).get("url") or (k if key != k else ""), value == "gone")
             if value:
@@ -274,6 +276,22 @@ def mark(keys, value):
                                           "url": f.get("url") or (k if key != k else ""), "by": f.get("by") or [], "time": time.time()}
             if value == "not":
                 d["added"] = [a for a in d["added"] if a["url"] != k]
+        inc._save(d)
+
+
+def life(keys, value):
+    """An account you marked correct: whether it is still reachable ("active"), is gone/locked ("old") or neither ("")."""
+    if value not in ("", "active", "old"):
+        raise files.Bad("Choose active or old.")
+    if any(not k.startswith("account/") for k in keys):
+        raise files.Bad("Only an account can be active or old.")
+    with files._lock:
+        d = inc.load()
+        for key in keys:
+            if value and d["marks"].get(key) == "me":  # only an account you said is correct
+                d["state"][key] = value
+            else:
+                d["state"].pop(key, None)
         inc._save(d)
 
 
@@ -361,8 +379,9 @@ def graph(d, t=None):
             u = re.sub(r"^https?://(www\.)?", "", g["url"].lower()).rstrip("/")
             if g is not f and "/" in u and u in said:
                 link(f["key"], g["key"], f"the profile at {f['title']} links to it")
+    st = d.get("state", {})
     nodes = [{"id": "me", "kind": "me", "title": t["name"] or "You", "mark": "me"}, *({**i, "mark": "me"} for i in ids.values()),
-             *({"id": f["key"], "kind": "sender" if f.get("mail") else f["kind"], **{k: f.get(k, "") for k in ("title", "sub", "url", "mark", "date", "host")}, "shows": f.get("shows", [])} for f in rows)]
+             *({"id": f["key"], "kind": "sender" if f.get("mail") else f["kind"], "state": st.get(f["key"], ""), **{k: f.get(k, "") for k in ("title", "sub", "url", "mark", "date", "host")}, "shows": f.get("shows", [])} for f in rows)]
     return {"nodes": nodes, "edges": [{"a": a, "b": b, "why": w} for (a, b), w in edges.items()], "more": more}
 
 
