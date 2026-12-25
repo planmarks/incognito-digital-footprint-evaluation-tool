@@ -175,9 +175,13 @@ def test_checks(c, clean, monkeypatch):  # noqa: F811
 
 
 def test_scope_filters_the_scan(c, clean, monkeypatch):  # noqa: F811
-    assert inc._off_parts(list(inc.SCOPE)) == set()  # nothing switched off, nothing skipped
-    assert inc._off_parts(["usernames"]) == {"breaches", "stealers", "accounts", "google", "passwords"}  # only the username check stays
     me(c)
+    t = inc.targets()
+    full = {"scope": list(inc.SCOPE), "skip": {}}
+    assert inc._searched(t, full) == {k: t[k] for k in ("emails", "phones", "usernames")}  # all kinds on, nothing unticked
+    assert inc._off_parts(t, full) == set()
+    assert inc._off_parts(t, {"scope": ["usernames"], "skip": {}}) == {"breaches", "stealers", "accounts", "google", "passwords"}  # only the username check stays
+    assert inc._off_parts(t, {"scope": list(inc.SCOPE), "skip": {"emails": t["emails"]}}) == {"breaches", "stealers", "accounts", "google"}  # every email unticked
     vault.create("vault pass 1")
     vault.save([{"where": "mail", "password": "Secret-Hunter-77"}])
     monkeypatch.setattr(inc, "call", fake([]))
@@ -193,6 +197,25 @@ def test_scope_filters_the_scan(c, clean, monkeypatch):  # noqa: F811
     # with every kind off there is nothing to look for
     assert c.post("/api/incognito/settings", json={"scope": []}).status_code == 200
     assert c.post("/api/incognito/run", json={"depth": "quick"}).status_code == 400
+
+
+def test_picker_leaves_out_items(c, clean, monkeypatch):  # noqa: F811
+    me(c)  # emails: kim@x.ee, two@y.com
+    monkeypatch.setattr(inc, "call", fake([]))
+    monkeypatch.setattr(inc, "GAP", 0)
+    monkeypatch.setattr(inc, "threading", SimpleNamespace(Thread=lambda target, args, daemon: SimpleNamespace(start=lambda: target(*args))))  # run it at once
+    # untick one of the two emails: only the other is searched
+    assert c.post("/api/incognito/settings", json={"skip": {"emails": ["two@y.com"]}}).status_code == 200
+    assert c.get("/api/incognito").json()["settings"]["skip"] == {"emails": ["two@y.com"]}
+    inc._all(["breaches"])
+    assert [x["email"] for x in inc.load()["results"]["breaches"]["items"]] == ["kim@x.ee"]
+    kept = inc.load()["results"]["breaches"]["items"]
+    # untick every email: the email checks drop out of a scan and keep their earlier results
+    assert c.post("/api/incognito/settings", json={"skip": {"emails": ["kim@x.ee", "two@y.com"]}}).status_code == 200
+    c.post("/api/incognito/run", json={"depth": "quick"})
+    assert "breaches" not in [p["id"] for p in c.get("/api/incognito/progress").json()["parts"]]
+    assert inc.load()["results"]["breaches"]["items"] == kept
+    assert c.post("/api/incognito/settings", json={"skip": {"emails": ["x" * 400]}}).status_code == 422  # an absurdly long value is refused
 
 
 def test_brokers(c, clean):  # noqa: F811

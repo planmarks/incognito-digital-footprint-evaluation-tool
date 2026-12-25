@@ -75,11 +75,12 @@ def _file():
 
 def load():
     d = biz._load(_file(), {})
-    if _person.get():  # keys, programs and the weekly check are shared; how pages are looked for is each one's own
+    if _person.get():  # keys, programs and the weekly check are shared; the page search and the unticked items are each one's own
         with person(""):
             mine = load()["settings"]
-        own = (d.get("settings") or {}).get("pages") or {k: mine["pages"][k] for k in ("region", "sites", "paid_first", "podcasts")}
-        d["settings"] = {**mine, "pages": own}
+        saved = d.get("settings") or {}
+        own = saved.get("pages") or {k: mine["pages"][k] for k in ("region", "sites", "paid_first", "podcasts")}
+        d["settings"] = {**mine, "pages": own, "skip": saved.get("skip") or {}}
     d.setdefault("settings", {"hibp_key": "", "auto": False})
     d["settings"]["tools"] = {**TOOLS, **(d["settings"].get("tools") or {})}
     d["settings"]["pages"] = {**PAGES, **(d["settings"].get("pages") or {})}
@@ -91,6 +92,7 @@ def load():
     d["settings"]["pages"].pop("service", None)
     sc = d["settings"].get("scope")  # which kinds of detail scans look for; missing means all, an empty list means none
     d["settings"]["scope"] = list(SCOPE) if sc is None else [k for k in SCOPE if k in sc]
+    d["settings"]["skip"] = {k: [str(x) for x in v] for k, v in (d["settings"].get("skip") or {}).items() if k in ("emails", "phones", "usernames") and isinstance(v, list)}
     d.setdefault("marks", {})  # page: "me", "not" or "gone" (it was about you and was taken down), as you said
     d.setdefault("removed", {})  # {what is marked "gone": when, and what it was}
     d.setdefault("back", {})  # {what was marked "gone" and found again later: when}
@@ -105,7 +107,7 @@ def load():
 
 def _save(d):
     if _person.get():
-        d = {**d, "settings": {"pages": d["settings"]["pages"]}}
+        d = {**d, "settings": {"pages": d["settings"]["pages"], "skip": d["settings"].get("skip") or {}}}
     _file().parent.mkdir(parents=True, exist_ok=True)
     biz._write(_file(), json.dumps(d, ensure_ascii=False))
 
@@ -404,21 +406,35 @@ def bring(label, rows):
     return len(good)
 
 
-def _off_parts(scope):
-    """Checks to leave out of a scan because the kind of detail they look for is switched off."""
-    return {p for kind, ps in SCOPE_PARTS.items() if kind not in scope for p in ps}
+def _searched(t, s):
+    """The emails, phones and usernames a scan actually looks for: the kind must be switched on in "scope", and the item not
+    unticked in the New Scan picker ("skip", each person's own)."""
+    skip = s.get("skip") or {}
+    return {k: ([] if k not in s["scope"] else [x for x in t[k] if x not in (skip.get(k) or [])]) for k in ("emails", "phones", "usernames")}
+
+
+def _off_parts(t, s):
+    """Checks to leave out of a scan: their kind is switched off, or every item they would look for is unticked. A left-out
+    check is skipped and keeps what the last scan found."""
+    eff = _searched(t, s)
+    off = set() if "passwords" in s["scope"] else set(SCOPE_PARTS["passwords"])
+    if not eff["emails"]:
+        off |= set(SCOPE_PARTS["emails"])
+    if not eff["usernames"]:
+        off |= set(SCOPE_PARTS["usernames"])
+    return off
 
 
 def start_all(people, chosen, depth=""):
     """Checks several people, one after another. depth: "quick" is done within two minutes for each person, "deep" uses every
-    program to its full extent, "" does what the settings say. The kinds of detail switched off in Settings are left out."""
+    program to its full extent, "" does what the settings say. Kinds switched off, and items unticked in New Scan, are left out."""
     people = list(dict.fromkeys(people))
     if not people:
         raise files.Bad("Choose who to check.")
     todo = []
     for pid in people:
         with person(pid):
-            off = _off_parts(load()["settings"]["scope"])
+            off = _off_parts(targets(), load()["settings"])
             want = QUICK if depth == "quick" else [] if depth == "deep" else chosen
             cats = [p for p in ([p for p in want if p in parts()] or list(parts())) if p not in off]
             todo.append((pid, cats, depth))
@@ -542,10 +558,7 @@ def _all(parts, browser=False, pid="", depth=""):
     _depth.set(depth)
     try:
         t = targets()
-        scope = load()["settings"]["scope"]  # a kind switched off is left out of the searches, "mentions" included
-        for kind in ("emails", "phones", "usernames"):
-            if kind not in scope:
-                t = {**t, kind: []}
+        t = {**t, **_searched(t, load()["settings"])}  # switched-off kinds and unticked items are left out of the searches, "mentions" included
         jobs = {"passwords": [None], "breaches": t["emails"], "stealers": t["emails"], "copies": _gone_pages(load()), "accounts": t["emails"], "usernames": t["usernames"],
                 "google": t["emails"], "mentions": [] if browser else searches(t, load()["settings"]["pages"], load())}
         with _lock:

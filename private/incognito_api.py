@@ -87,7 +87,7 @@ def incognito():
     t = inc.targets()
     return {"targets": t, "queries": inc.queries(t), "parts": inc.parts(), "details": dossier.details(), "dossier": dossier.graph(d, t), "new": dossier.new(d, t), "subs": newsletters.counts(), "platforms": dossier.on_platforms(dossier.findings(d, t)), "report": dossier.report(d, t), "person": inc._person.get(), "family": inc.family(), "social_names": biz.SOCIAL, "results": d["results"], "progress": inc.progress(),
             "settings": {"auto": bool(d["settings"].get("auto")), "hibp": bool(d["settings"].get("hibp_key")), "tools": d["settings"]["tools"],
-                         "pages": d["settings"]["pages"], "search_keys": {e: bool((d["settings"].get("search_keys") or {}).get(e)) for e in inc.PAID}, "scope": d["settings"]["scope"]},
+                         "pages": d["settings"]["pages"], "search_keys": {e: bool((d["settings"].get("search_keys") or {}).get(e)) for e in inc.PAID}, "scope": d["settings"]["scope"], "skip": d["settings"]["skip"]},
             "marks": d["marks"], "copies": [x["url"] for x in inc.old_copies(d)], "back": {k: x["time"] for k, x in d["back"].items()}, "plan": len(inc.searches(t, d["settings"]["pages"], d)),
             "browser": list(dict.fromkeys(q for q, _ in inc.searches(t, d["settings"]["pages"], d))),
             "installed": inc.installed(), "summary": inc.summary(d["results"], d["marks"]), "history": d["history"][-12:],
@@ -128,6 +128,7 @@ class PageSettings(BaseModel):
 
 
 SearchKey = Annotated[str, Field(max_length=200, pattern=r"^[\x21-\x7E]*$")]  # any printable key, no spaces or newlines; "" removes it
+SkipList = Annotated[list[Annotated[str, Field(max_length=320)]], Field(max_length=500)]  # exact emails, phones or usernames to leave out of the search
 
 
 class Settings(BaseModel):
@@ -137,15 +138,20 @@ class Settings(BaseModel):
     pages: PageSettings | None = None
     search_keys: dict[Literal["serper", "brave", "tavily"], SearchKey] | None = None  # only the engines named change; as hibp_key
     scope: list[Literal["emails", "usernames", "passwords", "phones"]] | None = None  # the kinds of detail scans look for; what is left out is switched off
+    skip: dict[Literal["emails", "phones", "usernames"], SkipList] | None = None  # per kind, the exact items to leave out of the search; this person's own
 
 
 @api.post("/incognito/settings")
 def incognito_settings(b: Settings):
     from . import files
-    with files._lock:
+    with files._lock:  # the page search and the unticked items are this person's own
         if b.pages is not None:
             d = inc.load()
             d["settings"]["pages"] = inc.page_settings(b.pages.model_dump())
+            inc._save(d)
+        if b.skip is not None:
+            d = inc.load()
+            d["settings"]["skip"] = {k: list(dict.fromkeys(v)) for k, v in b.skip.items()}
             inc._save(d)
     with files._lock, inc.person(""):  # the rest is shared by everyone
         d = inc.load()

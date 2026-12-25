@@ -66,15 +66,38 @@ function vwMenu(card, dot) {  // me, each family member, or everyone for one sca
   card.append(m); dot.setAttribute("aria-expanded", "true"); m.querySelector("button").focus();
   document.addEventListener("click", shut); document.addEventListener("keydown", shut);
 }
-function vwCounts(d) {  // how much there is to scan for; a click goes to where it is filled in
-  const box = el("div", undefined, "who-counts"), g = vwAll ? d.given_all : d.given;
+function vwCounts(d) {  // how much there is to scan for; a click chooses which items to search (emails/phones/usernames) or goes to where the rest is filled in
+  const box = el("div", undefined, "who-counts"), g = vwAll ? d.given_all : d.given, skip = d.settings.skip || {};
   const change = (set) => () => { if (vwAll) return openSettings("family"); if (!incPerson) return openSettings(set); if (set === "details") return openSettings(set); return incMember(incFamily.find((m) => m.id === incPerson)); };
   for (const [k, one, many, set] of [["emails", "Email", "Emails", "about"], ["passwords", "Password", "Passwords", "vault"], ["phones", "Phone number", "Phone numbers", "about"], ["other", "Other info", "Other info", "details"],
     ["socials", "Social", "Socials", "about"], ["usernames", "Username", "Usernames", "about"], ["domains", "Domain", "Domains", "details"], ["companies", "Company", "Companies", "firms"]]) {
     if (g[k] === undefined) continue;  // passwords and companies are only yours
-    const b = btn("", change(set), "count"); b.append(el("b", incNum(g[k])), " " + (g[k] === 1 ? one : many)); b.title = "Change"; box.append(b);
+    const pick = !vwAll && ["emails", "phones", "usernames"].includes(k), off = pick ? (skip[k] || []).filter((x) => (d.targets[k] || []).includes(x)).length : 0;
+    const b = btn("", pick ? () => vwPick(d, k, many) : change(set), "count"); b.append(el("b", incNum(g[k])), " " + (g[k] === 1 ? one : many));
+    if (off) b.append(el("small", ` · ${off} off`));
+    b.title = pick ? "Choose which to search" : "Change"; box.append(b);
   }
   return box;
+}
+async function vwPick(d, kind, label) {  // choose which exact emails, phones or usernames the next scan looks for. Unticked ones are left out and keep their earlier results
+  const vals = d.targets[kind] || [], skip = new Set((d.settings.skip || {})[kind] || []), rows = [];
+  await openForm(label + " to search", "Use selected", (body, dirty) => {
+    body.append(el("p", `Tick the ${label.toLowerCase()} to look for in the next scan. Unticked ones are left out and keep what earlier scans found about them.`, "hint"));
+    const bar = el("div", undefined, "inc-bar"); bar.append(btn("All", () => set(true), "small"), btn("None", () => set(false), "small")); body.append(bar);
+    const set = (on) => rows.forEach(([v, cb]) => { cb.checked = on; }) || dirty();
+    for (const v of vals) {
+      const row = el("label", undefined, "pick-row"), cb = el("input"); cb.type = "checkbox"; cb.checked = !skip.has(v); cb.onchange = dirty;
+      row.append(cb, el("span", v)); body.append(row); rows.push([v, cb]);
+    }
+    if (!vals.length) body.append(el("p", "None saved yet. Add some in Settings.", "hint"));
+    if (!d.settings.scope.includes(kind)) body.append(el("p", `"${label}" is switched off under "Look for", so none are searched until you turn it back on.`, "warn"));
+    return () => rows.filter(([, cb]) => !cb.checked).map(([v]) => v);
+  }, async (read) => {
+    const next = { ...(d.settings.skip || {}), [kind]: read() };
+    await post("/api/incognito/settings", { auto: d.settings.auto, skip: next });
+    d.settings.skip = next; document.querySelectorAll("#incognito .who-counts").forEach((x) => x.replaceWith(vwCounts(d)));
+    return true;
+  });
 }
 function vwNeeds(d) {  // what is missing for a good scan
   const t = d.targets, out = [];
