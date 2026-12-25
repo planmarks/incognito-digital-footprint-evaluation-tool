@@ -151,6 +151,10 @@ def test_holehe_adds_email_traces_without_duplicating(c, clean, monkeypatch):  #
     assert hosts.count("github.com") == 1  # Holehe did not duplicate the GitHub that email-accounts already found
     spotify = next(a for a in accts if inc._host_key(a["url"]) == "spotify.com")
     assert spotify["by"] == "Holehe" and spotify["url"] == "https://spotify.com"  # the new trace, attributed to Holehe
+    note = inc.load()["results"]["accounts"]["items"][0]["checked"]
+    scan(c, depth="deep")  # a second scan must not pile the note up ("Holehe: ... · Holehe: ...")
+    assert inc.load()["results"]["accounts"]["items"][0]["checked"] == note
+    assert note.count("Holehe:") == 1 and note.count("user-scanner:") == 1
 
 
 def test_quick_scan_ends_in_time_and_the_rest_comes_first_next_time(c, clean, monkeypatch):  # noqa: F811

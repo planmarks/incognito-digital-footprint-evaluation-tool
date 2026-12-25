@@ -816,13 +816,14 @@ def _accounts(emails):
                                 if _site_key(a["url"]) not in have and marks.get("account/" + a["url"], "") != "not"
                                 and (a.get("found") is True or a.get("by") or marks.get("account/" + a["url"], "") in ("me", "gone"))]
             row["checked"] = before[e].get("checked", "")
+        checks = []  # rebuilt from the tools that run this scan, so the note never piles up across scans
         if more:
             _step(f"Looking for accounts of {e} with user-scanner (about 150 sites, a few minutes)")
             try:
                 r = call("/user-scanner", {"email": e}, 660)
                 have = {_site_key(a["url"]) for a in row["accounts"] if a.get("found") is True}
                 row["accounts"] += [{**a, "url": a["url"].rstrip("/"), "by": "user-scanner"} for a in r["sites"] if _site_key(a["url"]) not in have]
-                row["checked"] = f"user-scanner: {r['checked']} sites answered, {r['unsure']} did not"
+                checks.append(f"user-scanner: {r['checked']} sites answered, {r['unsure']} did not")
             except files.Bad as x:
                 row["error"] = f"user-scanner: {x}"
         if more_holehe and not _run["stop"]:
@@ -831,9 +832,11 @@ def _accounts(emails):
                 r = call("/holehe", {"email": e}, 660)
                 have = {_host_key(a["url"]) for a in row["accounts"]}  # one platform per host: a Holehe trace adds nothing if that site is already here
                 row["accounts"] += [{**a, "url": a["url"].rstrip("/"), "by": "Holehe"} for a in r["sites"] if _host_key(a["url"]) not in have]
-                row["checked"] = (row["checked"] + " · " if row["checked"] else "") + f"Holehe: {r['checked']} sites"
+                checks.append(f"Holehe: {r['checked']} sites")
             except files.Bad as x:
                 row["error"] = (row["error"] + " · " if row["error"] else "") + f"Holehe: {x}"
+        if checks:  # only replace the kept note when something actually ran this time
+            row["checked"] = " · ".join(checks)
         rows.append(row)
         for a in row["accounts"]:
             if a.get("found") is True:

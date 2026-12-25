@@ -576,7 +576,7 @@ def holehe(b: GEmail):
             raise HTTPException(502, "Holehe did not finish." + (" " + log.strip().splitlines()[-1][:200] if log.strip() else ""))
         rows = list(csv.DictReader(out[0].open(encoding="utf-8", newline="")))
     yes = lambda v: str(v).strip().lower() == "true"  # noqa: E731
-    sites = [{"site": _short(r.get("name") or r.get("domain") or "")[:100], "url": "https://" + str(r.get("domain") or "").strip().lower()[:200], "found": True}
+    sites = [{"site": (_short(r.get("name") or r.get("domain") or "")[:100]).capitalize(), "url": "https://" + str(r.get("domain") or "").strip().lower()[:200], "found": True}
              for r in rows if yes(r.get("exists")) and (r.get("domain") or "").strip()]
     return {"checked": len(rows), "sites": [s for s in sites if re.fullmatch(r"https://[a-z0-9.-]+", s["url"])]}
 
