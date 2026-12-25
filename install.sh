@@ -53,7 +53,7 @@ osint maigret maigret==0.6.7 || echo "   Note: Maigret could not be installed. I
 # GHunt without its own list of parts, then our list: the same, but with a newer Pillow that does not need building
 { osint ghunt --no-deps ghunt==2.3.4 && osint ghunt -r system/ghunt-requirements.txt; } ||
   echo "   Note: GHunt could not be installed. Incognito works without it; run this again later."
-osint user-scanner user-scanner==1.5.2.7 || echo "   Note: user-scanner could not be installed. Incognito works without it; run this again later."
+osint user-scanner user-scanner==1.5.2.8 || echo "   Note: user-scanner could not be installed. Incognito works without it; run this again later."
 osint holehe holehe==1.61 || echo "   Note: Holehe could not be installed. Incognito works without it; run this again later."
 # work out which Sherlock sites Maigret already covers, so a scan that runs both does not check the same site twice
 (cd "$D" && "$D/venv/bin/python" -m app.toolmap "$D/osint") || echo "   Note: could not work out the Sherlock/Maigret overlap; both will run in full."
