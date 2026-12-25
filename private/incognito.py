@@ -24,7 +24,7 @@ CHECK = os.environ.get("INCOGNITO_CHECK", "http://127.0.0.1:8092")
 PARTS = {"passwords": "Passwords in leaks", "breaches": "Emails in leaks", "stealers": "Infected computers", "accounts": "Where your emails show",
          "usernames": "Accounts with your usernames", "google": "Google accounts behind your emails",
          "mentions": "Pages that mention you", "copies": "Old copies of removed pages"}
-TOOLS = {"sherlock": True, "maigret": True, "maigret_all": False, "userscanner": True, "hudson": True}  # which extra programs and services to use
+TOOLS = {"sherlock": True, "maigret": True, "maigret_all": False, "userscanner": True, "holehe": True, "hudson": True}  # which extra programs and services to use
 # how pages about you are looked for. names: other spellings; words: what tells you from others with your name
 PAGES = {"region": "ee-et", "names": [], "words": [], "sites": ["postimees.ee", "delfi.ee", "err.ee", "ohtuleht.ee"], "podcasts": True, "paid_first": True, "profile": True}
 ENGINES = {"duckduckgo": "DuckDuckGo", "serper": "Serper", "brave": "Brave Search", "tavily": "Tavily"}
@@ -550,7 +550,7 @@ def _tools():
     Maigret depth (500 or 10,000 sites) you chose in Settings, and never sends your email to a service that you switched off."""
     use = load()["settings"]["tools"]
     if _depth.get() == "quick":
-        return {**use, "sherlock": False, "maigret": False, "maigret_all": False, "userscanner": False}
+        return {**use, "sherlock": False, "maigret": False, "maigret_all": False, "userscanner": False, "holehe": False}
     return {**use, "sherlock": True, "maigret": True} if _depth.get() == "deep" else use
 
 
@@ -796,7 +796,9 @@ def old_copies(d):
 
 
 def _accounts(emails):
-    more = _tools()["userscanner"] and (installed() or {}).get("userscanner")
+    tools, inst = _tools(), installed() or {}
+    more = tools["userscanner"] and inst.get("userscanner")
+    more_holehe = tools.get("holehe") and inst.get("holehe")
     rows, emails = [], _due("accounts", emails)
     before = {x["email"]: x for x in (load()["results"].get("accounts") or {}).get("items", [])}  # every scan keeps what the ones before found
     marks = load()["marks"]
@@ -823,6 +825,15 @@ def _accounts(emails):
                 row["checked"] = f"user-scanner: {r['checked']} sites answered, {r['unsure']} did not"
             except files.Bad as x:
                 row["error"] = f"user-scanner: {x}"
+        if more_holehe and not _run["stop"]:
+            _step(f"Looking for accounts of {e} with Holehe (about 120 sites)")
+            try:
+                r = call("/holehe", {"email": e}, 660)
+                have = {_host_key(a["url"]) for a in row["accounts"]}  # one platform per host: a Holehe trace adds nothing if that site is already here
+                row["accounts"] += [{**a, "url": a["url"].rstrip("/"), "by": "Holehe"} for a in r["sites"] if _host_key(a["url"]) not in have]
+                row["checked"] = (row["checked"] + " · " if row["checked"] else "") + f"Holehe: {r['checked']} sites"
+            except files.Bad as x:
+                row["error"] = (row["error"] + " · " if row["error"] else "") + f"Holehe: {x}"
         rows.append(row)
         for a in row["accounts"]:
             if a.get("found") is True:

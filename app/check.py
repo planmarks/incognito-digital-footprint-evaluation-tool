@@ -400,7 +400,7 @@ class Nothing(BaseModel):
 @app.post("/tools")
 def tools(_: Nothing):
     return {"sherlock": bool(_bin("sherlock")), "maigret": bool(_bin("maigret")), "ghunt": bool(_bin("ghunt")),
-            "userscanner": bool(_bin("user-scanner")), "harvester": bool(_bin("theHarvester")), "spiderfoot": _spiderfoot() is not None,
+            "userscanner": bool(_bin("user-scanner")), "holehe": bool(_bin("holehe")), "harvester": bool(_bin("theHarvester")), "spiderfoot": _spiderfoot() is not None,
             "ghunt_signed_in": bool(_bin("ghunt")) and _ghunt_signed_in()}
 
 
@@ -544,6 +544,24 @@ def user_scanner(b: GEmail):
     sites = [{"site": x["site"][:100], "url": x["url"][:500], "found": True} for x in got["sites"] if x["status"] == "Registered" and x["url"].startswith("http")]
     return {"checked": sum(1 for x in got["sites"] if x["status"] in ("Registered", "Not Registered")), "unsure": sum(1 for x in got["sites"] if x["status"] not in ("Registered", "Not Registered")),
             "left_out": got["left_out"], "sites": sites}
+
+
+@app.post("/holehe")
+def holehe(b: GEmail):
+    """At which of about 120 sites an email is registered, by Holehe. It gives no profile address, only that the site has an account for this email."""
+    import csv
+    import tempfile
+    exe = _need("holehe")
+    with tempfile.TemporaryDirectory() as d:
+        _, log = _run([exe, "--no-color", "--no-clear", "-C", "--", b.email.lower()], d, 600)
+        out = list(Path(d).glob("*.csv"))  # -C writes one CSV into the working folder; its name carries the email and the time
+        if not out:
+            raise HTTPException(502, "Holehe did not finish." + (" " + log.strip().splitlines()[-1][:200] if log.strip() else ""))
+        rows = list(csv.DictReader(out[0].open(encoding="utf-8", newline="")))
+    yes = lambda v: str(v).strip().lower() == "true"  # noqa: E731
+    sites = [{"site": _short(r.get("name") or r.get("domain") or "")[:100], "url": "https://" + str(r.get("domain") or "").strip().lower()[:200], "found": True}
+             for r in rows if yes(r.get("exists")) and (r.get("domain") or "").strip()]
+    return {"checked": len(rows), "sites": [s for s in sites if re.fullmatch(r"https://[a-z0-9.-]+", s["url"])]}
 
 
 # ---------- infected computers: was the password of this email copied from a computer by a virus?

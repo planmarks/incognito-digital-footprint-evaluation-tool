@@ -12,7 +12,7 @@ from app import check
 from private import files, vault
 from private import incognito as inc
 
-EVERY = {"sherlock": True, "maigret": True, "ghunt": True, "ghunt_signed_in": True, "userscanner": True}
+EVERY = {"sherlock": True, "maigret": True, "ghunt": True, "ghunt_signed_in": True, "userscanner": True, "holehe": True}
 
 
 def fake(monkeypatch, wait=None):
@@ -25,7 +25,7 @@ def fake(monkeypatch, wait=None):
             wait(path)
         u = body.get("username")
         return {"/tools": EVERY, "/pwned-range": {}, "/email-breaches": {"source": "X", "breaches": []}, "/stealers": {"computers": []}, "/email-accounts": {"accounts": []},
-                "/user-scanner": {"checked": 1, "unsure": 0, "left_out": 0, "sites": []}, "/username": {"sites": [{"site": "GitHub", "url": f"https://github.com/{u}", "found": True}], "by_hand": []},
+                "/user-scanner": {"checked": 1, "unsure": 0, "left_out": 0, "sites": []}, "/holehe": {"checked": 120, "sites": []}, "/username": {"sites": [{"site": "GitHub", "url": f"https://github.com/{u}", "found": True}], "by_hand": []},
                 "/sherlock": {"checked": 400, "sites": [{"site": "Steam", "url": f"https://steam.com/{u}", "found": True}]}, "/maigret": {"sites": []},
                 "/google": {"found": False}, "/mentions": {"results": []}, "/news": {"results": []}, "/podcasts": {"results": []}}.get(path, {})
     monkeypatch.setattr(inc, "call", call)
@@ -91,6 +91,25 @@ def test_a_switched_off_service_never_gets_an_email(c, clean, monkeypatch):  # n
     scan(c, depth="deep")
     scan(c, depth="quick")
     assert not {"/user-scanner", "/stealers"} & {p for p, _ in asked}
+
+
+def test_holehe_adds_email_traces_without_duplicating(c, clean, monkeypatch):  # noqa: F811
+    me(c, other_emails=[], usernames=[], social={})  # one email, no username checks to keep it simple
+
+    def call(path, body, seconds=180):  # email-accounts already knows GitHub; Holehe repeats it (same host) and adds Spotify
+        return {"/tools": EVERY, "/pwned-range": {}, "/email-breaches": {"source": "X", "breaches": []}, "/stealers": {"computers": []},
+                "/email-accounts": {"accounts": [{"site": "GitHub", "url": "https://github.com/kim", "found": True}]},
+                "/user-scanner": {"checked": 1, "unsure": 0, "left_out": 0, "sites": []},
+                "/holehe": {"checked": 120, "sites": [{"site": "GitHub", "url": "https://github.com", "found": True}, {"site": "Spotify", "url": "https://spotify.com", "found": True}]},
+                "/google": {"found": False}, "/mentions": {"results": []}}.get(path, {})
+    monkeypatch.setattr(inc, "call", call)
+    monkeypatch.setattr(inc, "GAP", 0)
+    scan(c, depth="deep")
+    accts = inc.load()["results"]["accounts"]["items"][0]["accounts"]
+    hosts = [inc._host_key(a["url"]) for a in accts]
+    assert hosts.count("github.com") == 1  # Holehe did not duplicate the GitHub that email-accounts already found
+    spotify = next(a for a in accts if inc._host_key(a["url"]) == "spotify.com")
+    assert spotify["by"] == "Holehe" and spotify["url"] == "https://spotify.com"  # the new trace, attributed to Holehe
 
 
 def test_quick_scan_ends_in_time_and_the_rest_comes_first_next_time(c, clean, monkeypatch):  # noqa: F811

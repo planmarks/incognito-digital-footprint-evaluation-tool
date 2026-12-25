@@ -812,12 +812,13 @@ function incSettingsTab(d) {
   const p = el("div"), msg = el("p");
   msg.setAttribute("role", "status");
   const has = d.installed, tl = d.settings.tools;
-  p.append(el("p", "Quick Scan leaves out Sherlock, Maigret and user-scanner. Deep Scan uses every tool to its full extent. What you tick here is for the weekly check and for “Check again” on one card. user-scanner and Hudson Rock see your emails: switched off here, no scan uses them.", "hint"));
+  p.append(el("p", "Quick Scan leaves out Sherlock, Maigret, user-scanner and Holehe. Deep Scan uses every tool to its full extent. What you tick here is for the weekly check and for “Check again” on one card. user-scanner, Holehe and Hudson Rock see your emails: switched off here, no scan uses them.", "hint"));
   const f = fields(p, [["auto", "Check again every week", { type: "checkbox", note: "Passwords only while the vault is open." }],
     ["sherlock", "Sherlock for usernames (about 400 sites)", { type: "checkbox" }],
     ["maigret", "Maigret for usernames (500 sites)", { type: "checkbox" }],
     ["maigret_all", "Maigret: all of its over 10,000 sites", { type: "checkbox", note: "Much slower, more wrong hits." }],
     ["userscanner", "user-scanner for emails (about 150 sites)", { type: "checkbox", note: "Asks each site if the email has an account there. The sites see your email." }],
+    ["holehe", "Holehe for emails (about 120 sites)", { type: "checkbox", note: "Checks sign-up and password-reset forms to see where the email is registered. The sites see your email." }],
     ["hudson", "Hudson Rock: did a virus copy my passwords?", { type: "checkbox", note: "Your emails are sent to this security company, which may keep them." }],
     ["hibp_key", "Have I Been Pwned key (optional)", { type: "password", max: 100, note: d.settings.hibp ? "A key is saved. Leave empty to keep it." : "Without a key, the free XposedOrNot checks your emails." }]],
   { auto: d.settings.auto, ...tl });
@@ -843,7 +844,7 @@ function incSettingsTab(d) {
   { paid_first: pg.paid_first });
   for (const e of ["serper", "brave", "tavily"]) eng.inputs[e].autocomplete = "off";
   p.append(el("p", has === null ? "The online check helper is not running." :
-    ["Sherlock", "Maigret", "GHunt", "user-scanner"].map((n) => `${n} ${has[n.toLowerCase().replace("-", "")] ? "✓" : "not installed"}`).join(" · ") +
+    ["Sherlock", "Maigret", "GHunt", "user-scanner", "Holehe"].map((n) => `${n} ${has[n.toLowerCase().replace("-", "")] ? "✓" : "not installed"}`).join(" · ") +
     (has.ghunt ? (has.ghunt_signed_in ? " · GHunt signed in" : " · GHunt not signed in (see the README)") : ""), "hint"));
   const tools = el("div", undefined, "inc-bar");
   tools.append(incSmall("Save settings", async () => {
@@ -851,7 +852,7 @@ function incSettingsTab(d) {
     for (const name of ["serper", "brave", "tavily"]) if (e[name]) search_keys[name] = e[name];  // only what you typed; empty leaves a saved key as it is
     try {
       await post(incUrl("/settings"), { ...(Object.keys(search_keys).length ? { search_keys } : {}),
-        pages: { region: w.region, paid_first: e.paid_first, podcasts: w.podcasts, profile: w.profile ?? true, names: rows(w.names), words: rows(w.words || ""), sites: rows(w.sites) }, auto: v.auto, hibp_key: v.hibp_key || null, tools: { sherlock: v.sherlock, maigret: v.maigret, maigret_all: v.maigret_all, userscanner: v.userscanner, hudson: v.hudson } });
+        pages: { region: w.region, paid_first: e.paid_first, podcasts: w.podcasts, profile: w.profile ?? true, names: rows(w.names), words: rows(w.words || ""), sites: rows(w.sites) }, auto: v.auto, hibp_key: v.hibp_key || null, tools: { sherlock: v.sherlock, maigret: v.maigret, maigret_all: v.maigret_all, userscanner: v.userscanner, holehe: v.holehe, hudson: v.hudson } });
       msg.textContent = "Saved."; msg.className = ""; f.inputs.hibp_key.value = eng.inputs.serper.value = eng.inputs.brave.value = eng.inputs.tavily.value = "";
     } catch (err) { msg.textContent = err.message; msg.className = "error"; }
   }, "main"));
