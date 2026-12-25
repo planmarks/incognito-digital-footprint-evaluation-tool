@@ -35,6 +35,7 @@ async function dosFresh() {  // the numbers, charts and the dossier follow; the 
   if (old && charts) old.replaceWith(charts); else if (old) old.remove(); else if (charts) $("inc-stats")?.after(charts);
   if ($("inc-stats")) $("inc-stats").hidden = !charts;
   dosDraw();
+  document.querySelectorAll("#incognito .ltr-ask").forEach((x) => x.show());
   $("inc-letters")?.replaceWith(ltrPanel(d)); $("inc-delist")?.replaceWith(dlsPanel(d));  // a removed page closes its letter
   $("inc-removals")?.replaceWith(incRemovals(d));  // a sent request, or one marked removed, changes the tiles
   if (hh.d && hh.box?.isConnected) hhDraw();
@@ -79,8 +80,8 @@ function dosButtons(key, opts = {}) {
   }
   // request removal: a GDPR letter to the site. For a correct page, or a correct account that you marked Old (gone or locked)
   const isPage = /^page\//.test(key), url = isPage ? at : (/^account\//.test(key) ? key.slice("account/".length) : "");
-  const removal = (isPage || (opts.life && /^account\//.test(key))) && url ? dosRemovalBtn(url, key) : null;
-  const okRemoval = () => { if (removal) removal.hidden = !((dos.d.marks[at] || "") === "me" && (isPage || (dos.d.state[key] || "") === "old")); };
+  const removal = (isPage || (opts.life && /^account\//.test(key))) && url ? dosRemovalBtn(url, key, () => (dos.d.marks[at] || "") === "me" && (isPage || (dos.d.state[key] || "") === "old")) : null;
+  const okRemoval = () => removal?.show();
   if (life) { const ls = life.show; life.show = (v) => { ls(v); okRemoval(); }; }
   box.show = (v) => { for (const [b, w] of [[yes, "me"], [no, "not"], [gone, "gone"]]) if (b) b.setAttribute("aria-pressed", String(v === w)); if (life) life.hidden = v !== "me"; okRemoval(); };
   if (back) box.append(back);
@@ -88,11 +89,10 @@ function dosButtons(key, opts = {}) {
   box.show(dos.d.marks[at] || "");
   return box;
 }
-function dosRemovalBtn(url, key) {  // opens the removal-letter dialog (copy the text, open the site, "I sent it") and tracks the deadline
+function dosRemovalBtn(url, key, when) {  // opens the removal-letter dialog (copy the text, open the site, "I sent it") and tracks the deadline
   let host = ""; try { host = new URL(url).hostname.replace(/^www\./, ""); } catch { host = url.replace(/^https?:\/\/(www\.)?/, "").split("/")[0]; }
-  const b = incSmall("Request removal", () => ltrWrite("erase", null, { found: url, name: host, about: key }), "main");
-  b.title = "Open a GDPR removal request for this. The month the site has to answer starts when you send it.";
-  return b;
+  return ltrAsk("Request removal", () => ltrWrite("erase", null, { found: url, name: host, about: key }), (d) => ltrAsked(d, url),
+    { cls: "main", when, title: "Open a GDPR removal request for this. The month the site has to answer starts when you send it." });
 }
 const dosDay = (t) => new Date(t * 1000).toLocaleDateString("en-GB");
 function dosRow(row, key) {  // a finding's row: its buttons, and it fades when it is false or removed
@@ -411,9 +411,9 @@ function dosTask(a) {
   const firm = /^(broker|ask)\//.test(a.key) && [...dos.d.brokers, ...dos.d.asks].find((b) => b.id === a.key.split("/")[1]);
   if (firm && !(firm.engine && !/complain$/.test(a.key))) acts.append(incSmall(a.key.endsWith("/complain") ? "Write the complaint" : a.key.endsWith("/late") ? "Write the reminder" : "Write the letter", () => ltrWrite(firm.status === "asked" ? firm.next || "remind" : "erase", firm)));
   if (a.key.startsWith("leak/")) acts.append(...ltrLeak(a.key.slice(5), dos.d.dossier.nodes.find((x) => x.id === a.key)?.host));
-  if (/^(back\/)?page\//.test(a.key)) acts.append(incSmall("Removal letter", () => ltrWrite("erase", null, { found: a.url })), ...(dlsAsked(dos.d, a.url) ? [] : [incSmall("Remove from search", () => dlsWrite({ links: a.url }))]));
-  if (/^(back\/)?account\//.test(a.key)) acts.append(incSmall("Deletion letter", () => ltrWrite("erase", null, { found: a.url })));
-  if (a.key.startsWith("copy/")) acts.append(incSmall("Letter to the Archive", () => ltrWrite("erase", null, { copy: a.key.slice(5) })));
+  if (/^(back\/)?page\//.test(a.key)) acts.append(ltrAsk("Removal letter", () => ltrWrite("erase", null, { found: a.url }), (d) => ltrAsked(d, a.url)), dlsAsk(a.url));
+  if (/^(back\/)?account\//.test(a.key)) acts.append(ltrAsk("Deletion letter", () => ltrWrite("erase", null, { found: a.url }), (d) => ltrAsked(d, a.url)));
+  if (a.key.startsWith("copy/")) acts.append(ltrArchive(a.key.slice(5)));
   if (acts.childNodes.length) x.append(acts);
   return x;
 }

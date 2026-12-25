@@ -287,7 +287,7 @@ function mbxSenders(p, d, r) {
   const line = (x, sure) => {
     const u = "account/https://" + x.host, row = el("div", undefined, "item inc-row"), t = el("span", x.name && x.name.toLowerCase() !== x.host ? `${x.name} (${x.host})` : x.host), old = Date.now() - Date.parse(x.last) > 2 * 365 * 864e5;
     t.append(el("small", [`last mail ${incDate(x.last)}`, `first ${incDate(x.first)}`, hhMany(x.n, "mail"), x.emails?.length && "to " + x.emails.join(", "), x.why.map((w) => MBX_SAYS[w]).join(", "), x.users?.length && "username " + x.users.join(", ")].filter(Boolean).join(" · "), sure && old ? "hh-bad" : ""));
-    row.append(t, dosButtons(u), ...(x.kept ? [mbxLetters(x, row)] : []), incLink("Open", "https://" + x.host), incSmall("Deletion letter", () => ltrWrite("erase", null, { found: "https://" + x.host })));
+    row.append(t, dosButtons(u), ...(x.kept ? [mbxLetters(x, row)] : []), incLink("Open", "https://" + x.host), ltrAsk("Deletion letter", () => ltrWrite("erase", null, { found: "https://" + x.host }), (d) => ltrAsked(d, "https://" + x.host)));
     return dosRow(row, u);
   };
   const part = (rows, sure, first) => { const out = rows.slice(0, first).map((x) => line(x, sure)); if (rows.length > first) out.push(incSmall(`Show all ${rows.length}`, (ev) => ev.currentTarget.replaceWith(...rows.slice(first).map((x) => line(x, sure))))); return out; };

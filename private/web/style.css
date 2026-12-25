@@ -54,6 +54,7 @@ button.small, a.inc-pill, button.chip { min-height:30px; padding:3px 16px; font-
 .yes[aria-pressed=true], .live[aria-pressed=true], .inc-badge.good { --tint:var(--good); }
 .no[aria-pressed=true], .inc-badge.bad, button.danger { --tint:var(--hot); }
 .old[aria-pressed=true] { --tint:var(--warn); }
+.ltr-ask.sent { --tint:var(--warn); --fill:color-mix(in srgb, var(--tint) 11%, var(--card)); color:var(--tint) !important; } .ltr-ask.late { --tint:var(--hot); } .ltr-ask svg { flex:none; }
 .dos-life { display:inline-flex; gap:5px; margin-left:3px; padding-left:8px; border-left:1px solid var(--line); }
 .blue, .purple, button.main, a.ltr-mail, button.danger, .inc-badge.good, .inc-badge.bad, button[aria-pressed=true], .seg [aria-selected=true] { color:var(--tint) !important; --fill:color-mix(in srgb, var(--tint) 11%, var(--card)); }
 button.link { display:inline; min-height:0; padding:0; border:0; background:none; box-shadow:none; color:var(--main); font:inherit; text-decoration:underline; text-underline-offset:3px; white-space:normal; text-align:left; }

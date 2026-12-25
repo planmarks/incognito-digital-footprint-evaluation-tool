@@ -14,11 +14,29 @@ function ltrWhen(b) {  // the line under a company's name
   const last = b.letters[b.letters.length - 1], sent = `${last ? { erase: b.engine ? "Request" : "Letter", access: "Question", remind: "Reminder", complain: "Complaint" }[last.kind] : "Letter"} sent ${ltrDay(last ? last.time : b.time)}`;
   return b.due ? `${sent} · ${b.late ? "no answer, it was due" : "answer due"} ${ltrDay(b.due)}` : sent;
 }
+// ---------- a request button next to a finding. Once the request is sent it is a clock with the day, so nobody sends the same one twice
+const ltrAsked = (d, url) => d.asks.find((b) => b.status === "asked" && !b.engine && !b.copy && !b.leak && b.letters.some((x) => x.kind === "erase") && (b.found.split("\n").some((x) => x.trim() === url) || b.about === "page/" + url || b.about === "account/" + url));
+function ltrClock() {
+  return incSvg("svg", { viewBox: "0 0 16 16", width: 15, height: 15, fill: "none", stroke: "currentColor", "stroke-width": 1.5, "stroke-linecap": "round", "aria-hidden": "true" }, incSvg("circle", { cx: 8, cy: 8, r: 6.4 }), incSvg("path", { d: "M8 4.4V8l2.4 1.6" }));
+}
+// find: the open request about this finding, if there is one. when: whether the button has a place there at all. dosFresh calls show() on each
+function ltrAsk(name, open, find, { cls = "", title = "", when = () => true, says = () => "Requested" } = {}) {
+  const b = incSmall(name, () => { const r = find(dos.d); if (!r) open(); else if (r.engine) vwTo("scan", "inc-delist"); else ltrWrite(r.next || "remind", r); }, "ltr-ask");
+  b.show = () => {
+    const r = find(dos.d);
+    b.hidden = !r && !when(); b.classList.toggle("sent", !!r); b.classList.toggle("late", !!r?.late); if (cls) b.classList.toggle(cls, !r);
+    b.replaceChildren(...(r ? [ltrClock(), r.late ? "No answer yet" : `${says(r)} ${ltrDay(r.letters[r.letters.length - 1]?.time || r.time)}`] : [name]));
+    b.title = r ? `${ltrWhen(r)}. Click to see the request${r.engine ? "" : ", send a reminder or take it back"}.` : title;
+  };
+  b.show();
+  return b;
+}
 async function ltrAll(rows) {  // one company after another
   let n = 0;
   for (const b of rows) { n++; if (!await ltrWrite("erase", b, { count: `${n} of ${rows.length}: ` })) break; }  // closing the window stops; Skip goes on
 }
-const ltrLeak = (name, domain) => (/^([a-z0-9-]+\.)+[a-z][a-z0-9-]+$/i.test(domain || "") ? [incSmall("Ask what leaked", () => ltrWrite("access", null, { leak: name }))] : []);  // a list of many leaks has no company to ask
+const ltrArchive = (url, opts) => ltrAsk("Letter to the Archive", () => ltrWrite("erase", null, { copy: url }), (d) => d.asks.find((b) => b.copy === url && b.status === "asked"), opts);
+const ltrLeak = (name, domain) => (/^([a-z0-9-]+\.)+[a-z][a-z0-9-]+$/i.test(domain || "") ? [ltrAsk("Ask what leaked", () => ltrWrite("access", null, { leak: name }), (d) => d.asks.find((b) => b.leak === name && b.status === "asked"))] : []);  // a list of many leaks has no company to ask
 // b: the company, or nothing for a letter to any website (name), about a leak (leak) or to the Internet Archive about a page (copy)
 async function ltrWrite(kind, b, { found = b?.found || "", count = "", leak = "", copy = "", name = "", about = "" } = {}) {
   if (!b && !name && found) try { name = new URL(found.trim().split("\n")[0]).hostname.replace(/^www\./, ""); } catch { /* not an address: you write it */ }

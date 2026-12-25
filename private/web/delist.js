@@ -3,7 +3,8 @@
 // form. Loaded after company.js. Names start with dls.
 const DLS_ENGINES = { google: "Google", bing: "Bing" };
 const DLS_STALE = { google: "https://search.google.com/search-console/remove-outdated-content", bing: "https://www.bing.com/webmasters/tools/contentremoval" };
-const dlsAsked = (d, url, engine) => d.asks.some((b) => b.engine && (!engine || b.engine === engine) && b.status === "asked" && b.found.split("\n").includes(url));
+const dlsAsked = (d, url) => d.asks.filter((b) => b.engine && b.status === "asked" && b.found.split("\n").includes(url));
+const dlsAsk = (url, when) => ltrAsk("Remove from search", () => dlsWrite({ links: url }), (d) => dlsAsked(d, url)[0], { when, says: () => "Asked " + [...new Set(dlsAsked(dos.d, url).map((b) => DLS_ENGINES[b.engine]))].join(" and ") });
 
 function dlsTip() {  // a small “?” that shows how links are written: with the mouse, the keyboard or a tap
   const box = el("span", undefined, "dls-tip"), b = el("button", "?"), t = el("span", undefined, "dls-bubble");

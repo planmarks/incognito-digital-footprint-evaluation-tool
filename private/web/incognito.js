@@ -545,9 +545,8 @@ function incPartBody(p, k, r, d) {
   if (k === "copies") {
     if (!items.length) p.append(el("p", "No page is marked Removed yet."));
     for (const x of [...items].sort((a, b) => !!b.found - !!a.found)) {
-      const now = d.copies.includes(x.url), wait = d.asks.some((b) => b.copy === x.url && b.status === "asked");
-      p.append(row(x.title, x.found ? `Copies from ${incDate(x.first)} to ${incDate(x.last)}${wait ? " · letter sent" : ""}` : x.found === false ? "No copy" : "The Archive did not answer. Check again later.",
-        ...(x.found ? [...(now && !wait ? [incSmall("Letter to the Archive", () => ltrWrite("erase", null, { copy: x.url }), "main")] : []), incLink("Open the copy", x.link)] : [])));
+      p.append(row(x.title, x.found ? `Copies from ${incDate(x.first)} to ${incDate(x.last)}` : x.found === false ? "No copy" : "The Archive did not answer. Check again later.",
+        ...(x.found ? [ltrArchive(x.url, { cls: "main", when: () => dos.d.copies.includes(x.url) }), incLink("Open the copy", x.link)] : [])));
     }
   }
   if (k === "breaches") for (const x of items) {
@@ -618,8 +617,7 @@ function incPages(p, r, d) {
     t.append(el("small", /^(Added by you|Found earlier)$/.test(y.by[0]) ? y.by[0] : "Found with " + y.by.slice(0, 4).join(", "), "inc-by"));
     const acts = el("span", undefined, "inc-acts");
     acts.append(dosButtons("page/" + y.url));
-    if (d.marks[y.url] === "me" && !dlsAsked(d, y.url)) acts.append(incSmall("Remove from search", () => dlsWrite({ links: y.url })));
-    acts.append(incLink("Open", y.url));
+    acts.append(dlsAsk(y.url, () => dos.d.marks[y.url] === "me"), incLink("Open", y.url));
     x.append(t, acts);
     return dosRow(x, "page/" + y.url);
   };
