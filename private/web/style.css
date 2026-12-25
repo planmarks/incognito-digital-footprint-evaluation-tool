@@ -386,13 +386,15 @@ dialog h2 { font-size:24px; } #ask { max-width:480px; } dialog summary, .dos sum
 .tour-help { font-size:21px; font-weight:500; }
 
 /* ---------- site footer */
-#site-footer { width:calc(100% - 84px); max-width:1356px; margin:8px auto 36px; padding:22px 2px 0; border-top:1px solid var(--line); }
-.foot-inner { display:flex; flex-wrap:wrap; gap:16px 48px; align-items:flex-start; justify-content:space-between; }
+#site-footer { margin:110px 0 0; padding:32px 2px 0; border-top:1px solid var(--line); }
+.foot-inner { display:flex; flex-wrap:wrap; gap:20px 26px; align-items:center; }
+.foot-logo { flex:none; width:112px; height:auto; fill:var(--ink); }
 .foot-co { display:flex; flex-direction:column; gap:3px; font-size:14px; color:var(--soft); }
-.foot-co strong { color:var(--ink); font-size:15px; }
-.foot-links { display:flex; flex-wrap:wrap; gap:8px 24px; }
-.foot-links a { font-size:14px; color:var(--soft); text-decoration:none; border-bottom:1px solid transparent; }
-.foot-links a:hover { color:var(--ink); border-bottom-color:var(--line); }
+.foot-co strong { color:var(--ink); font-size:15px; } .foot-co a { width:fit-content; color:var(--soft); } .foot-co a:hover { color:var(--ink); }
+.foot-links { display:flex; gap:8px; margin-left:auto; }
+.foot-links a { display:grid; place-items:center; width:44px; height:44px; border-radius:50%; color:var(--soft); }
+.foot-links a:hover { color:var(--ink); background:var(--raise); }
+.foot-links svg { width:25px; height:25px; }
 
 /* ---------- scroll to top */
 .to-top { position:fixed; right:24px; bottom:24px; z-index:40; width:46px; height:46px; display:grid; place-items:center; padding:0; border-radius:50%; background:var(--pop); border:1px solid var(--line); box-shadow:var(--shadow); color:var(--soft); opacity:0; transform:translateY(8px); pointer-events:none; transition:opacity .18s ease, transform .18s ease, color .18s ease; }
