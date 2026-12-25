@@ -211,10 +211,14 @@ def findings(d, t):
             add("page", y["url"], by, title=y.get("page_title") or y.get("title") or y["url"], sub=y.get("quote") or "", url=y["url"],
                 host=_host(y["url"]), date=y.get("date") or "", shows=y.get("shows") or [])
     kept = ["name:" + t["name"]] if t["name"] else (["user:" + u for u in t["usernames"][:1]] or ["email:" + e for e in t["emails"][:1]])
-    for key, mk in marks.items():  # an account you judged correct or removed stays, even if a later scan no longer turns it up
-        if mk in ("me", "gone") and key.startswith("account/") and key not in out:
+    norm = lambda u: re.sub(r"^https?://(www\.)?", "", u.lower()).rstrip("/")
+    seen = {norm(f["url"]) for f in out.values() if f["kind"] == "account" and f.get("url")}
+    for key, mk in marks.items():  # an account you marked correct stays, even if a later scan no longer turns it up
+        if mk == "me" and key.startswith("account/"):
             url = key.split("/", 1)[1]
-            add("account", url, list(kept), title=_host(url) or url, url=url, host=_host(url), info={})
+            if norm(url) not in seen:  # the same account under http/https/www/a trailing slash is not a second node
+                seen.add(norm(url))
+                add("account", url, list(kept), title=_host(url) or url, url=url, host=_host(url), info={})
     return list(out.values())
 
 
@@ -323,7 +327,7 @@ def graph(d, t=None):
     pairs = _same(accounts.values())
     named = {k for f in all_ for k, _, _ in f.get("links", [])} | {f["key"] for p in pairs for f in p[:2]}  # what ties your details together goes first
     all_.sort(key=lambda f: (f["mark"] != "me" and f["key"] not in named, order[f["kind"]]))
-    rows, more = all_[:160], max(0, len(all_) - 160)
+    rows, more = all_, 0  # draw everything: nothing you kept is hidden from the map
     ids = {i["id"]: i for i in _ids(t)}
     for f in rows:  # details that were changed since the check still show where a finding came from
         for b in f["by"]:
