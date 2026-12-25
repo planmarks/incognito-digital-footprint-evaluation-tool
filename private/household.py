@@ -237,7 +237,7 @@ def _note_check(new):
     try:
         from . import notify
         text = f"Found {new} new {'thing' if new == 1 else 'things'}. Look in Incognito." if new else "Nothing new this time."
-        notify.record(f"home:{time.time():.0f}", "🏠 Home network check finished", text, "home")
+        notify.record(f"home:{time.time_ns()}", "🏠 Home network check finished", text, "home")
     except Exception as e:  # the check still finished; the bell just misses it
         print("household notify:", type(e).__name__)
 

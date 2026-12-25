@@ -218,6 +218,6 @@ def note_done(read, sure, users, emails):
                                        f"{emails} new email address{'es' * (emails != 1)}" if emails else ""] if x) or "nothing new"
         title = "✉️ Mailbox read" + (f" — {who}" if who else "")
         text = f"{read} mailbox{'es' * (read != 1)} read. Found {found}. Look in Incognito."
-        notify.record(f"mailbox:{inc._person.get()}:{time.time():.0f}", title, text, "mailbox")
+        notify.record(f"mailbox:{inc._person.get()}:{time.time_ns()}", title, text, "mailbox")
     except Exception as e:  # the read still finished; the bell just misses it
         print("mailbox notify:", type(e).__name__)

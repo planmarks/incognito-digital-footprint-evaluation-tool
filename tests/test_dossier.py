@@ -116,7 +116,7 @@ def test_a_long_report_and_an_empty_one(full):
         d["marks"] = {f"https://n{i}.ee/" + "x" * 200: "me" for i in range(300)}
         inc._save(d)
     g = full.get("/api/incognito").json()["dossier"]
-    assert g["more"] == 140
+    assert g["more"] == 0 and sum(1 for n in g["nodes"] if n["kind"] == "page") == 300  # the map draws every finding, nothing is capped
     assert full.post("/api/incognito/report", json={}).content.startswith(b"%PDF")
 
 

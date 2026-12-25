@@ -54,7 +54,7 @@ def test_quick_scan_leaves_out_the_slow_programs_and_keeps_their_finds(c, clean,
     asked = fake(monkeypatch)
     scan(c, depth="deep")
     assert {"/sherlock", "/maigret", "/username", "/user-scanner", "/stealers"} <= {p for p, _ in asked}
-    assert all(b["all"] for p, b in asked if p == "/maigret")  # to the full extent, though the settings say 500 sites
+    assert not any(b["all"] for p, b in asked if p == "/maigret")  # the deep scan honours the Maigret 500/10,000 setting (500 by default)
     asked.clear()
     scan(c, depth="quick")
     assert {p for p, _ in asked} <= {"/tools", "/pwned-range", "/email-breaches", "/stealers", "/email-accounts", "/username"}

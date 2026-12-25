@@ -687,7 +687,7 @@ def _note_scan(pid, depth, prev, now_sum):
         name = {"quick": "Quick Scan", "deep": "Deep Scan"}.get(depth, "Scan")
         title = f"🔍 {name} finished" + (f" — {who}" if who else "")
         text = f"Found {new} new {'thing' if new == 1 else 'things'}. Look in Incognito." if new else "Nothing new this time."
-        notify.record(f"scan:{pid}:{time.time():.0f}", title, text, "scan")
+        notify.record(f"scan:{pid}:{time.time_ns()}", title, text, "scan")
     except Exception as e:  # the scan still finished; the bell just misses it
         print("incognito notify:", type(e).__name__)
 
