@@ -99,6 +99,8 @@ When you first open Incognito, a short **guided setup** helps you fill in the ba
 - **Deep Scan** — every check with every tool, to its full extent. Can take hours.
 - **Stop** ends a running scan at any time; whatever was found is kept.
 
+A scan keeps running even if you close the browser. A long Deep Scan (many usernames, or Maigret set to all 10,000+ sites in Settings) is meant to run overnight: it saves each username and email as it finishes, so Stopping it — or a crash or power cut — keeps what is done and picks up the rest on the next scan. While a scan runs, Incognito asks the system not to sleep; if your machine still suspends on its own, turn off automatic sleep before an overnight scan.
+
 The pages are simple:
 
 | Page | What's there |

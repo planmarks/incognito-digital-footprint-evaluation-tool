@@ -470,7 +470,7 @@ def maigret(b: Tool):
     scope = ["-a"] if b.all else ["--top-sites", "500"]
     with tempfile.TemporaryDirectory() as d:
         _, log = _run([exe, "-J", "simple", "-fo", "out", "--no-color", "--no-progressbar", "--no-recursion", "--timeout", "15",
-                       *scope, "--", b.username], d, 1800)
+                       *scope, "--", b.username], d, 3600 if b.all else 1800)  # the full 10,000-site sweep needs much longer
         f = Path(d) / "out" / f"report_{b.username}_simple.json"
         if not f.is_file():
             raise HTTPException(502, "Maigret did not finish." + (" " + log.strip().splitlines()[-1][:200] if log.strip() else ""))

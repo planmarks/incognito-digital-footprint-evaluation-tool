@@ -812,17 +812,22 @@ function incSettingsTab(d) {
   const p = el("div"), msg = el("p");
   msg.setAttribute("role", "status");
   const has = d.installed, tl = d.settings.tools;
-  p.append(el("p", "Quick Scan leaves out Sherlock, Maigret, user-scanner and Holehe. Deep Scan uses every tool to its full extent. What you tick here is for the weekly check and for “Check again” on one card. user-scanner, Holehe and Hudson Rock see your emails: switched off here, no scan uses them.", "hint"));
-  const f = fields(p, [["auto", "Check again every week", { type: "checkbox", note: "Passwords only while the vault is open." }],
-    ["sherlock", "Sherlock for usernames (about 400 sites)", { type: "checkbox" }],
-    ["maigret", "Maigret for usernames (500 sites)", { type: "checkbox" }],
-    ["maigret_all", "Maigret: all of its over 10,000 sites", { type: "checkbox", note: "Much slower, more wrong hits." }],
-    ["userscanner", "user-scanner for emails (about 150 sites)", { type: "checkbox", note: "Asks each site if the email has an account there. The sites see your email." }],
-    ["holehe", "Holehe for emails (about 120 sites)", { type: "checkbox", note: "Checks sign-up and password-reset forms to see where the email is registered. The sites see your email." }],
+  const maigretDepth = tl.maigret ? (tl.maigret_all ? "all" : "top") : "off";  // the two stored flags shown as one choice
+  p.append(el("p", "Quick Scan only runs the fast built-in checks (up to two minutes). Deep Scan adds every tool below, at the depths you choose here, and can take hours. These settings are also used for the weekly check and for “Check again” on one card.", "hint"));
+  const fGen = fields(p, [["auto", "Check again every week", { type: "checkbox", note: "Passwords only while the vault is open." }]], { auto: d.settings.auto });
+  p.append(el("h3", "Username tools"), el("p", "A built-in check (about 35 sites) always runs. These add more.", "hint"));
+  const fUser = fields(p, [
+    ["sherlock", "Sherlock (about 400 sites)", { type: "checkbox" }],
+    ["maigret_depth", "Maigret", { options: [["off", "Don’t use Maigret"], ["top", "Top 500 sites"], ["all", "All 10,000+ sites — much slower, more false hits"]], note: "The full list can take hours per username and is best left to an overnight Deep Scan." }]],
+  { sherlock: tl.sherlock, maigret_depth: maigretDepth });
+  p.append(el("h3", "Email tools"), el("p", "These send your email address to the sites or service they check. Switched off here, no scan uses them.", "hint"));
+  const fEmail = fields(p, [
+    ["userscanner", "user-scanner (about 150 sites)", { type: "checkbox", note: "Asks each site whether the email has an account there." }],
+    ["holehe", "Holehe (about 120 sites)", { type: "checkbox", note: "Checks sign-up and password-reset forms to see where the email is registered." }],
     ["hudson", "Hudson Rock: did a virus copy my passwords?", { type: "checkbox", note: "Your emails are sent to this security company, which may keep them." }],
     ["hibp_key", "Have I Been Pwned key (optional)", { type: "password", max: 100, note: d.settings.hibp ? "A key is saved. Leave empty to keep it." : "Without a key, the free XposedOrNot checks your emails." }]],
-  { auto: d.settings.auto, ...tl });
-  f.inputs.hibp_key.autocomplete = "off";
+  { userscanner: tl.userscanner, holehe: tl.holehe, hudson: tl.hudson });
+  fEmail.inputs.hibp_key.autocomplete = "off";
   const pg = d.settings.pages, rows = (v) => v.split(/[\n,;]/).map((x) => x.trim()).filter(Boolean);
   p.append(el("h3", incYou("Finding pages about you")));
   if (incPerson) p.append(el("p", `Only for ${d.targets.name}, except the search-engine keys. What is above this is the same for everyone. Words about them are in the Family tab.`, "hint"));
@@ -848,18 +853,18 @@ function incSettingsTab(d) {
     (has.ghunt ? (has.ghunt_signed_in ? " · GHunt signed in" : " · GHunt not signed in (see the README)") : ""), "hint"));
   const tools = el("div", undefined, "inc-bar");
   tools.append(incSmall("Save settings", async () => {
-    const v = f(), w = g(), e = eng(), search_keys = {};
+    const v = { ...fGen(), ...fUser(), ...fEmail() }, w = g(), e = eng(), search_keys = {};
     for (const name of ["serper", "brave", "tavily"]) if (e[name]) search_keys[name] = e[name];  // only what you typed; empty leaves a saved key as it is
     try {
       await post(incUrl("/settings"), { ...(Object.keys(search_keys).length ? { search_keys } : {}),
-        pages: { region: w.region, paid_first: e.paid_first, podcasts: w.podcasts, profile: w.profile ?? true, names: rows(w.names), words: rows(w.words || ""), sites: rows(w.sites) }, auto: v.auto, hibp_key: v.hibp_key || null, tools: { sherlock: v.sherlock, maigret: v.maigret, maigret_all: v.maigret_all, userscanner: v.userscanner, holehe: v.holehe, hudson: v.hudson } });
-      msg.textContent = "Saved."; msg.className = ""; f.inputs.hibp_key.value = eng.inputs.serper.value = eng.inputs.brave.value = eng.inputs.tavily.value = "";
+        pages: { region: w.region, paid_first: e.paid_first, podcasts: w.podcasts, profile: w.profile ?? true, names: rows(w.names), words: rows(w.words || ""), sites: rows(w.sites) }, auto: v.auto, hibp_key: v.hibp_key || null, tools: { sherlock: v.sherlock, maigret: v.maigret_depth !== "off", maigret_all: v.maigret_depth === "all", userscanner: v.userscanner, holehe: v.holehe, hudson: v.hudson } });
+      msg.textContent = "Saved."; msg.className = ""; fEmail.inputs.hibp_key.value = eng.inputs.serper.value = eng.inputs.brave.value = eng.inputs.tavily.value = "";
     } catch (err) { msg.textContent = err.message; msg.className = "error"; }
   }, "main"));
   for (const [name, label] of [["serper", "Serper"], ["brave", "Brave"], ["tavily", "Tavily"]]) if (sk[name]) {
-    tools.append(incSmall(`Remove ${label} key`, async () => { try { await post(incUrl("/settings"), { auto: f().auto, search_keys: { [name]: "" } }); await showAgain(); } catch (err) { msg.textContent = err.message; msg.className = "error"; } }));
+    tools.append(incSmall(`Remove ${label} key`, async () => { try { await post(incUrl("/settings"), { auto: fGen().auto, search_keys: { [name]: "" } }); await showAgain(); } catch (err) { msg.textContent = err.message; msg.className = "error"; } }));
   }
-  if (d.settings.hibp) tools.append(incSmall("Remove the leak-check key", async () => { try { await post(incUrl("/settings"), { auto: f().auto, hibp_key: "" }); await showAgain(); } catch (e) { msg.textContent = e.message; msg.className = "error"; } }));
+  if (d.settings.hibp) tools.append(incSmall("Remove the leak-check key", async () => { try { await post(incUrl("/settings"), { auto: fGen().auto, hibp_key: "" }); await showAgain(); } catch (e) { msg.textContent = e.message; msg.className = "error"; } }));
   p.append(tools, msg);
   return p;
 }

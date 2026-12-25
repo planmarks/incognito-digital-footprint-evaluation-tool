@@ -126,12 +126,19 @@ def call(path, body, seconds=180):
         seconds = min(seconds, until - time.time())
         if seconds < 0.5:
             raise Late("There was no time left.")
-    try:
-        r = httpx.post(CHECK + path, json=body, headers={"x-check-key": _key()}, timeout=seconds, trust_env=False)
-    except httpx.HTTPError as e:
-        if until and isinstance(e, httpx.ReadTimeout):
-            raise Late("There was no time left.")
-        raise Off("The online check helper is not running. Run the installer again, or restart the computer.")
+    backoff, r = (2, 8, 20), None
+    for attempt in range(3):  # a deep scan (no time cap) rides out a brief blip; a quick, time-boxed one fails fast
+        try:
+            r = httpx.post(CHECK + path, json=body, headers={"x-check-key": _key()}, timeout=seconds, trust_env=False)
+            break
+        except (httpx.ReadTimeout, httpx.WriteTimeout):  # the request itself stalled: only this check failed, the scan goes on
+            if until:
+                raise Late("There was no time left.")
+            raise files.Bad("The online check took too long and was stopped.")
+        except httpx.HTTPError:  # the helper was not reachable; retry a few times before giving the whole scan up
+            if until or attempt == 2 or _run["stop"]:
+                raise Off("The online check helper is not running. Run the installer again, or restart the computer.")
+            time.sleep(backoff[attempt])
     if r.status_code == 403:
         raise Off("The online check helper did not accept Incognito. Run the installer again.")
     if r.status_code != 200:
@@ -490,7 +497,34 @@ def start(chosen, browser=False, depth=""):
             raise files.Bad("Checks are running already.")
         _run.update(running=True, step="Starting", done=0, total=0, errors=[], started=time.time(), live={}, events=[], last=0, depth=depth, stop=False,
                     person=pid, name=name, parts=[{"id": p, "state": "waiting", "done": 0, "total": 0} for p in parts_])
+    _hold_awake()
     threading.Thread(target=_all, args=(parts_, browser, pid, depth), daemon=True).start()
+
+
+_awake = {"proc": None}  # a systemd-inhibit process that stops the computer sleeping in the middle of a scan the person left running
+
+
+def _hold_awake():
+    """Best effort: keep the computer awake while a scan runs, so an unattended deep scan is not frozen by sleep. No-op off Linux."""
+    p = _awake["proc"]
+    if p is not None and p.poll() is None:
+        return
+    try:
+        import subprocess
+        _awake["proc"] = subprocess.Popen(
+            ["systemd-inhibit", "--what=sleep:idle", "--who=Incognito", "--why=A scan is running", "--mode=block", "sleep", "infinity"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, ValueError):
+        _awake["proc"] = None  # no systemd-inhibit here: the scan still runs, the computer just may sleep
+
+
+def _release_awake():
+    p, _awake["proc"] = _awake["proc"], None
+    if p is not None and p.poll() is None:
+        try:
+            p.terminate()
+        except OSError:
+            pass
 
 
 def _step(text, add=0):
@@ -537,6 +571,19 @@ def _rest(p, key, todo, rows):
     old = {x[key]: x for x in (load()["results"].get(p) or {}).get("items", []) if key in x}
     _say(f"{'Stopped' if _run['stop'] else 'Time is up'}: {len(left)} of {len(todo)} left for the next scan")
     return {"items": rows + [old[x] for x in left if x in old], "left": left}
+
+
+def _checkpoint(p, key, todo, rows):
+    """Save a long part mid-flight (deep scan), so a crash, power cut or Stop keeps what finished and leaves the rest in
+    "left" for the next scan to pick up first. Same shape as _rest, but written after each item and without the "time is up" note."""
+    rows = [r for r in rows if r]
+    done = {r[key] for r in rows}
+    left = [x for x in todo if x not in done]
+    with files._lock:
+        d = load()
+        old = {x[key]: x for x in (d["results"].get(p) or {}).get("items", []) if key in x}
+        d["results"][p] = {"time": time.time(), "items": rows + [old[x] for x in left if x in old], "left": left}
+        _save(d)
 
 
 def _due(p, todo):
@@ -621,6 +668,9 @@ def _all(parts, browser=False, pid="", depth=""):
         _until.set(0.0)
         with _lock:
             _run.update(running=False, step="", parts=[p if p["state"] == "done" else {**p, "state": "skipped"} for p in _run["parts"]])
+            more = bool(_queue or _given)  # another person or browser results still to run: stay awake for them
+        if not more:
+            _release_awake()
         _person.reset(held)
         _next()
 
@@ -796,6 +846,7 @@ def old_copies(d):
 
 
 def _accounts(emails):
+    deep = _depth.get() == "deep"
     tools, inst = _tools(), installed() or {}
     more = tools["userscanner"] and inst.get("userscanner")
     more_holehe = tools.get("holehe") and inst.get("holehe")
@@ -842,6 +893,8 @@ def _accounts(emails):
             if a.get("found") is True:
                 _found(a["url"], "Your email shows here", a["site"], e, url=a["url"], again=bool(a.get("old")))
         _step("", 1)
+        if deep:
+            _checkpoint("accounts", "email", emails, rows)  # keep each finished email, in case a long scan is cut short
     return _rest("accounts", "email", emails, rows)
 
 
@@ -914,7 +967,8 @@ def _usernames(users):
         if u in before:
             checked = {**{k: v if "earlier" in v else v + ", earlier" for k, v in before[u].get("checked", {}).items()}, **checked}
         if use.get("sherlock") and have.get("sherlock"):
-            trim = bool(use.get("maigret") and have.get("maigret"))  # when Maigret also runs, leave the sites it covers to it
+            # trim Sherlock only when Maigret truly sweeps its whole catalogue; on top-500, the overlap map would skip sites Maigret never checked
+            trim = bool(use.get("maigret_all") and have.get("maigret"))
             _step(f"Looking for the username {u} with Sherlock ({'the sites Maigret does not cover' if trim else 'about 400 sites'})")
             try:
                 r = call("/sherlock", {"username": u, "trim": trim}, 960)
@@ -923,10 +977,11 @@ def _usernames(users):
             except files.Bad as e:
                 errors.append(f"Sherlock: {e}")
         if use.get("maigret") and have.get("maigret") and not _run["stop"]:
-            n = "over 10,000" if use.get("maigret_all") else "500"
+            full = bool(use.get("maigret_all"))
+            n = "over 10,000" if full else "500"
             _step(f"Looking for the username {u} with Maigret ({n} sites, this can take a while)")
             try:
-                r = call("/maigret", {"username": u, "all": bool(use.get("maigret_all"))}, 1860)
+                r = call("/maigret", {"username": u, "all": full}, 3660 if full else 1860)
                 add(r["sites"], "Maigret")
                 checked["Maigret"] = f"{n} sites"
             except files.Bad as e:
@@ -937,7 +992,10 @@ def _usernames(users):
         with ThreadPoolExecutor(3) as pool:
             rows = list(pool.map(lambda job: job[0].run(one, job[1]), [(copy_context(), u) for u in users]))
     else:
-        rows = [one(u) for u in users]
+        rows = []
+        for u in users:
+            rows.append(one(u))
+            _checkpoint("usernames", "username", users, rows)  # keep each finished username, in case a long scan is cut short
     return _rest("usernames", "username", users, [r for r in rows if r])
 
 

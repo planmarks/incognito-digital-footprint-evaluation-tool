@@ -121,17 +121,85 @@ def test_sherlock_only_excludes_what_maigret_covers():
     assert toolmap.sherlock_only({"sites": sherlock}, {"sites": maigret}) == ["Niche"]  # a "sites" wrapper is handled too
 
 
-def test_sherlock_is_trimmed_only_when_maigret_also_runs(c, clean, monkeypatch):  # noqa: F811
+def test_sherlock_is_trimmed_only_when_maigret_sweeps_everything(c, clean, monkeypatch):  # noqa: F811
     me(c, usernames=["kimo"], social={})
     asked = fake(monkeypatch)
+    scan(c, depth="deep")  # Maigret at its top 500 by default
+    assert not any(b.get("trim") for p, b in asked if p == "/sherlock")  # top-500: the overlap map would skip sites Maigret never checks, so Sherlock runs in full
+    asked.clear()
+    assert c.post("/api/incognito/settings", json={"tools": {"maigret": True, "maigret_all": True}}).status_code == 200
     scan(c, depth="deep")
     sher = [b for p, b in asked if p == "/sherlock"]
-    assert sher and all(b.get("trim") for b in sher)  # Maigret also runs -> Sherlock skips what it covers
+    assert sher and all(b.get("trim") for b in sher)  # all 10,000+ sites: Maigret covers its whole catalogue, so Sherlock skips it
     asked.clear()
     monkeypatch.setattr(inc, "installed", lambda: dict(EVERY, maigret=False))
     scan(c, depth="deep")
-    sher = [b for p, b in asked if p == "/sherlock"]
-    assert sher and not any(b.get("trim") for b in sher)  # Maigret not available -> Sherlock runs in full
+    assert not any(b.get("trim") for p, b in asked if p == "/sherlock")  # Maigret not available -> Sherlock runs in full
+
+
+def test_call_rides_out_a_blip_on_a_deep_scan_but_a_quick_one_fails_fast(monkeypatch):
+    import httpx
+    inc._run["stop"] = False
+    monkeypatch.setattr(inc, "_key", lambda: "k")
+    monkeypatch.setattr(inc.time, "sleep", lambda *_: None)  # no real backoff wait
+
+    class R:
+        status_code = 200
+
+        def json(self):
+            return {"ok": True}
+    n = {"deep": 0, "down": 0}
+
+    def flaky(url, **k):  # two connection blips, then it answers
+        n["deep"] += 1
+        if n["deep"] < 3:
+            raise httpx.ConnectError("blip")
+        return R()
+    monkeypatch.setattr(inc.httpx, "post", flaky)
+    inc._until.set(0.0)  # deep: no time cap
+    assert inc.call("/x", {}) == {"ok": True} and n["deep"] == 3  # retried the blips
+
+    def down(url, **k):
+        n["down"] += 1
+        raise httpx.ConnectError("down")
+    monkeypatch.setattr(inc.httpx, "post", down)
+    try:
+        inc.call("/x", {})
+        raise AssertionError("expected Off")
+    except inc.Off:
+        pass
+    assert n["down"] == 3  # gave up only after retries
+
+    inc._until.set(time.time() + 100)  # quick: time-boxed, no waiting on blips
+    try:
+        monkeypatch.setattr(inc.httpx, "post", lambda url, **k: (_ for _ in ()).throw(httpx.ReadTimeout("slow")))
+        inc.call("/x", {})
+        raise AssertionError("expected Late")
+    except inc.Late:
+        pass
+    finally:
+        inc._until.set(0.0)
+
+
+def test_deep_scan_keeps_finished_usernames_if_it_dies_partway(c, clean, monkeypatch):  # noqa: F811
+    me(c, usernames=["u1", "u2", "u3", "u4"], social={})
+
+    def call(path, body, seconds=180):
+        if path == "/username":
+            u = body["username"]
+            if u == "u3":
+                raise inc.Off("the helper went away")  # a sustained outage mid-scan
+            return {"sites": [{"site": "GitHub", "url": f"https://github.com/{u}", "found": True}], "by_hand": []}
+        return {"/tools": EVERY, "/pwned-range": {}, "/email-breaches": {"source": "X", "breaches": []}, "/stealers": {"computers": []}, "/email-accounts": {"accounts": []},
+                "/user-scanner": {"checked": 0, "unsure": 0, "left_out": 0, "sites": []}, "/holehe": {"checked": 0, "sites": []},
+                "/sherlock": {"checked": 0, "sites": []}, "/maigret": {"sites": []}, "/google": {"found": False}, "/mentions": {"results": []}}.get(path, {})
+    monkeypatch.setattr(inc, "call", call)
+    monkeypatch.setattr(inc, "GAP", 0)
+    scan(c, depth="deep")
+    uns = inc.load()["results"]["usernames"]
+    items = {x["username"] for x in uns["items"]}
+    assert {"u1", "u2"} <= items  # the two finished before the outage were checkpointed to disk
+    assert "u3" in uns.get("left", []) and "u4" in uns.get("left", [])  # the rest are left for the next scan to do first
 
 
 def test_holehe_adds_email_traces_without_duplicating(c, clean, monkeypatch):  # noqa: F811
