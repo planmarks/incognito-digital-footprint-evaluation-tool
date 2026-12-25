@@ -57,6 +57,14 @@ def test_letter_text(kim):
     assert write(kim, kind="erase", show=[]).json()["body"].count("@") == 0
 
 
+def test_removal_request_remembers_the_finding(kim):  # a "Request removal" from a page or account keeps the finding key, so the dashboard can close it later
+    r = kim.post("/api/incognito/letter/sent", json={"kind": "erase", "name": "example.com", "found": "https://example.com/kim", "about": "page/https://example.com/kim"})
+    assert r.status_code == 200
+    bid = r.json()["id"]
+    ask = next(a for a in kim.get("/api/incognito").json()["asks"] if a["id"] == bid)
+    assert ask["about"] == "page/https://example.com/kim" and ask["status"] == "asked" and ask["found"] == "https://example.com/kim"
+
+
 def test_months():
     at = lambda *a: datetime(*a, 12).timestamp()  # noqa: E731
     assert letters.months(at(2027, 1, 31), 1) == at(2027, 2, 28) and letters.months(at(2026, 12, 5), 1) == at(2027, 1, 5) and letters.months(at(2026, 11, 30), 3) == at(2027, 2, 28)

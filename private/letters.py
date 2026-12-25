@@ -64,7 +64,7 @@ def brokers():
 
 def asks():
     """Letters to anyone who is not in the list of data brokers, in the same shape as a broker. status: "asked" or "done"."""
-    return [{"kind": "Website", "where": "", "removal": "", "search": "", "note": "", **b, "id": i, "own": True, "site": "https://" + b["host"] if b["host"] else "",
+    return [{"kind": "Website", "where": "", "removal": "", "search": "", "note": "", "about": "", **b, "id": i, "own": True, "site": "https://" + b["host"] if b["host"] else "",
              "more": bool(b.get("more")), "to": b.get("to", ""), **stage(b)} for i, b in inc.load()["asks"].items()]
 
 
@@ -92,7 +92,7 @@ def whom(name):
     return host or name, host
 
 
-def sent(bid, kind, to="", now=None, name="", found="", leak="", lang="", show=None, copy=""):
+def sent(bid, kind, to="", now=None, name="", found="", leak="", lang="", show=None, copy="", about_key=""):
     """You sent it: the clock starts. Without a company's id it is a letter to a website, which gets its own place in the list."""
     if kind not in KINDS or (not bid and kind not in ("erase", "access")):
         raise files.Bad("Unknown company or letter.")
@@ -114,7 +114,7 @@ def sent(bid, kind, to="", now=None, name="", found="", leak="", lang="", show=N
                     raise files.Bad("There are 300 letters in the list. Delete old ones first.")
                 bid = "w" + secrets.token_hex(5)
                 d["asks"][bid] = {"name": title, "host": host, "status": "", "time": now, "letters": [], "found": about, "leak": leak, "copy": copy,
-                                  "lang": lang if lang in LABELS else "", "show": show}
+                                  "lang": lang if lang in LABELS else "", "show": show, "about": about_key[:200]}
         b = _firm(d, bid)
         if b.get("engine") and kind != "complain":
             raise files.Bad("Use the search engine's form for this.")

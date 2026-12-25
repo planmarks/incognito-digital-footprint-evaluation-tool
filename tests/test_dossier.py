@@ -83,6 +83,17 @@ def test_devices_on_the_map(full):  # the MAC addresses from More details, and t
     assert ("me", "home") in edges and all(("home", n["id"]) in edges for n in g["nodes"] if n["kind"] == "device")
 
 
+def test_brokers_on_the_map(full):  # data brokers that have your data ("found") or that you have written to ("asked") show on the map, tied to you
+    full.post("/api/incognito/broker", json={"id": "acxiom", "status": "found"})
+    full.post("/api/incognito/broker", json={"id": "pipl", "status": "asked"})
+    full.post("/api/incognito/broker", json={"id": "spokeo", "status": "none"})  # nothing found: left off the map
+    g = full.get("/api/incognito").json()["dossier"]
+    brokers = {n["id"] for n in g["nodes"] if n["kind"] == "broker"}
+    assert "broker:acxiom" in brokers and "broker:pipl" in brokers and "broker:spokeo" not in brokers
+    edges = {(e["a"], e["b"]) for e in g["edges"]} | {(e["b"], e["a"]) for e in g["edges"]}
+    assert ("me", "broker:acxiom") in edges and ("me", "broker:pipl") in edges
+
+
 def test_connections(full):
     g = full.get("/api/incognito").json()["dossier"]
     edges = {(e["a"], e["b"]): e["why"] for e in g["edges"]}

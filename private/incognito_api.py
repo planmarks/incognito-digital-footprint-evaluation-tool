@@ -312,11 +312,12 @@ def incognito_letter(b: Letter):
 
 class Sent(Letter):
     to: str = Field("", max_length=200)
+    about: str = Field("", max_length=200)  # the finding this removal request is about, so the dashboard can close it
 
 
 @api.post("/incognito/letter/sent")
 def incognito_letter_sent(b: Sent):
-    return {"ok": True, "id": letters.sent(b.id, b.kind, b.to, None, b.name, b.found, b.leak, b.lang, b.show, b.copy_of)}
+    return {"ok": True, "id": letters.sent(b.id, b.kind, b.to, None, b.name, b.found, b.leak, b.lang, b.show, b.copy_of, b.about)}
 
 
 class Settle(BaseModel):

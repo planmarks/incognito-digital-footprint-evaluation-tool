@@ -389,10 +389,11 @@ def graph(d, t=None):
             if g is not f and "/" in u and u in said:
                 link(f["key"], g["key"], f"the profile at {f['title']} links to it")
     dev_nodes = _devices(d, link)  # the home network and the MAC addresses in your details
+    broker_nodes = _brokers(link)  # data brokers that have your data or that you are waiting on
     st = d.get("state", {})
     nodes = [{"id": "me", "kind": "me", "title": t["name"] or "You", "mark": "me"}, *({**i, "mark": "me"} for i in ids.values()),
              *({"id": f["key"], "kind": "sender" if f.get("mail") else f["kind"], "state": st.get(f["key"], ""), **{k: f.get(k, "") for k in ("title", "sub", "url", "mark", "date", "host")}, "shows": f.get("shows", [])} for f in rows),
-             *dev_nodes]
+             *dev_nodes, *broker_nodes]
     return {"nodes": nodes, "edges": [{"a": a, "b": b, "why": w} for (a, b), w in edges.items()], "more": more}
 
 
@@ -419,6 +420,16 @@ def _devices(d, link):
     for mac, info in devs.items():
         out.append({"id": "device:" + mac, "kind": "device", "title": info["title"], "mark": "me", "sub": mac, "mine": info["mine"]})
         link("home", "device:" + mac, "")
+    return out
+
+
+def _brokers(link):
+    """Data brokers that have your data ("found") or that you have written to and are waiting on ("asked"), each tied to you."""
+    out = []
+    for b in inc.brokers():
+        if b.get("status") in ("found", "asked"):
+            out.append({"id": "broker:" + b["id"], "kind": "broker", "title": b["name"], "mark": "me", "sub": inc.STATUS.get(b["status"], ""), "broker": b["status"]})
+            link("me", "broker:" + b["id"], "")
     return out
 
 

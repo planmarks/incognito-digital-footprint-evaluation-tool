@@ -20,7 +20,7 @@ async function ltrAll(rows) {  // one company after another
 }
 const ltrLeak = (name, domain) => (/^([a-z0-9-]+\.)+[a-z][a-z0-9-]+$/i.test(domain || "") ? [incSmall("Ask what leaked", () => ltrWrite("access", null, { leak: name }))] : []);  // a list of many leaks has no company to ask
 // b: the company, or nothing for a letter to any website (name), about a leak (leak) or to the Internet Archive about a page (copy)
-async function ltrWrite(kind, b, { found = b?.found || "", count = "", leak = "", copy = "", name = "" } = {}) {
+async function ltrWrite(kind, b, { found = b?.found || "", count = "", leak = "", copy = "", name = "", about = "" } = {}) {
   if (!b && !name && found) try { name = new URL(found.trim().split("\n")[0]).hostname.replace(/^www\./, ""); } catch { /* not an address: you write it */ }
   let d, show = null, lang = "", no = 0, skip = false;
   const ask = () => post(incUrl("/letter"), { kind, id: b?.id || "", lang, show, found, leak, copy_of: copy, name });
@@ -80,7 +80,7 @@ async function ltrWrite(kind, b, { found = b?.found || "", count = "", leak = ""
     return () => ({ to: to.value.trim(), name: firm.value.trim() });
   }, async (read) => {
     const x = read();
-    await post(incUrl("/letter/sent"), { id: b?.id || "", kind, to: kind === "complain" ? "" : x.to, name: x.name, found, leak, copy_of: copy, lang: d.lang, show: d.choices.filter((c) => c.on).map((c) => c.value) });
+    await post(incUrl("/letter/sent"), { id: b?.id || "", kind, to: kind === "complain" ? "" : x.to, name: x.name, found, leak, copy_of: copy, about, lang: d.lang, show: d.choices.filter((c) => c.on).map((c) => c.value) });
     return true;
   });
   if (done) await ltrFresh();

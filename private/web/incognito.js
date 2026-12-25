@@ -33,7 +33,7 @@ async function showIncognito() {
   const home = mine ? hhPanel() : null;
   const charts = incCharts(d), stats = el("div", undefined, "stats-head"); stats.id = "inc-stats"; stats.hidden = !charts; stats.append(vwTitle("Statistics", incYou("Your privacy in depth")));
   box.replaceChildren(
-    vwPage("dashboard", vwTop(d, "dashboard"), el("hr"), incTiles(d, "dashboard"), stats, charts),
+    vwPage("dashboard", vwTop(d, "dashboard"), el("hr"), incTiles(d, "dashboard"), incRemovals(d), stats, charts),
     vwPage("scan", vwTop(d, "scan"), state, incLive.box, incTiles(d, "scan"), vwTitle("Review results", "Mark results accordingly"), incCollapseAll(), ...INC_ORDER.filter((k) => d.parts[k]).map((k) => incPart(k, d.parts[k], d.results[k], d)), mbxPanel(d), nwsPanel()),
     vwPage("tools", vwTitle("Extra tools", "Find more results"), home, mine && cmpPanel(), incBrokers(d), dlsPanel(d), ltrPanel(d)),
     vwPage("dossier", dossier));
@@ -273,7 +273,7 @@ function incTiles(d, page) {
   const acctVal = page === "scan" ? s.accounts_now : s.accounts_sure;  // scan: found in this scan; dashboard: only the ones you marked correct
   const acctSub = page === "scan" ? "found in this scan" : "you marked correct";
   const count = (st) => b.filter((x) => x.status === st).length;
-  const box = el("div", undefined, "inc-tiles");
+  const box = el("div", undefined, "inc-tiles"); box.dataset.page = page || "";  // a refresh re-renders with the same page meaning
   const tile = (k, label, v, sub, { done = true, bad = false, hot = false, badge = null, trend = [], quiet = false, open, graph = null, peak = null }) => {
     const t = el("button", undefined, "inc-tile"), head = el("span", undefined, "lab"), change = trend.length > 1 ? trend[trend.length - 1] - trend[trend.length - 2] : 0;
     t.type = "button"; t.dataset.k = k; t.onclick = open;
@@ -430,6 +430,48 @@ function incStack(d) {  // one bar, a segment per status, with a legend: never c
   }
   box.append(bar, key);
   return box;
+}
+
+// ---------- removal requests: one tile per open GDPR request (a data broker, or a page/account you asked a site to delete)
+
+function incRemovals(d) {
+  const reqs = [...d.brokers.filter((b) => b.status === "asked"), ...d.asks.filter((b) => b.status === "asked" && !b.engine)]
+    .sort((a, b) => (a.due || 9e12) - (b.due || 9e12));
+  const sec = el("section", undefined, "inc-removals-sec"); sec.id = "inc-removals"; sec.hidden = !reqs.length;
+  sec.append(vwTitle("Removal requests", "Time since you requested data removal"));
+  const grid = el("div", undefined, "inc-removals-grid");
+  for (const b of reqs) grid.append(incRemovalTile(b));
+  sec.append(grid);
+  return sec;
+}
+function incRemovalTile(b) {
+  const isBroker = !b.own, tile = el("div", undefined, "inc-removal");
+  let host = b.host || ""; if (!host && b.site) try { host = new URL(b.site).hostname.replace(/^www\./, ""); } catch { /* keep name only */ }
+  tile.append(el("b", b.name)); if (host && host.toLowerCase() !== (b.name || "").toLowerCase()) tile.append(el("small", host, "hint"));
+  const days = b.due ? Math.max(0, Math.ceil((b.due - Date.now() / 1000) / 86400)) : 0;
+  tile.append(el("div", String(days), "inc-removal-num" + (b.late ? " hot" : "")), el("small", "Days until legal action", "hint"));
+  const take = btn("Take action", () => ltrWrite(b.next || "remind", b), "small");
+  take.disabled = !b.late; take.title = b.late ? "They have not answered in time. Send the next step." : "Clickable once the month they have to answer has passed.";
+  const acts = el("div", undefined, "inc-bar"); acts.append(take, incRemovalRemoved(b, isBroker));
+  tile.append(acts);
+  return tile;
+}
+function incRemovalRemoved(b, isBroker) {  // marks everything removed; first turns into "Undo" for 3 seconds to catch a false click
+  const btnEl = incSmall("Removed", null); let timer = null;
+  const commit = async () => {
+    try {
+      if (isBroker) await post(incUrl("/broker"), { id: b.id, status: "removed" });
+      else if (b.about) await post(incUrl("/mark"), { keys: [b.about], value: "gone" });
+      else await post(incUrl("/letter/settle"), { id: b.id, what: "done" });
+      await dosFresh();
+    } catch (e) { await question({ title: "Not saved", text: e.message, ok: "OK" }); btnEl.textContent = "Removed"; btnEl.classList.remove("undo"); }
+  };
+  btnEl.onclick = () => {
+    if (timer) { clearTimeout(timer); timer = null; btnEl.textContent = "Removed"; btnEl.classList.remove("undo"); return; }
+    btnEl.textContent = "Undo"; btnEl.classList.add("undo");
+    timer = setTimeout(() => { timer = null; commit(); }, 3000);
+  };
+  return btnEl;
 }
 
 // ---------- the findings, one panel per check
