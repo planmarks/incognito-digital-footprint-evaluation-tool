@@ -196,7 +196,7 @@ def findings(d, t):
             by = ["name:" + t["name"]] if t["name"] else ["email:" + e for e in t["emails"][:1]]
         if x["sure"] or marks.get("account/" + u):
             f = add("account", u, by, title=x["name"] or x["host"], url=u, host=x["host"], info={}, sub=f"Wrote to you from {x['first'][:4]} to {x['last'][:4]}" + (f"; with {', '.join(told['account/' + u])}" if told.get("account/" + u) else ""))
-            f["last"], f["named"] = x["last"], [n.lower() for n in x.get("users", [])]
+            f["last"], f["named"], f["mail"] = x["last"], [n.lower() for n in x.get("users", [])], True  # a company that emailed you: its own kind on the map
     ids = _ids(t)
     for x in items("mentions"):
         q = x["query"].lower()
@@ -362,7 +362,7 @@ def graph(d, t=None):
             if g is not f and "/" in u and u in said:
                 link(f["key"], g["key"], f"the profile at {f['title']} links to it")
     nodes = [{"id": "me", "kind": "me", "title": t["name"] or "You", "mark": "me"}, *({**i, "mark": "me"} for i in ids.values()),
-             *({"id": f["key"], **{k: f.get(k, "") for k in ("kind", "title", "sub", "url", "mark", "date", "host")}, "shows": f.get("shows", [])} for f in rows)]
+             *({"id": f["key"], "kind": "sender" if f.get("mail") else f["kind"], **{k: f.get(k, "") for k in ("title", "sub", "url", "mark", "date", "host")}, "shows": f.get("shows", [])} for f in rows)]
     return {"nodes": nodes, "edges": [{"a": a, "b": b, "why": w} for (a, b), w in edges.items()], "more": more}
 
 

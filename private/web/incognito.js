@@ -272,12 +272,13 @@ function incTiles(d) {
   const s = d.summary, h = d.history, r = d.results, b = d.brokers;
   const count = (st) => b.filter((x) => x.status === st).length;
   const box = el("div", undefined, "inc-tiles");
-  const tile = (k, label, v, sub, { done = true, bad = false, hot = false, badge = null, trend = [], quiet = false, open, graph = null }) => {
+  const tile = (k, label, v, sub, { done = true, bad = false, hot = false, badge = null, trend = [], quiet = false, open, graph = null, peak = null }) => {
     const t = el("button", undefined, "inc-tile"), head = el("span", undefined, "lab"), change = trend.length > 1 ? trend[trend.length - 1] - trend[trend.length - 2] : 0;
     t.type = "button"; t.dataset.k = k; t.onclick = open;
     head.append(incYou(label), ...(badge ? [badge] : []));
     t.append(head, el("span", done ? incNum(v) : "–", "val" + (done && hot && v ? " hot" : "")), el("span", done ? incYou(String(sub)) : "Not checked yet", "sub"));
-    if (change) t.title = `${Math.abs(change)} ${change > 0 ? "more" : "fewer"} than in the check before`;
+    if (peak !== null) t.title = `The most found so far. The last scan found ${incNum(peak)}.`;
+    else if (change) t.title = `${Math.abs(change)} ${change > 0 ? "more" : "fewer"} than in the check before`;
     t.append(graph || incSpark(trend, quiet ? "quiet" : bad && change > 0 ? "hot" : ""));
     box.append(t);
   };
@@ -291,7 +292,8 @@ function incTiles(d) {
   ]) {
     if (/^(passwords|stealers)$/.test(k) && !d.parts[k]) continue;
     const at = k === "usernames" && !r.usernames ? "accounts" : k, done = !!r[at], key = { usernames: "accounts", mentions: "pages" }[k] || k;
-    tile(k, label, v, sub, { done, bad, hot: /^(passwords|stealers)$/.test(k), badge: bad && done ? incBadge(v ? "bad" : "good", v ? "Take action" : "Clear") : null, trend: done ? h.map((x) => x[key] ?? 0) : [], quiet: k === "mentions" && !s.pages_new, open: () => incOpen(at) });
+    const trend = done ? h.map((x) => x[key] ?? 0) : [], top = done ? Math.max(v || 0, ...trend) : v;  // the most ever found, so a flaky re-scan never lowers it
+    tile(k, label, top, sub, { done, bad, hot: /^(passwords|stealers)$/.test(k), badge: bad && done ? incBadge(top ? "bad" : "good", top ? "Take action" : "Clear") : null, trend, peak: top > (v || 0) ? v || 0 : null, quiet: k === "mentions" && !s.pages_new, open: () => incOpen(at) });
   }
   // brokers are tracked by hand, so they have no trend over time: a proportion bar instead of a line
   const open = count("found") + count("asked");
