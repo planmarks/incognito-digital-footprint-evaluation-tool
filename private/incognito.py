@@ -126,8 +126,8 @@ def call(path, body, seconds=180):
         seconds = min(seconds, until - time.time())
         if seconds < 0.5:
             raise Late("There was no time left.")
-    backoff, r = (2, 8, 20), None
-    for attempt in range(3):  # a deep scan (no time cap) rides out a brief blip; a quick, time-boxed one fails fast
+    backoff, tries, r = (2, 8, 20), 3 if _depth.get() == "deep" else 1, None  # only a long deep scan waits out a blip; one-off calls fail fast
+    for attempt in range(tries):
         try:
             r = httpx.post(CHECK + path, json=body, headers={"x-check-key": _key()}, timeout=seconds, trust_env=False)
             break
@@ -135,8 +135,8 @@ def call(path, body, seconds=180):
             if until:
                 raise Late("There was no time left.")
             raise files.Bad("The online check took too long and was stopped.")
-        except httpx.HTTPError:  # the helper was not reachable; retry a few times before giving the whole scan up
-            if until or attempt == 2 or _run["stop"]:
+        except httpx.HTTPError:  # the helper was not reachable; a deep scan retries before giving the whole scan up
+            if attempt + 1 >= tries or _run["stop"]:
                 raise Off("The online check helper is not running. Run the installer again, or restart the computer.")
             time.sleep(backoff[attempt])
     if r.status_code == 403:

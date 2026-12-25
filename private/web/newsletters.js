@@ -67,8 +67,8 @@ async function nwsSend(all, who) {  // -> how many are in the list now
 }
 
 // ---------- the panel
-const NWS_LISTS = [["", "Not decided"], ["unwanted", "Unwanted"], ["keep", "Keep"], ["done", "Unsubscribed"]];
-const nwsIn = (x) => (x.tag === "unwanted" && x.done ? "done" : x.tag);
+const NWS_LISTS = [["", "Not decided"], ["unwanted", "Unwanted"], ["stuck", "Couldn’t"], ["keep", "Keep"], ["done", "Unsubscribed"]];
+const nwsIn = (x) => (x.tag === "unwanted" && x.done ? "done" : x.tag === "unwanted" && x.fail ? "stuck" : x.tag);
 function nwsPanel() {
   nws.box = el("section", undefined, "panel hh nws"); nws.box.id = "inc-subs";
   if (nws.who !== incPerson) Object.assign(nws, { who: incPerson, d: null, show: "", q: "", to: "", more: 30, note: nws.busy ? nws.note : "", bad: false });
@@ -131,17 +131,18 @@ function nwsDraw() {
     pick.value = nws.to; pick.onchange = () => { nws.to = pick.value; nws.more = 30; fill(); }; tools.append(pick);
   }
   tools.append(each); box.append(chips);
-  if (nws.show === "unwanted") box.append(el("p", "Senders marked “automatic” are left with the button above. The others want you to open their page or send a mail: do that, then press I did it.", "hint inc-src"));
+  if (nws.show === "unwanted") box.append(el("p", "Senders marked “automatic” are left with the button above. The others open their page or send a mail: do that, then press “I did it”. A mail unsubscribe works once you send it — any link inside it is only a backup. If a page is dead or will not load, or a mail bounces, press “Didn’t work” and it moves to Couldn’t.", "hint inc-src"));
   if (!nws.show) box.append(el("p", "Do not unsubscribe from senders you never dealt with: it tells them that somebody reads your address. Mark those as spam in your mail program.", "hint inc-src"));
+  if (nws.show === "stuck") box.append(el("p", "You tried these and they did not work — a dead link, a bounce, or no confirmation. Try the link again later, or leave them: a sender that never writes again is already gone, and the bell brings back any that start writing again. “Undo” puts one back under Unwanted.", "hint inc-src"));
   if (nws.show === "done") box.append(el("p", "They have 10 days to stop. If you read a newer mailbox file and they still write, they are back under Unwanted.", "hint inc-src"));
   box.append(tools, list, foot); fill();
 }
 // ---------- in the statistics
-const NWS_SHOWN = [["open", "Not decided", "st-none-yet"], ["unwanted", "Unwanted", "st-found"], ["done", "Unsubscribed", "st-asked"], ["keep", "Keep", "st-none"]];  // red never next to green
+const NWS_SHOWN = [["open", "Not decided", "st-none-yet"], ["unwanted", "Unwanted", "st-found"], ["stuck", "Couldn’t", "st-stuck"], ["done", "Unsubscribed", "st-asked"], ["keep", "Keep", "st-none"]];  // red never next to green
 function nwsChart(n) {
   const body = el("div"), total = el("p", undefined, "nws-total"), key = el("div", undefined, "inc-key two"), bar = el("div", undefined, "inc-stack");
   total.append(el("strong", incNum(n.total)), " Total");
-  for (const k of ["open", "keep", "unwanted", "done"]) { const [, name, cls] = NWS_SHOWN.find((x) => x[0] === k), x = el("span"); x.append(el("i", undefined, cls), name, el("b", incNum(n[k]))); key.append(x); }
+  for (const k of ["open", "keep", "unwanted", "stuck", "done"]) { const [, name, cls] = NWS_SHOWN.find((x) => x[0] === k), x = el("span"); x.append(el("i", undefined, cls), name, el("b", incNum(n[k]))); key.append(x); }
   for (const [k, name, cls] of NWS_SHOWN) if (n[k]) { const seg = incTip(el("span", undefined, cls), `${name}: ${incNum(n[k])} of ${incNum(n.total)}`); seg.style.flexGrow = n[k]; bar.append(seg); }
   body.append(total, key, bar, btn("Go to Newsletters", () => vwTo("scan", "inc-subs"), "link"));
   const f = incChart("Newsletters", incYou("Mailing lists you are in").replace("you are", incPerson ? incFirst() + " is" : "you are"), body);
@@ -149,7 +150,7 @@ function nwsChart(n) {
   return f;
 }
 function nwsCount() {  // the statistics follow each tag
-  const n = { total: nws.d.items.length, keep: 0, unwanted: 0, done: 0, open: 0 };
+  const n = { total: nws.d.items.length, keep: 0, unwanted: 0, stuck: 0, done: 0, open: 0 };
   for (const x of nws.d.items) n[nwsIn(x) || "open"]++;
   if (dos.d) dos.d.subs = n;
   const old = $("nws-chart");
@@ -161,18 +162,19 @@ function nwsRow(x, count) {
   t.append(el("small", [x.name ? x.sender : "", hhMany(incNum(x.n), "mail").replace(/^1 mails$/, "1 mail"), `last ${incDate(x.last)}`, x.to && `to ${x.to}`].filter(Boolean).join(" · ")));
   if (x.subject) t.append(el("small", `“${x.subject.slice(0, 120)}”`));
   if (x.again) t.append(el("small", "Still wrote more than 10 days after you unsubscribed", "hh-bad"));
-  if (x.fail) t.append(el("small", `Automatic did not work: ${x.fail}`, "hh-bad"));
+  if (x.fail) t.append(el("small", `Couldn’t unsubscribe: ${x.fail}`, "hh-bad"));
   if (x.forged) t.append(el("small", "The mail server could not prove who sent this, so it is not done automatically", "hh-bad"));
-  const did = (yes) => incSmall(yes ? "I did it" : "Undo", async () => { try { await post(incUrl("/subs/done"), { ids: [x.id], done: yes }); await nwsLoad(); } catch (e) { await question({ title: "Not saved", text: e.message, ok: "OK" }); } });
+  const act = (outcome, label) => incSmall(label, async () => { try { await post(incUrl("/subs/done"), { ids: [x.id], outcome }); await nwsLoad(); } catch (e) { await question({ title: "Not saved", text: e.message, ok: "OK" }); } });
   const draw = () => {
     acts.replaceChildren();
-    if (at === "done") { t.append(el("small", `Unsubscribed ${NWS_WAY[x.how] || ""} on ${dosDay(x.done)}`.replace("automatic", "automatically"))); acts.append(did(false)); return; }
+    if (at === "done") { t.append(el("small", `Unsubscribed ${NWS_WAY[x.how] || ""} on ${dosDay(x.done)}`.replace("automatic", "automatically"))); acts.append(act("", "Undo")); return; }
     if (x.tag === "keep") return;
     if (x.way === "auto") { const b = incSmall("Unsubscribe", () => nwsLeave([x])); b.title = `Automatic: asks ${x.goes} to stop`; b.disabled = nws.busy; acts.append(b); return; }
     const a = incLink(x.way === "page" ? "Unsubscribe on their page" : "Write the mail", x.way === "page" ? x.link : x.mail);
-    a.title = x.way === "page" ? `Opens ${x.goes}` : `Opens your mail program.${x.to ? ` Send it from ${x.to}.` : ""}`;
+    a.title = x.way === "page" ? `Opens ${x.goes}` : `Opens your mail program. Send it as it is${x.to ? ` from ${x.to}` : ""}; any link in it is only a backup.`;
     if (x.way === "mail") a.removeAttribute("target");
-    acts.append(a); if (x.tag === "unwanted") acts.append(did(true));
+    acts.append(a);
+    if (x.tag === "unwanted") { acts.append(act("done", "I did it")); acts.append(at === "stuck" ? act("", "Undo") : act("failed", "Didn’t work")); }
   };
   for (const [k, name, cls] of at === "done" ? [] : [["keep", "Keep", "yes"], ["unwanted", "Unwanted", "no"]]) {
     const b = btn(name, async () => {

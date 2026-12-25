@@ -481,7 +481,7 @@ class SubTag(BaseModel):
 
 class SubDone(BaseModel):
     ids: SubIds
-    done: bool
+    outcome: Literal["", "done", "failed"]
 
 
 class SubLeave(BaseModel):
@@ -506,7 +506,7 @@ def subs_tag(b: SubTag):
 
 @api.post("/incognito/subs/done")
 def subs_done(b: SubDone):
-    newsletters.done(b.ids, b.done)
+    newsletters.done(b.ids, b.outcome)
     return {"ok": True}
 
 

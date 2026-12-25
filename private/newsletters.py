@@ -100,11 +100,17 @@ def state():
 
 
 def counts():
-    """For the statistics. unwanted: still to leave; done: left, and they have not written again since."""
-    n = {"total": 0, "keep": 0, "unwanted": 0, "done": 0, "open": 0}
+    """For the statistics. unwanted: still to leave; stuck: you tried and it did not work; done: left, and not written again since."""
+    n = {"total": 0, "keep": 0, "unwanted": 0, "stuck": 0, "done": 0, "open": 0}
     for x in biz._load(_file(), {}).values():
         n["total"] += 1
-        n["done" if x.get("tag") == "unwanted" and x.get("done") and not _again(x) else x.get("tag") or "open"] += 1
+        if x.get("tag") == "unwanted" and x.get("done") and not _again(x):
+            k = "done"
+        elif x.get("tag") == "unwanted" and x.get("fail"):
+            k = "stuck"  # the automatic request failed, or you said the page or mail did not work
+        else:
+            k = x.get("tag") or "open"
+        n[k] += 1
     return n
 
 
@@ -129,13 +135,19 @@ def tag(ids, value):
     _change(ids, one)
 
 
-def done(ids, yes):
-    """You unsubscribed on their page or by mail, or take that back."""
+def done(ids, outcome):
+    """You unsubscribed (done), tried their page or mail and it did not work (failed), or take either back ("")."""
+    if outcome not in ("", "done", "failed"):
+        raise files.Bad("Choose an outcome.")
+
     def one(x):
-        x.pop("done", None)
-        x.pop("how", None)
-        if yes:
-            x.update(tag="unwanted", done=time.time(), how=_way(x) if _way(x) != "auto" else "page")
+        way = _way(x)  # read the route before clearing, so "how" names the one you used
+        for f in ("done", "how", "fail"):
+            x.pop(f, None)
+        if outcome == "done":
+            x.update(tag="unwanted", done=time.time(), how=way if way != "auto" else "page")
+        elif outcome == "failed":
+            x.update(tag="unwanted", fail="You said this did not work")
     _change(ids, one)
 
 

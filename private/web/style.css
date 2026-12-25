@@ -184,7 +184,7 @@ nav button.cog, button.bell-btn { width:42px; padding:0; }
 .inc-key i { flex:none; width:10px; height:10px; border-radius:3px; }
 .inc-key:not(.two) i { width:22px; }
 .nws-total { margin:-6px 0 10px; font-size:14px; color:var(--soft); } .nws-total strong { font-size:23px; color:var(--ink); }
-.st-none-yet { background:var(--off); } .st-none { background:var(--good-fill); } .st-found { background:var(--red); } .st-asked { background:var(--bar); }
+.st-none-yet { background:var(--off); } .st-none { background:var(--good-fill); } .st-found { background:var(--red); } .st-asked { background:var(--bar); } .st-stuck { background:var(--warn); }
 .st-removed { background:repeating-linear-gradient(135deg, var(--good-fill) 0 4px, color-mix(in srgb, var(--good-fill) 40%, var(--card)) 4px 7px); }
 .inc-tip { position:fixed; z-index:30; pointer-events:none; max-width:min(420px, 90vw); padding:6px 12px; border-radius:10px; font-size:14px; }
 

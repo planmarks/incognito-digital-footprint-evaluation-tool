@@ -156,28 +156,41 @@ def test_call_rides_out_a_blip_on_a_deep_scan_but_a_quick_one_fails_fast(monkeyp
             raise httpx.ConnectError("blip")
         return R()
     monkeypatch.setattr(inc.httpx, "post", flaky)
-    inc._until.set(0.0)  # deep: no time cap
-    assert inc.call("/x", {}) == {"ok": True} and n["deep"] == 3  # retried the blips
-
-    def down(url, **k):
-        n["down"] += 1
-        raise httpx.ConnectError("down")
-    monkeypatch.setattr(inc.httpx, "post", down)
+    inc._depth.set("deep")
+    inc._until.set(0.0)  # a deep scan: no time cap
     try:
-        inc.call("/x", {})
-        raise AssertionError("expected Off")
-    except inc.Off:
-        pass
-    assert n["down"] == 3  # gave up only after retries
+        assert inc.call("/x", {}) == {"ok": True} and n["deep"] == 3  # rode out the blips
 
-    inc._until.set(time.time() + 100)  # quick: time-boxed, no waiting on blips
-    try:
+        def down(url, **k):
+            n["down"] += 1
+            raise httpx.ConnectError("down")
+        monkeypatch.setattr(inc.httpx, "post", down)
+        try:
+            inc.call("/x", {})
+            raise AssertionError("expected Off")
+        except inc.Off:
+            pass
+        assert n["down"] == 3  # gave up only after its retries
+
+        inc._depth.set("")  # a one-off call outside any scan (e.g. the dashboard asking which tools are installed) must not wait
+        n["down"] = 0
+        try:
+            inc.call("/x", {})
+            raise AssertionError("expected Off")
+        except inc.Off:
+            pass
+        assert n["down"] == 1  # one try, no backoff wait
+
+        inc._depth.set("quick")
+        inc._until.set(time.time() + 100)  # quick: time-boxed, no waiting on blips
         monkeypatch.setattr(inc.httpx, "post", lambda url, **k: (_ for _ in ()).throw(httpx.ReadTimeout("slow")))
-        inc.call("/x", {})
-        raise AssertionError("expected Late")
-    except inc.Late:
-        pass
+        try:
+            inc.call("/x", {})
+            raise AssertionError("expected Late")
+        except inc.Late:
+            pass
     finally:
+        inc._depth.set("")
         inc._until.set(0.0)
 
 

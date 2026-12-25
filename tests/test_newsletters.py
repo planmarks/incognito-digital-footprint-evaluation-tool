@@ -58,14 +58,30 @@ def test_only_unwanted_ones_are_left(kim, monkeypatch):
     said = post(kim, "/leave", ids=[ids["news@shop.example"], ids["a@no.example"], ids["p@page.example"]]).json()["said"]
     assert said == {ids["news@shop.example"]: "", ids["a@no.example"]: "no.example answered 404"} and len(asked) == 2 and asked[0][0] == "/unsubscribe"
     got = items(kim)
-    assert newsletters.counts() == {"total": 4, "keep": 1, "unwanted": 2, "done": 1, "open": 0}
+    assert newsletters.counts() == {"total": 4, "keep": 1, "unwanted": 1, "stuck": 1, "done": 1, "open": 0}  # a@no failed its auto request -> Couldn't
     assert got["news@shop.example"]["done"] and got["news@shop.example"]["how"] == "auto" and got["a@no.example"]["way"] == "page" and got["a@no.example"]["link"]
     assert post(kim, "/leave", ids=[ids["news@shop.example"]]).json()["said"] == {} and len(asked) == 2  # not twice
-    post(kim, "/done", ids=[ids["p@page.example"]], done=True)
+    post(kim, "/done", ids=[ids["p@page.example"]], outcome="done")
     assert items(kim)["p@page.example"]["how"] == "page"
-    post(kim, "/done", ids=[ids["p@page.example"]], done=False)
+    post(kim, "/done", ids=[ids["p@page.example"]], outcome="")
     assert not items(kim)["p@page.example"]["done"] and items(kim)["p@page.example"]["tag"] == "unwanted"
     assert post(kim, "/tag", ids=["nope"], tag="keep").status_code == 400 and post(kim, "/tag", ids=[ids["p@page.example"]], tag="x").status_code == 422
+
+
+def test_marking_a_page_unsubscribe_failed_moves_it_to_couldnt(kim, monkeypatch):
+    monkeypatch.setattr(inc, "call", lambda *a, **k: {"why": ""})
+    post(kim, items=[sub("p@page.example", link="https://page.example/")])
+    k = items(kim)["p@page.example"]["id"]
+    post(kim, "/tag", ids=[k], tag="unwanted")
+    post(kim, "/done", ids=[k], outcome="failed")  # you opened their page and it was dead
+    x = items(kim)["p@page.example"]
+    assert x["fail"] == "You said this did not work" and not x["done"] and x["tag"] == "unwanted" and x["way"] == "page"  # still openable, for a retry
+    assert newsletters.counts()["stuck"] == 1 and newsletters.counts()["unwanted"] == 0
+    post(kim, "/done", ids=[k], outcome="")  # undo -> back under Unwanted
+    assert not items(kim)["p@page.example"]["fail"] and newsletters.counts()["unwanted"] == 1
+    post(kim, "/done", ids=[k], outcome="done")  # retried later, it worked
+    assert items(kim)["p@page.example"]["done"] and newsletters.counts()["done"] == 1
+    assert post(kim, "/done", ids=[k], outcome="nope").status_code == 422  # only "", done, failed
 
 
 def test_reading_again(kim, monkeypatch):
@@ -88,7 +104,7 @@ def test_reading_again(kim, monkeypatch):
         d = json.loads(newsletters._file().read_text(encoding="utf-8"))
         d[k]["done"] -= 20 * 86400
         newsletters._file().write_text(json.dumps(d), encoding="utf-8")
-    assert kim.get("/api/incognito").json()["subs"] == {"total": 2, "keep": 0, "unwanted": 1, "done": 0, "open": 1}  # to leave once more
+    assert kim.get("/api/incognito").json()["subs"] == {"total": 2, "keep": 0, "unwanted": 1, "stuck": 0, "done": 0, "open": 1}  # to leave once more
     assert now()["again"] and not now()["done"] and now()["tag"] == "unwanted"
     assert post(kim, "/leave", ids=[k]).json()["said"] == {k: ""} and now()["done"]
 
