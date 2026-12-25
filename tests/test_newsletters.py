@@ -1,5 +1,7 @@
 """Incognito's newsletters: tags, the ways to unsubscribe, and the one request that is sent."""
+import json
 import time
+from xml.etree import ElementTree
 
 import pytest
 from fastapi.testclient import TestClient
@@ -58,7 +60,7 @@ def test_only_unwanted_ones_are_left(kim, monkeypatch):
     said = post(kim, "/leave", ids=[ids["news@shop.example"], ids["a@no.example"], ids["p@page.example"]]).json()["said"]
     assert said == {ids["news@shop.example"]: "", ids["a@no.example"]: "no.example answered 404"} and len(asked) == 2 and asked[0][0] == "/unsubscribe"
     got = items(kim)
-    assert newsletters.counts() == {"total": 4, "keep": 1, "unwanted": 1, "stuck": 1, "done": 1, "open": 0}  # a@no failed its auto request -> Couldn't
+    assert newsletters.counts() == {"total": 4, "keep": 1, "unwanted": 1, "stuck": 1, "closed": 0, "done": 1, "open": 0}  # a@no failed its auto request -> Couldn't
     assert got["news@shop.example"]["done"] and got["news@shop.example"]["how"] == "auto" and got["a@no.example"]["way"] == "page" and got["a@no.example"]["link"]
     assert post(kim, "/leave", ids=[ids["news@shop.example"]]).json()["said"] == {} and len(asked) == 2  # not twice
     post(kim, "/done", ids=[ids["p@page.example"]], outcome="done")
@@ -75,13 +77,90 @@ def test_marking_a_page_unsubscribe_failed_moves_it_to_couldnt(kim, monkeypatch)
     post(kim, "/tag", ids=[k], tag="unwanted")
     post(kim, "/done", ids=[k], outcome="failed")  # you opened their page and it was dead
     x = items(kim)["p@page.example"]
-    assert x["fail"] == "You said this did not work" and not x["done"] and x["tag"] == "unwanted" and x["way"] == "page"  # still openable, for a retry
+    assert x["fail"] == "You said their page did not work" and not x["done"] and x["tag"] == "unwanted" and x["way"] == "block"  # it was the only way
     assert newsletters.counts()["stuck"] == 1 and newsletters.counts()["unwanted"] == 0
     post(kim, "/done", ids=[k], outcome="")  # undo -> back under Unwanted
     assert not items(kim)["p@page.example"]["fail"] and newsletters.counts()["unwanted"] == 1
     post(kim, "/done", ids=[k], outcome="done")  # retried later, it worked
     assert items(kim)["p@page.example"]["done"] and newsletters.counts()["done"] == 1
-    assert post(kim, "/done", ids=[k], outcome="nope").status_code == 422  # only "", done, failed
+    assert post(kim, "/done", ids=[k], outcome="nope").status_code == 422  # only "", done, failed, blocked
+
+
+def stored(change):
+    """Changes the saved list directly, for lists from earlier versions."""
+    d = json.loads(newsletters._file().read_text(encoding="utf-8"))
+    for x in d.values():
+        change(x)
+    newsletters._file().write_text(json.dumps(d), encoding="utf-8")
+
+
+def test_the_next_way_is_offered_until_only_blocking_is_left(kim, monkeypatch):
+    monkeypatch.setattr(inc, "call", lambda *a, **k: {"why": "answered 404"})
+    post(kim, items=[sub(**ONE, mail="mailto:stop@shop.example", alt="https://shop.example/people")])
+
+    def now():
+        return items(kim)["news@shop.example"]
+    k, seen = now()["id"], []
+    post(kim, "/tag", ids=[k], tag="unwanted")
+    post(kim, "/leave", ids=[k])
+    while now()["way"] != "block":
+        seen.append((now()["way"], now()["link"]))
+        post(kim, "/done", ids=[k], outcome="failed")
+    assert seen == [("page", ONE["link"]), ("page", "https://shop.example/people"), ("mail", "")]
+    assert now()["fail"] == "You said the mail did not work" and newsletters.counts()["stuck"] == 1
+    post(kim, "/done", ids=[k], outcome="blocked")
+    assert now()["how"] == "block" and newsletters.counts()["closed"] == 1
+    post(kim, items=[sub(n=9, last="2030-01-01", at="2026-01-02", **ONE)])  # it goes on writing, which you do not see
+    assert not now()["again"] and newsletters.counts()["closed"] == 1
+    post(kim, "/done", ids=[k], outcome="")
+    assert newsletters.counts()["stuck"] == 1 and now()["way"] == "block"  # back where it was
+    post(kim, "/done", ids=[k], outcome="")
+    assert newsletters.counts()["unwanted"] == 1 and now()["way"] == "auto"  # from the start
+
+
+def test_lists_from_before_each_way_was_remembered(kim):
+    post(kim, items=[sub("a@x.example", link="https://x.example/u", mail="mailto:stop@x.example"), sub("b@x.example", link="https://x.example/u"), sub("c@x.example", mail="mailto:stop@x.example"), sub("d@x.example", **ONE)])
+
+    def old(x):
+        x.pop("alt")
+        x.update(tag="unwanted", fail="d.example answered 403" if x["sender"][0] == "d" else "You said this did not work")
+    stored(old)
+    assert {k[0]: v["way"] for k, v in items(kim).items()} == {"a": "mail", "b": "block", "c": "block", "d": "page"}
+    same = sub("b@x.example", link="https://x.example/u", alt="https://x.example/other")  # the same mailbox once more
+    post(kim, items=[same])
+    assert items(kim)["b@x.example"]["link"] == "https://x.example/other" and items(kim)["b@x.example"]["fail"]
+    post(kim, items=[sub("b@x.example", link="https://x.example/new", at="2026-03-01", last="2026-03-01")])  # a newer link: worth a try
+    assert not items(kim)["b@x.example"]["fail"] and items(kim)["b@x.example"]["link"] == "https://x.example/new"
+    post(kim, items=[sub("c@x.example", mail="mailto:stop@x.example", at="2026-03-01", last="2026-03-01")])  # newer, but nothing new to try
+    assert items(kim)["c@x.example"]["fail"] and items(kim)["c@x.example"]["way"] == "block"
+
+
+def test_a_silent_one_that_did_not_work_is_put_away(kim):
+    post(kim, items=[sub("old@x.example", link="https://x.example/u", last="2024-12-31", at="2024-12-31"), sub("new@x.example", link="https://x.example/u", last="2025-01-02", at="2025-01-02"), sub()|{"link": "https://y.example/"},
+                     sub("other@x.example", to="two@y.com", link="https://x.example/u", last="2020-01-01", at="2020-01-01")])  # another mailbox, an old one
+    ids = {k: v["id"] for k, v in items(kim).items()}
+    post(kim, "/tag", ids=list(ids.values()), tag="unwanted")
+    assert newsletters.counts()["unwanted"] == 4  # silence alone does not put anything away
+    post(kim, "/done", ids=list(ids.values()), outcome="failed")
+    assert [k for k, v in items(kim).items() if v["quiet"]] == ["old@x.example"] and newsletters.counts()["closed"] == 1 and newsletters.counts()["stuck"] == 3
+    post(kim, items=[sub("old@x.example", link="https://x.example/u", last="2026-01-01", at="2026-01-01")])  # it writes again
+    assert newsletters.counts()["closed"] == 0
+
+
+def test_files_to_take_along(kim):
+    many = [sub(f"news{i}@some-long-company-name{i}.example", link="https://x.example/u") for i in range(200)]
+    post(kim, items=[*many, sub("o.neil@shop.example", to="kimsmith@x.ee", subject="Dear Kim", link="https://click.shop.example/unsubscribe/aB3xK9/kimsmith?id=SECRET1&em=kimsmith%40x.ee&SECRET2#SECRET3", mail="mailto:u-SECRET4@shop.example?subject=SECRET5")])
+    ids = [x["id"] for x in items(kim).values()]
+    got = post(kim, "/file", ids=ids, kind="gmail").json()
+    ns = {"a": "http://www.w3.org/2005/Atom", "p": "http://schemas.google.com/apps/2006"}
+    rows = [{p.get("name"): p.get("value") for p in e.findall("p:property", ns)} for e in ElementTree.fromstring(got["text"].encode()).findall("a:entry", ns)]
+    assert got["name"].endswith(".xml") and all(len(r["from"]) <= 1200 and r["shouldArchive"] == "true" and "shouldTrash" not in r for r in rows)
+    assert sorted(s for r in rows for s in r["from"].split(" OR ")) == sorted(items(kim))
+    assert post(kim, "/file", ids=ids, kind="list").json()["text"].split() == sorted(items(kim))
+    text = post(kim, "/file", ids=[items(kim)["o.neil@shop.example"]["id"]], kind="help").json()["text"]
+    assert not any(w in text for w in ("SECRET", "kimsmith", "Dear", "aB3xK9"))
+    assert json.loads(text)["items"][0]["ways"] == [{"kind": "page", "to": "https://click.shop.example/unsubscribe/…/…?id=…&em=…#…", "tried": False}, {"kind": "mail", "to": "mailto:…@shop.example", "tried": False}]
+    assert post(kim, "/file", ids=["nope"], kind="help").status_code == 400
 
 
 def test_reading_again(kim, monkeypatch):
@@ -100,11 +179,10 @@ def test_reading_again(kim, monkeypatch):
     post(kim, items=[sub(last=soon, at=soon, **ONE)])
     assert now()["done"] and not now()["again"]
     with files._lock:
-        import json
         d = json.loads(newsletters._file().read_text(encoding="utf-8"))
         d[k]["done"] -= 20 * 86400
         newsletters._file().write_text(json.dumps(d), encoding="utf-8")
-    assert kim.get("/api/incognito").json()["subs"] == {"total": 2, "keep": 0, "unwanted": 1, "stuck": 0, "done": 0, "open": 1}  # to leave once more
+    assert kim.get("/api/incognito").json()["subs"] == {"total": 2, "keep": 0, "unwanted": 1, "stuck": 0, "closed": 0, "done": 0, "open": 1}  # to leave once more
     assert now()["again"] and not now()["done"] and now()["tag"] == "unwanted"
     assert post(kim, "/leave", ids=[k]).json()["said"] == {k: ""} and now()["done"]
 

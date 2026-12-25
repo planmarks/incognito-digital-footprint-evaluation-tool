@@ -184,7 +184,7 @@ nav button.cog, button.bell-btn { width:42px; padding:0; }
 .inc-key i { flex:none; width:10px; height:10px; border-radius:3px; }
 .inc-key:not(.two) i { width:22px; }
 .nws-total { margin:-6px 0 10px; font-size:14px; color:var(--soft); } .nws-total strong { font-size:23px; color:var(--ink); }
-.st-none-yet { background:var(--off); } .st-none { background:var(--good-fill); } .st-found { background:var(--red); } .st-asked { background:var(--bar); } .st-stuck { background:var(--warn); }
+.st-none-yet { background:var(--off); } .st-none { background:var(--good-fill); } .st-found { background:var(--red); } .st-asked { background:var(--bar); } .st-stuck { background:var(--warn); } .st-closed { background:var(--purple); }
 .st-removed { background:repeating-linear-gradient(135deg, var(--good-fill) 0 4px, color-mix(in srgb, var(--good-fill) 40%, var(--card)) 4px 7px); }
 .inc-tip { position:fixed; z-index:30; pointer-events:none; max-width:min(420px, 90vw); padding:6px 12px; border-radius:10px; font-size:14px; }
 
@@ -286,8 +286,8 @@ details { margin:8px 0; }
 .hh-said { color:var(--good); }
 progress { width:100%; height:8px; accent-color:var(--bar); }
 .nws-to { width:auto; max-width:300px; } .nws-find { width:280px; min-height:36px; border-radius:18px; }
-.nws .inc-row[data-tag=done] > :first-child { opacity:.55; }
-.nws .inc-row[data-tag=keep] { --say:var(--good-fill); } .nws .inc-row[data-tag=unwanted] { --say:var(--bar-hot); } .nws .inc-row[data-tag=done] { --say:var(--bar); }
+.nws .inc-row[data-tag=done] > :first-child, .nws .inc-row[data-tag=closed] > :first-child { opacity:.55; } .nws-next { color:var(--ink) !important; }
+.nws .inc-row[data-tag=keep] { --say:var(--good-fill); } .nws .inc-row[data-tag=unwanted] { --say:var(--bar-hot); } .nws .inc-row[data-tag=done] { --say:var(--bar); } .nws .inc-row[data-tag=stuck] { --say:var(--warn); } .nws .inc-row[data-tag=closed] { --say:var(--purple); }
 .nws .inc-row[data-tag]:not([data-tag=""]) { box-shadow:inset 6px 0 0 var(--say); padding-left:17px; }
 .mbx-mails { flex:1 1 100%; min-width:0; padding:6px 0 4px 16px; border-left:2px solid var(--line); } .item:has(> .mbx-mails) { flex-wrap:wrap; }
 .mbx-mails article { margin:0 0 14px; overflow-wrap:anywhere; }

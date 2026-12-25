@@ -465,6 +465,7 @@ class Subscription(BaseModel):
     post: str = Field("", max_length=4000)
     link: str = Field("", max_length=4000)
     mail: str = Field("", max_length=4000)
+    alt: str = Field("", max_length=4000)  # the link in the text of the mail, when its header has another one
 
 
 class Subscriptions(BaseModel):
@@ -481,7 +482,12 @@ class SubTag(BaseModel):
 
 class SubDone(BaseModel):
     ids: SubIds
-    outcome: Literal["", "done", "failed"]
+    outcome: Literal["", "done", "failed", "blocked"]
+
+
+class SubFile(BaseModel):
+    ids: SubIds
+    kind: Literal["gmail", "list", "help"]
 
 
 class SubLeave(BaseModel):
@@ -508,6 +514,11 @@ def subs_tag(b: SubTag):
 def subs_done(b: SubDone):
     newsletters.done(b.ids, b.outcome)
     return {"ok": True}
+
+
+@api.post("/incognito/subs/file")
+def subs_file(b: SubFile):
+    return newsletters.export(b.ids, b.kind)
 
 
 @api.post("/incognito/subs/leave")

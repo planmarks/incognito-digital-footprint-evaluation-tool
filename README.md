@@ -30,7 +30,7 @@ Everything runs **on your own computer**. Your name, emails, passwords and resul
 | 🔎 Pages about you | News, blogs and pages that mention you by name |
 | 🗂️ Data brokers | ~30 companies that sell personal data, with removal links and letters |
 | 📨 Old mailboxes | Sites you once signed up for, found in a copy of your email |
-| 📰 Newsletters | Every sender you can unsubscribe from, in one place |
+| 📰 Newsletters | Every sender you can unsubscribe from, in one place, and a way to block those that will not let you go |
 | 🏠 Home network | Devices, open ports and Wi-Fi safety on your own network (Linux) |
 
 You review each result and mark it **Correct**, **False** or **Removed**. What you confirm builds a personal **dossier** — a map of everything tied to you and a printable, prioritised to-do list.

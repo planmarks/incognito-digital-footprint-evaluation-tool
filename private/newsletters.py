@@ -4,6 +4,8 @@ Three ways out, as the sender offers them:
 auto: the sender takes a "one-click" request (RFC 8058, the same as the button in Gmail). The online helper sends it, when you press the button.
 page: a page of the sender that you open and confirm yourself.
 mail: a mail that you send yourself.
+When one does not work, the next one is offered. When none is left, the sender can be blocked in your own mail program (a file for that is made here).
+A sender that did not work but has not written for a year either is put away by itself: there is nothing left to stop.
 The links hold a code that belongs to you, so they are kept in a hidden file and only sent to the sender they came from.
 """
 import hashlib
@@ -13,6 +15,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from urllib.parse import parse_qs, quote, unquote, urlsplit
+from xml.sax.saxutils import quoteattr
 
 from . import business as biz
 from . import files
@@ -21,6 +24,8 @@ from .mailbox import EMAIL
 
 MOST = 10_000
 PATIENCE = 10  # days a sender gets to stop
+SAID = "You said this did not work"  # in lists from before each way was remembered on its own
+LABEL = "Blocked newsletters"  # in Gmail
 
 
 def _file():
@@ -56,7 +61,7 @@ def add(rows):
         all_ = biz._load(_file(), {})
         for r in rows:
             sender = r["sender"].lower()
-            ways = {"post": web(r["post"], ("https",)), "link": web(r["link"]), "mail": mailto(r["mail"])}
+            ways = {"post": web(r["post"], ("https",)), "link": web(r["link"]), "mail": mailto(r["mail"]), "alt": web(r.get("alt", ""))}
             if not EMAIL.fullmatch(sender) or not any(ways.values()):
                 continue
             to = r["to"].lower() if EMAIL.fullmatch(r["to"]) else ""
@@ -66,13 +71,18 @@ def add(rows):
                  "at": r["at"], "forged": r["forged"], **ways}
             if o:
                 if o["at"] > x["at"]:
-                    x.update({f: o[f] for f in ("at", "forged", *ways)})
+                    x.update({f: o.get(f, "") for f in ("at", "forged", *ways)})
                 if o["last"] > x["last"]:
                     x.update({f: o[f] for f in ("last", "name", "subject")})
                 x.update(n=max(o["n"], x["n"]), first=min(o["first"], x["first"]))
                 x.update({f: o[f] for f in ("tag", "done", "how") if o.get(f)})
-                if o.get("fail") and o["at"] >= x["at"]:  # a newer link may work
-                    x["fail"] = o["fail"]
+                x["alt"] = x["alt"] or o.get("alt", "")
+                tried = _tried(o)
+                if tried:
+                    newer = x["at"] > o["at"]
+                    x["tried"] = [t for t in tried if not newer or t != _key("auto", o["post"])]  # the automatic request may work the next time
+                    if o.get("fail") and not (newer and any(kind != "mail" for kind, _ in _left(x))):  # with a newer link it is worth another try
+                        x["fail"] = o["fail"]
             all_[k] = x
         if len(all_) > MOST:
             all_ = dict(sorted(all_.items(), key=lambda t: (bool(t[1].get("tag")), t[1]["last"]), reverse=True)[:MOST])
@@ -81,36 +91,86 @@ def add(rows):
 
 
 def _again(x):
-    """Did they write after they had time to stop?"""
-    return bool(x.get("done")) and x["last"] > date.fromtimestamp(x["done"] + PATIENCE * 86400).isoformat()
+    """Did they write after they had time to stop? One that you blocked may go on writing: you do not see it."""
+    return bool(x.get("done")) and x.get("how") != "block" and x["last"] > date.fromtimestamp(x["done"] + PATIENCE * 86400).isoformat()
+
+
+def _key(kind, url):
+    return hashlib.sha256(f"{kind} {url}".encode()).hexdigest()[:12]
+
+
+def _ways(x):
+    """All ways this sender offers, the easiest first. alt is the link in the text of a mail that also has one in its header."""
+    ways = [("auto", x["post"])] if x["post"] and not x["forged"] else []
+    ways += [("page", u) for u in dict.fromkeys((x["link"] or x["post"], x.get("alt", ""))) if u]
+    return ways + ([("mail", x["mail"])] if x["mail"] else [])
+
+
+def _tried(x):
+    """The ways that did not work. Older lists only say that something did not."""
+    if "tried" in x:
+        return x["tried"]
+    if not x.get("fail"):
+        return []
+    page = x["link"] or x["post"]
+    if x["fail"] != SAID:
+        return [_key("auto", x["post"])]
+    return [_key("auto", x["post"]), _key("page", page)] if page else [_key("mail", x["mail"])]
+
+
+def _left(x):
+    tried = _tried(x)
+    return [(kind, url) for kind, url in _ways(x) if _key(kind, url) not in tried]
 
 
 def _way(x):
-    return "auto" if x["post"] and not x["forged"] and not x.get("fail") else "page" if x["link"] or x["post"] else "mail"
+    """What to do next: (auto, page or mail, its address), or block when nothing is left."""
+    return (_left(x) or [("block", "")])[0]
+
+
+def _newest(all_):
+    """The day of the newest mail to each address of yours: silence is measured from there, because the mailbox file may be old."""
+    out = {}
+    for x in all_.values():
+        out[x["to"]] = max(out.get(x["to"], ""), x["last"])
+    return out
+
+
+def _quiet(x, newest):
+    """More than a year older than your newest mail."""
+    n = newest[x["to"]]
+    return x["last"] < f"{int(n[:4]) - 1}{n[4:]}"
+
+
+def _place(x, newest):
+    """The list it is shown in. newsletters.js does the same in nwsIn."""
+    if x.get("tag") != "unwanted":
+        return x.get("tag") or "open"
+    if x.get("done") and not _again(x):
+        return "closed" if x.get("how") == "block" else "done"
+    if x.get("fail"):
+        return "closed" if _quiet(x, newest) else "stuck"
+    return "unwanted"
 
 
 def state():
-    out = []
-    for k, x in biz._load(_file(), {}).items():
-        way, again = _way(x), _again(x)
-        link = x["link"] or x["post"]
-        out.append({"id": k, **{f: x[f] for f in ("sender", "to", "name", "subject", "n", "first", "last", "forged")}, "tag": x.get("tag", ""), "way": way, "link": link if way != "auto" else "", "mail": x["mail"],
-                    "goes": (urlsplit(link).hostname or "").removeprefix("www.") if link else "", "done": 0 if again else x.get("done", 0), "how": x.get("how", ""), "again": again, "fail": x.get("fail", "")})
+    out, all_ = [], biz._load(_file(), {})
+    newest = _newest(all_)
+    for k, x in all_.items():
+        (way, url), again = _way(x), _again(x)
+        out.append({"id": k, **{f: x[f] for f in ("sender", "to", "name", "subject", "n", "first", "last", "forged")}, "tag": x.get("tag", ""), "way": way, "link": url if way == "page" else "", "mail": x["mail"],
+                    "goes": (urlsplit(url).hostname or "").removeprefix("www.") if way in ("auto", "page") else "", "done": 0 if again else x.get("done", 0), "how": x.get("how", ""), "again": again, "fail": x.get("fail", ""),
+                    "quiet": _quiet(x, newest)})
     return {"items": sorted(out, key=lambda x: (-x["n"], x["sender"], x["to"]))}
 
 
 def counts():
-    """For the statistics. unwanted: still to leave; stuck: you tried and it did not work; done: left, and not written again since."""
-    n = {"total": 0, "keep": 0, "unwanted": 0, "stuck": 0, "done": 0, "open": 0}
-    for x in biz._load(_file(), {}).values():
+    """For the statistics. unwanted: still to leave; stuck: something did not work; closed: blocked by you, or silent; done: left, and not written again since."""
+    n, all_ = {"total": 0, "keep": 0, "unwanted": 0, "stuck": 0, "closed": 0, "done": 0, "open": 0}, biz._load(_file(), {})
+    newest = _newest(all_)
+    for x in all_.values():
         n["total"] += 1
-        if x.get("tag") == "unwanted" and x.get("done") and not _again(x):
-            k = "done"
-        elif x.get("tag") == "unwanted" and x.get("fail"):
-            k = "stuck"  # the automatic request failed, or you said the page or mail did not work
-        else:
-            k = x.get("tag") or "open"
-        n[k] += 1
+        n[_place(x, newest)] += 1
     return n
 
 
@@ -136,19 +196,81 @@ def tag(ids, value):
 
 
 def done(ids, outcome):
-    """You unsubscribed (done), tried their page or mail and it did not work (failed), or take either back ("")."""
-    if outcome not in ("", "done", "failed"):
+    """You unsubscribed (done), tried it and it did not work (failed), blocked the sender in your mail program (blocked), or take the last one back ("")."""
+    if outcome not in ("", "done", "failed", "blocked"):
         raise files.Bad("Choose an outcome.")
 
     def one(x):
-        way = _way(x)  # read the route before clearing, so "how" names the one you used
-        for f in ("done", "how", "fail"):
-            x.pop(f, None)
-        if outcome == "done":
-            x.update(tag="unwanted", done=time.time(), how=way if way != "auto" else "page")
-        elif outcome == "failed":
-            x.update(tag="unwanted", fail="You said this did not work")
+        kind, url = _way(x)
+        if outcome == "failed":
+            if url:
+                x["tried"] = [*_tried(x), _key(kind, url)]
+                x["fail"] = "You said the mail did not work" if kind == "mail" else "You said their page did not work"
+            x["tag"] = "unwanted"
+        elif outcome:
+            x.update(tag="unwanted", done=time.time(), how="block" if outcome == "blocked" else kind if kind == "mail" else "page")
+            return
+        elif not x.get("done"):  # nothing was done yet, so what did not work is taken back
+            x.pop("fail", None)
+            x.pop("tried", None)
+        x.pop("done", None)
+        x.pop("how", None)
     _change(ids, one)
+
+
+# ---------- files to take along: to block senders in your mail program, or to ask for help
+
+def _gmail(senders):
+    """Filters for Gmail's own import. Nothing is deleted: the mails skip the inbox and get a label."""
+    some, rows = [], []
+    for s in senders:
+        if some and len(" OR ".join([*some, s])) > 1200:  # Gmail does not take very long ones
+            rows.append(some)
+            some = []
+        some.append(s)
+    rows.append(some)
+    does = "".join(f"<apps:property name='{k}' value={quoteattr(v)}/>" for k, v in (("label", LABEL), ("shouldArchive", "true"), ("shouldMarkAsRead", "true")))
+    return ("<?xml version='1.0' encoding='UTF-8'?>\n<feed xmlns='http://www.w3.org/2005/Atom' xmlns:apps='http://schemas.google.com/apps/2006'>\n<title>Mail Filters</title>\n"
+            + "".join(f"<entry><category term='filter'></category><title>Mail Filter</title><content></content><apps:property name='from' value={quoteattr(' OR '.join(r))}/>{does}</entry>\n" for r in rows) + "</feed>\n")
+
+
+WORD = re.compile(r"[A-Za-z]{1,2}|v\d|(?:[A-Z]?[a-z]{2,15}){1,3}")
+
+
+def shape(u, own=""):
+    """What kind of link it is, without the codes in it that belong to you: https://x.ee/unsubscribe/…?id=…"""
+    if u.startswith("mailto:"):
+        return "mailto:…@" + unquote(u[7:].partition("?")[0]).rpartition("@")[2]
+    x, mine = urlsplit(u), [w for w in re.split(r"[^a-z]+", own.lower()) if len(w) > 2]
+
+    def ok(t):
+        return len(t) <= 40 and all(WORD.fullmatch(w) for w in re.split(r"[-_.]", t) if w) and not any(w in t.lower() for w in mine)
+    path = "/".join(t if ok(t) else "…" for t in x.path.split("/"))
+    names = [k if ok(k) else "…" for k, eq, _ in (q.partition("=") for q in x.query.split("&")) if eq]
+    return f"{x.scheme}://{x.hostname}{path}" + ("?" + "&".join(f"{k}=…" for k in names) if names else "?…" if x.query else "") + ("#…" if x.fragment else "")
+
+
+def _help(rows, newest):
+    """What did not work, for somebody who should find out why. Without your addresses, the subjects and the codes in the links."""
+    out = []
+    for x in rows:
+        tried = _tried(x)
+        out.append({"sender": x["sender"], "mails": x["n"], "first": x["first"], "last": x["last"], "silent": _quiet(x, newest), "forged": x["forged"], "said": x.get("fail", ""), "next": _way(x)[0],
+                    "ways": [{"kind": kind, "to": shape(url, x["to"]), "tried": _key(kind, url) in tried} for kind, url in _ways(x)]})
+    return json.dumps({"what": "Newsletters that Incognito could not unsubscribe from", "made": date.today().isoformat(), "items": out}, ensure_ascii=False, indent=1)
+
+
+def export(ids, kind):
+    all_ = biz._load(_file(), {})
+    if not ids or not set(ids) <= set(all_):
+        raise files.Bad("That subscription is not in the list any more.")
+    rows = [all_[k] for k in ids]
+    senders = sorted({x["sender"] for x in rows})
+    if kind == "gmail":
+        return {"name": "Gmail filters.xml", "text": _gmail(senders)}
+    if kind == "list":
+        return {"name": "Senders to block.txt", "text": "\n".join(senders) + "\n"}
+    return {"name": "Newsletters that did not work.json", "text": _help(rows, _newest(all_))}
 
 
 def leave(ids):
@@ -156,7 +278,7 @@ def leave(ids):
     all_ = biz._load(_file(), {})
     if not ids or not all(k in all_ and all_[k].get("tag") == "unwanted" for k in ids):
         raise files.Bad("Tag it Unwanted first.")
-    todo = [k for k in dict.fromkeys(ids) if _way(all_[k]) == "auto" and (not all_[k].get("done") or _again(all_[k]))]
+    todo = [k for k in dict.fromkeys(ids) if _way(all_[k])[0] == "auto" and (not all_[k].get("done") or _again(all_[k]))]
     if not todo:
         return {}
 
@@ -170,10 +292,11 @@ def leave(ids):
     said = {k: v for k, v in got.items() if isinstance(v, str)}
     if said:
         def one(k, x):
-            x.pop("fail", None)
             if said[k]:
+                x["tried"] = [*_tried(x), _key("auto", all_[k]["post"])]
                 x["fail"] = biz.line(said[k], 200)
             else:
+                x.pop("fail", None)
                 x.update(done=time.time(), how="auto")
         with files._lock:
             now = biz._load(_file(), {})
