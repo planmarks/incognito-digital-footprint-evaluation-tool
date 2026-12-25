@@ -184,24 +184,41 @@ function vaultPanel() {
   };
   const open = (entries) => {
     body.textContent = "";
-    const list = el("div"), rows = [];
+    const list = el("div"), rows = [], total = el("p", undefined, "vault-total"), names = {};
+    let known = { time: 0, leaked: {} }, wait = 0;
+    const grade = () => {  // the score of every password: one that is used twice changes both lines
+      const used = {}, sum = { all: 0, n: 0, weak: 0, leaked: 0, twice: 0 };
+      for (const r of rows) if (r.secret.value) used[" " + r.secret.value] = (used[" " + r.secret.value] || 0) + 1;
+      for (const r of rows) {
+        r.meter.textContent = r.why.textContent = "";
+        if (!r.secret.value) continue;
+        const twice = used[" " + r.secret.value], leak = r.secret.value === r.was && r.changed <= known.time ? known.leaked[r.key] : null, s = secPassword(r.secret.value, { where: r.where.value, twice, leak });
+        r.meter.append(el("span", `${s.score} ${s.word}`), secBar(s.score, s.tone)); r.meter.title = "Security score of this password, from 0 to 100"; r.why.textContent = s.why;
+        sum.all += s.score; sum.n++; sum.weak += s.score < 50 && s.word !== "Leaked"; sum.leaked += s.word === "Leaked"; sum.twice += twice > 1;
+      }
+      total.textContent = sum.n ? [`Security score of the vault: ${Math.round(sum.all / sum.n)} of 100`, sum.leaked && `${sum.leaked} leaked`, sum.weak && `${sum.weak} weak`, sum.twice && `${sum.twice} used more than once`].filter(Boolean).join(" · ") : "";
+    };
+    const later = () => { clearTimeout(wait); wait = setTimeout(grade, 150); };
     const add = (e = {}, fresh) => {
       const row = el("div", undefined, "vaultrow"), where = el("input"), secret = pw("Password", "off");
       where.maxLength = 500; where.placeholder = "Where: websites, apps, emails, usernames"; where.title = "Separate them with commas"; where.autocomplete = "off"; where.setAttribute("aria-label", "Where");
       where.value = e.where || ""; secret.value = e.password || "";
-      where.oninput = secret.oninput = () => { vaultDirty = true; say("Not saved yet."); };
+      where.oninput = secret.oninput = () => { vaultDirty = true; say("Not saved yet."); later(); };
       const eye = btn("Show", () => { const hid = secret.type === "password"; secret.type = hid ? "text" : "password"; eye.textContent = hid ? "Hide" : "Show"; });
-      const r = { where, secret, was: e.password || "", changed: e.changed || 0 };
-      row.append(where, secret, eye, btn("Remove", () => { rows.splice(rows.indexOf(r), 1); row.remove(); vaultDirty = true; say("Not saved yet."); }));
+      const r = { where, secret, was: e.password || "", changed: e.changed || 0, key: "", meter: el("span", undefined, "pw-score"), why: el("small", undefined, "pw-why hint") };
+      if (e.password) { const w = e.where || `Line ${rows.length + 1}`; names[w] = (names[w] || 0) + 1; r.key = names[w] > 1 ? `${w} (${names[w]})` : w; }  // as the check names them
+      row.append(where, secret, r.meter, eye, btn("Remove", () => { rows.splice(rows.indexOf(r), 1); row.remove(); vaultDirty = true; say("Not saved yet."); grade(); }), r.why);
       rows.push(r); list.append(row);
       if (fresh) where.focus();
     };
     entries.forEach((e) => add(e));
     if (!entries.length) add();
+    grade();
+    get("/api/vault/leaked").then((x) => { known = x; grade(); }, () => {});  // the scores are there without it too
     const tools = el("div", undefined, "tools");
     tools.append(btn("Add a line", () => add({}, true)), btn("Save vault", async () => {
       for (const r of rows) if (r.secret.value !== r.was) { if (r.was) r.changed = Date.now() / 1000; r.was = r.secret.value; }  // a new password: leaks from before it no longer count
-      try { const r = await post("/api/vault/save", { entries: rows.map((r) => ({ where: r.where.value, password: r.secret.value, changed: r.changed })) }); vaultDirty = false; say(`Saved ${r.entries.length} passwords.`); }
+      try { const r = await post("/api/vault/save", { entries: rows.map((r) => ({ where: r.where.value, password: r.secret.value, changed: r.changed })) }); vaultDirty = false; say(`Saved ${r.entries.length} ${r.entries.length === 1 ? "password" : "passwords"}.`); grade(); }
       catch (e) { say(e.message, true); }
     }, "main"), btn("Change vault password", async () => {
       await openForm("Change vault password", "Change", (box) => {
@@ -214,7 +231,7 @@ function vaultPanel() {
       try { await post("/api/vault/lock", {}); } catch { /* it locks by itself too */ }
       say("Locked."); show();
     }));
-    body.append(list, tools);
+    body.append(total, list, tools);
   };
   show();
   return p;

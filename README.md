@@ -108,8 +108,10 @@ The pages are simple:
 | **Dashboard** | The headline numbers, your network, and statistics |
 | **New Scan** | Run scans, watch them live, and review every result |
 | **Extra tools** | Home network, business domains, data brokers, search removal, removal letters |
-| **Dossier** | Your map, the platforms you're on, and a printable report |
-| **Settings** | What to look for, the password vault, family members, and scan options |
+| **Dossier** | Your map, the platforms you're on, a printable report, and recommendations |
+| **Settings** | What to look for, the password vault with a score for each password, family members, and scan options |
+
+On wide screens the sidebar shows a **Privacy Score** for the person whose results you are looking at. Click it to see what lowers it.
 
 ### Your privacy
 

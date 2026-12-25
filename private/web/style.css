@@ -400,11 +400,29 @@ dialog h2 { font-size:24px; } #ask { max-width:480px; } dialog summary, .dos sum
 .to-top:hover { color:var(--ink); }
 .to-top svg { width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
 
+/* ---------- scores, and what to do about leaked passwords */
+.sec-bar { display:block; width:100%; height:6px; border-radius:4px; background:var(--raise); overflow:hidden; --k:var(--red); } .sec-bar.good { --k:var(--good-fill); } .sec-bar.fair { --k:var(--warn); }
+.sec-bar > span { display:block; height:100%; min-width:3px; border-radius:4px; background:var(--k); }
+.sec-meter { display:flex; flex-direction:column; align-items:stretch; gap:7px; margin:0 0 22px; padding:14px 14px 15px; border-radius:18px; text-align:left; white-space:normal; font-weight:300; }
+.sec-meter .toc-head { padding:0; } .sec-meter small { color:var(--soft); font-size:13px; } .sec-top { display:flex; align-items:baseline; gap:6px; font-size:13px; color:var(--soft); }
+.sec-num { font-size:38px; line-height:1; color:var(--ink); font-variant-numeric:tabular-nums; } .sec-word { margin-left:auto; font-size:14px; color:var(--ink); }
+.sec-word::before { content:""; display:inline-block; width:8px; height:8px; margin-right:6px; border-radius:50%; background:var(--red); } .sec-word.good::before { background:var(--good-fill); } .sec-word.fair::before { background:var(--warn); }
+.sec-row > b { min-width:46px; text-align:right; font-variant-numeric:tabular-nums; }
+.inc-tile-tip { position:relative; display:grid; }
+.fix-tip { position:relative; min-height:32px; padding:4px 13px; font-size:15px; border:1px solid var(--red); border-radius:11px; background:color-mix(in srgb, var(--red) 16%, var(--pop)); }
+.fix-tip::before { content:""; position:absolute; left:-6px; top:50%; width:9px; height:9px; margin-top:-5px; border:solid var(--red); border-width:0 0 1px 1px; background:inherit; transform:rotate(45deg); }
+.inc-tile-tip > .fix-tip { position:absolute; top:98px; right:16px; } .fix-tip.head { margin-left:8px; }
+.sec-steps { margin:6px 0 18px; padding-left:22px; } .sec-steps li { margin:12px 0; } .sec-steps b, .sec-steps span { display:block; } .sec-steps span { color:var(--soft); }
+.sec-key { padding:16px 20px; border:1px solid var(--line); border-radius:18px; background:var(--field); } .sec-key > b { display:block; font-size:19px; } .sec-key ul { margin:10px 0 0; padding-left:19px; } .sec-key li { margin:4px 0; }
+.pw-score { flex:0 0 104px; display:grid; gap:5px; font-size:14px; } .pw-why { flex:1 1 100%; margin-top:-4px; } .pw-why:empty { display:none; } .vault-total { margin:14px 0 4px; } .vault-total:empty { display:none; }
+.rec { border-top:1px solid var(--line); } .rec > summary { min-height:50px; } .rec > :not(summary) { margin-left:28px; max-width:760px; } .rec ol { padding-left:20px; } .rec li { margin:6px 0; } .rec .inc-bar { margin-bottom:16px; }
+
 /* ---------- table of contents rail, in the empty gutter on wide screens */
 #toc { display:none; }
 .toc-head { padding:0 10px 9px; font-size:12px; letter-spacing:.06em; text-transform:uppercase; color:var(--off); }
 .toc-list { display:flex; flex-direction:column; gap:1px; border-left:2px solid var(--line); }
 .toc-link { display:block; width:100%; margin-left:-2px; padding:5px 11px; border:0; border-left:2px solid transparent; border-radius:0 8px 8px 0; background:none; color:var(--soft); font:inherit; font-size:14px; line-height:1.3; text-align:left; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer; }
+.toc-link::after { display:none !important; }  /* the underline of the top menu is not for these */
 .toc-link:hover { color:var(--ink); background:var(--raise); }
 .toc-link.on { color:var(--ink); border-left-color:var(--bar); }
 @media (min-width:1400px) {

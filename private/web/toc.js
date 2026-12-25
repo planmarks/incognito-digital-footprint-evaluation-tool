@@ -38,12 +38,13 @@ function tocBuild() {
   const ok = !$("space").hidden && !$("incognito").hidden && view && TOC_PAGES.includes(tab);
   const items = ok ? tocCollect(view) : [];
   toc.items = items;
-  document.body.classList.toggle("has-toc", items.length >= 2);
-  if (items.length < 2) { host.hidden = true; host.replaceChildren(); return; }
+  const meter = ok ? secMeter() : "", many = items.length >= 2;
+  document.body.classList.toggle("has-toc", many || !!meter);
+  if (!many && !meter) { host.hidden = true; host.replaceChildren(); return; }
   const list = el("nav", undefined, "toc-list");
   list.setAttribute("aria-label", "On this page");
   for (const it of items) { it.link = btn(it.label, () => tocGo(it), "toc-link"); it.link.title = it.label; list.append(it.link); }
-  host.replaceChildren(el("div", "On this page", "toc-head"), list);
+  host.replaceChildren(...(meter ? [meter] : []), ...(many ? [el("div", "On this page", "toc-head"), list] : []));
   host.hidden = false;
   tocSync();
 }

@@ -274,7 +274,7 @@ function incTiles(d, page) {
   const acctSub = page === "scan" ? "found in this scan" : "you marked correct";
   const count = (st) => b.filter((x) => x.status === st).length;
   const box = el("div", undefined, "inc-tiles"); box.dataset.page = page || "";  // a refresh re-renders with the same page meaning
-  const tile = (k, label, v, sub, { done = true, bad = false, hot = false, badge = null, trend = [], quiet = false, open, graph = null, peak = null }) => {
+  const tile = (k, label, v, sub, { done = true, bad = false, hot = false, badge = null, trend = [], quiet = false, open, graph = null, peak = null, tip = null }) => {
     const t = el("button", undefined, "inc-tile"), head = el("span", undefined, "lab"), change = trend.length > 1 ? trend[trend.length - 1] - trend[trend.length - 2] : 0;
     t.type = "button"; t.dataset.k = k; t.onclick = open;
     head.append(incYou(label), ...(badge ? [badge] : []));
@@ -282,7 +282,8 @@ function incTiles(d, page) {
     if (peak !== null) t.title = `The most found so far. The last scan found ${incNum(peak)}.`;
     else if (change) t.title = `${Math.abs(change)} ${change > 0 ? "more" : "fewer"} than in the check before`;
     t.append(graph || incSpark(trend, quiet ? "quiet" : bad && change > 0 ? "hot" : ""));
-    box.append(t);
+    if (!tip) { box.append(t); return; }
+    const wrap = el("div", undefined, "inc-tile-tip"); wrap.append(t, tip); box.append(wrap);  // a button of its own, so it cannot be inside the tile
   };
   for (const [k, label, v, sub, bad] of [
     ["passwords", "Leaked passwords", s.passwords, r.passwords && `of ${incNum(s.passwords_total)} in the vault`, true],
@@ -296,7 +297,7 @@ function incTiles(d, page) {
     const at = k === "usernames" && !r.usernames ? "accounts" : k, done = !!r[at], key = { usernames: "accounts", mentions: "pages" }[k] || k;
     const exact = k === "usernames" || k === "passwords";  // an exact count, not the running peak: accounts (this scan, or your correct ones), and passwords, which go down when you change them
     const trend = done ? h.map((x) => x[key] ?? 0) : [], top = !exact && done ? Math.max(v || 0, ...trend) : v;  // the most ever found, so a flaky re-scan never lowers it
-    tile(k, label, top, sub, { done, bad, hot: /^(passwords|stealers)$/.test(k), badge: bad && done ? incBadge(top ? "bad" : "good", top ? "Take action" : "Clear") : null, trend, peak: !exact && top > (v || 0) ? v || 0 : null, quiet: k === "mentions" && !s.pages_new, open: () => incOpen(at) });
+    tile(k, label, top, sub, { done, bad, hot: /^(passwords|stealers)$/.test(k), badge: bad && done ? incBadge(top ? "bad" : "good", top ? "Take action" : "Clear") : null, trend, peak: !exact && top > (v || 0) ? v || 0 : null, quiet: k === "mentions" && !s.pages_new, tip: k === "passwords" && v ? secTip() : null, open: () => incOpen(at) });
   }
   // brokers are tracked by hand, so they have no trend over time: a proportion bar instead of a line
   const open = count("found") + count("asked");
@@ -505,7 +506,7 @@ function incPartSub(k, r, d) {  // the line under a card's title
 function incPart(k, name, r, d) {
   const p = el("section", undefined, "panel inc-part"), foot = el("div", undefined, "inc-bar foot");
   p.id = "inc-" + k;
-  p.append(vwHead(incYou(name), incYou(incPartSub(k, r, d)), el("span", incPartNote(k, d), "hint when")));
+  p.append(vwHead(incYou(name), incYou(incPartSub(k, r, d)), ...(k === "passwords" ? [secTip("head")] : []), el("span", incPartNote(k, d), "hint when")));
   incPartBody(p, k, r, d);
   foot.append(btn(r ? "Check again" : "Check now", async () => {
     try { incStarted(await post(incUrl("/run"), { parts: [k] })); incLive.box.scrollIntoView({ behavior: "smooth", block: "center" }); }

@@ -36,6 +36,7 @@ async function dosFresh() {  // the numbers, charts and the dossier follow; the 
   if ($("inc-stats")) $("inc-stats").hidden = !charts;
   dosDraw();
   document.querySelectorAll("#incognito .ltr-ask").forEach((x) => x.show());
+  document.querySelectorAll("#incognito .fix-tip.head").forEach((x) => { x.hidden = !d.summary.passwords; });
   $("inc-letters")?.replaceWith(ltrPanel(d)); $("inc-delist")?.replaceWith(dlsPanel(d));  // a removed page closes its letter
   $("inc-removals")?.replaceWith(incRemovals(d));  // a sent request, or one marked removed, changes the tiles
   if (hh.d && hh.box?.isConnected) hhDraw();
@@ -119,10 +120,11 @@ function dosDraw() {
   const d = dos.d, box = el("div", undefined, "panel"), tabs = [];
   const n = d.dossier.nodes.filter((x) => x.id !== "me" && !(x.kind in { name: 1, email: 1, user: 1, phone: 1, domain: 1, plate: 1 })), sure = d.report.findings.length;
   const about = (n.length || sure ? `${sure} correct, ${d.report.unmarked} not looked at, ${d.report.false} false${d.report.removed.length ? `, ${d.report.removed.length} removed` : ""}` : "Run a scan first. What it finds is drawn here.");
-  for (const [k, name] of [["map", "Map"], ["platforms", "Platforms"], ["report", "Report"]]) {
+  for (const [k, name] of [["map", "Map"], ["platforms", "Platforms"], ["report", "Report"], ["advice", "Recommendations"]]) {
     const b = btn(name, () => { dos.view = k; dosDraw(); }, "pill"); b.setAttribute("aria-pressed", String(dos.view === k)); tabs.push(b);
   }
   dos.box.replaceChildren(vwTitle(incPerson ? "Dossier of " + incFirst() : "Dossier", about, ...tabs), box);
+  if (dos.view === "advice") { recDraw(box, d); return; }
   dosNew(box, d.new);
   if (n.length || sure || d.report.tasks.length) { if (dos.view === "map") dosMap(box, d.dossier); else if (dos.view === "platforms") dosWhere(box, d.platforms); else dosReport(box, d.report); }
   if (!box.childNodes.length) box.append(el("p", "Nothing here yet.", "hint"));

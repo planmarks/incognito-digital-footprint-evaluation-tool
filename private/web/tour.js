@@ -16,7 +16,7 @@ const TOUR_STEPS = [
   { sel: '[data-view="scan"] .fold', title: "Review every result", text: "Findings are grouped in cards below. Each has Correct and False, and accounts and pages also have Removed. What you mark builds the dossier and the report." },
   { sel: "#inc-mailbox", title: "Find forgotten accounts", text: "Upload a copy of your mailbox and Incognito lists every site that ever wrote to you \u2014 old accounts you had long forgotten. Nothing leaves this computer." },
   { sel: 'nav [data-tab="tools"]', title: "Extra tools", text: "Your home network and devices, your business domains, about 30 data brokers, and ready-made removal letters to send yourself." },
-  { sel: 'nav [data-tab="dossier"]', title: "The dossier", text: "A map of everything tied to you, the platforms you are on, and a printable report of what to do \u2014 most urgent first." },
+  { sel: 'nav [data-tab="dossier"]', title: "The dossier", text: "A map of everything tied to you, the platforms you are on, a printable report of what to do \u2014 most urgent first \u2014 and recommendations for staying private." },
   { sel: 'nav [data-tab="settings"]', title: "Settings", text: "Add more details, a password vault, family members you also check for, and choose which tools and searches each scan uses." },
   { sel: "#bell-root", title: "The bell", text: "Reminders live here: letters with no answer yet, removed pages that came back, and news from your home-network check." },
 ];

@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from . import business as biz
-from . import company, delist, dossier, household, leaks, letters, mailbox, newsletters, vault
+from . import company, delist, dossier, household, leaks, letters, mailbox, newsletters, score, vault
 from . import incognito as inc
 
 async def whose(person: str = ""):
@@ -47,6 +47,15 @@ def vault_state():
 @api.get("/vault/entries")
 def vault_entries():
     return {"entries": vault.entries()}  # only while open
+
+
+@api.get("/vault/leaked")
+def vault_leaked():
+    """Which lines the last check found in leaks, and when that was. For the score of each password."""
+    with inc.person(""):  # the vault is yours, whoever's results are on the screen
+        d = inc.load()
+        rows = leaks.leaked(d["results"], d["marks"], inc.targets())
+        return {"time": (d["results"].get("passwords") or {}).get("time", 0), "leaked": {w: {k: x[k] for k in ("count", "sure", "say")} for w, x in rows.items() if d["marks"].get("password/" + w) != "not"}}
 
 
 @api.post("/vault/create")
@@ -91,7 +100,7 @@ def incognito():
                          "pages": d["settings"]["pages"], "search_keys": {e: bool((d["settings"].get("search_keys") or {}).get(e)) for e in inc.PAID}, "scope": d["settings"]["scope"], "skip": d["settings"]["skip"]},
             "marks": d["marks"], "state": d["state"], "copies": [x["url"] for x in inc.old_copies(d)], "back": {k: x["time"] for k, x in d["back"].items()}, "plan": len(inc.searches(t, d["settings"]["pages"], d)),
             "browser": list(dict.fromkeys(q for q, _ in inc.searches(t, d["settings"]["pages"], d))),
-            "installed": inc.installed(), "summary": inc.summary(d["results"], d["marks"]), "leaked": leaks.leaked(d["results"], d["marks"], t), "unchecked": leaks.unchecked(d["results"], t), "history": d["history"][-12:],
+            "installed": inc.installed(), "summary": inc.summary(d["results"], d["marks"]), "leaked": leaks.leaked(d["results"], d["marks"], t), "unchecked": leaks.unchecked(d["results"], t), "score": score.score(d, t), "history": d["history"][-12:],
             "brokers": letters.brokers(), "asks": letters.asks(), "delist": {"names": delist.names(), "reasons": {k: v[0] for k, v in delist.REASONS.items()}}, "statuses": inc.STATUS, "vault": vault.state(), "given": inc.given(t), "given_all": inc.given_all()}
 
 
