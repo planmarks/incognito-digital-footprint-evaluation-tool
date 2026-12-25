@@ -1,5 +1,5 @@
 "use strict";
-// ---------- the bell in the header: letters without an answer, things found again, news from the home network check
+// ---------- the bell in the header: a finished scan, home check or mailbox read, and how much new it found
 (() => {
   const root = document.getElementById("bell-root");
   let items = [], open = false, timer = 0, ring = false, shown = new Set();
@@ -30,17 +30,16 @@
     if (open) {
       const p = mk("div", undefined, "bell-panel");
       p.setAttribute("role", "region"); p.setAttribute("aria-label", "Notifications");
-      if (!items.length) p.append(mk("p", "Nothing new. Letters without an answer and things that were found again show here.", "hint"));
+      if (!items.length) p.append(mk("p", "Nothing new. A finished scan, home check or mailbox read shows here, with what it found.", "hint"));
       for (const x of items) {
         const row = mk("div", undefined, "bell-item"), acts = mk("div", undefined, "bell-acts");
-        row.append(mk("strong", x.title));
+        const shut = button("✕", () => act("/api/notification/done", { id: x.id }), "bell-x");
+        shut.setAttribute("aria-label", "Remove this notification"); shut.title = "Remove";
+        row.append(shut, mk("strong", x.title));
         for (const line of x.text.split("\n")) row.append(mk("p", line));
-        row.append(mk("small", ago(Math.max(x.at, x.snooze))));
-        acts.append(button("Done", () => act("/api/notification/done", { id: x.id }), "small main"),
-          button("10 min", () => act("/api/notification/snooze", { id: x.id, minutes: 10 }), "small"),
-          button("1 hour", () => act("/api/notification/snooze", { id: x.id, minutes: 60 }), "small"),
-          button("Tomorrow", () => act("/api/notification/snooze", { id: x.id, tomorrow: true }), "small"));
-        acts.append(button("Open", () => { open = false; draw(); go(x.kind === "back" ? "dossier" : /^(letter|home)/.test(x.kind) ? "tools" : "dashboard"); }, "small"));
+        row.append(mk("small", ago(x.at)));
+        acts.append(button("OK", () => act("/api/notification/done", { id: x.id }), "small main"),
+          button("Open", () => { open = false; draw(); go(x.kind === "home" ? "tools" : x.kind === "mailbox" ? "scan" : "dashboard"); }, "small"));
         row.append(acts);
         p.append(row);
       }

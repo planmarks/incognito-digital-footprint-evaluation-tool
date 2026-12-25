@@ -6,7 +6,7 @@ import pytest
 from test_incognito import clean, me  # noqa: F401
 from test_private import c  # noqa: F401
 
-from private import files, letters, notify
+from private import files, letters
 from private import incognito as inc
 
 DAY = 86400
@@ -104,19 +104,9 @@ def test_marked_before_letters_existed(kim):
     assert [x["kind"] for x in firm(kim, "pipl")["letters"]] == ["erase", "remind"] and firm(kim, "pipl")["next"] == "complain"
 
 
-def test_own_address_and_bell(kim):
+def test_own_address(kim):
     sent(kim, "mylife", to="help@mylife.example", ago=33)
     assert firm(kim, "mylife")["to"] == "help@mylife.example"
-    a = kim.post("/api/incognito/family", json={"name": "Mari Maasikas", "agreed": True}).json()["id"]
-    try:
-        with inc.person(a):
-            letters.sent("pipl", "erase", now=time.time() - 33 * DAY)
-        titles = [n["title"] for n in letters.notices(datetime.now())]
-        assert titles == ["✉️ MyLife has not answered", "✉️ Pipl has not answered Mari Maasikas"]
-        assert titles[0] in [x["title"] for x in notify.refresh()]
-        assert not letters.notices(datetime.fromtimestamp(time.time() + 30 * DAY))  # told once, not for ever
-    finally:
-        kim.post("/api/incognito/family/remove", json={"id": a})
 
 
 def test_ask_what_leaked(kim):

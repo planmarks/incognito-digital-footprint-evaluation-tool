@@ -545,12 +545,12 @@ def _due(p, todo):
 
 
 def _tools():
-    """Which programs this scan uses. The quick one has no time for them. The deep one uses all, but never sends your email
-    to a service that you switched off."""
+    """Which programs this scan uses. The quick one has no time for them. The deep one turns the username tools on, but at the
+    Maigret depth (500 or 10,000 sites) you chose in Settings, and never sends your email to a service that you switched off."""
     use = load()["settings"]["tools"]
     if _depth.get() == "quick":
         return {**use, "sherlock": False, "maigret": False, "maigret_all": False, "userscanner": False}
-    return {**use, "sherlock": True, "maigret": True, "maigret_all": True} if _depth.get() == "deep" else use
+    return {**use, "sherlock": True, "maigret": True} if _depth.get() == "deep" else use
 
 
 def _all(parts, browser=False, pid="", depth=""):
@@ -605,8 +605,12 @@ def _all(parts, browser=False, pid="", depth=""):
             _part(p, "done")
         with files._lock:  # the totals after each run, for "since the last check" and the trend lines
             d = load()
-            d["history"] = (d["history"] + [{"time": time.time(), **summary(d["results"], d["marks"])}])[-60:]
+            prev = d["history"][-1] if d["history"] else {}
+            now_sum = summary(d["results"], d["marks"])
+            d["history"] = (d["history"] + [{"time": time.time(), **now_sum}])[-60:]
             _save(d)
+        if not browser and not _run["stop"]:  # tell the bell the scan finished, and how much new it found
+            _note_scan(pid, depth, prev, now_sum)
     except Exception as e:  # the page must always learn that it ended
         print("incognito:", type(e).__name__)
         with _lock:
@@ -671,6 +675,20 @@ def summary(res, marks=None):
     return {"passwords": sum(1 for x in pw if x["count"] > 0 and real("password", x["where"])), "passwords_total": len(pw), "breaches": len(leaks), "stealers": len({(x["email"], *stealer_key(y)) for x in items("stealers") for y in x["computers"] if real("stealer", "|".join((x["email"], *stealer_key(y))))}),
             "accounts": len(sites), "google": sum(1 for x in items("google") if x.get("found") and real("google", x["email"])),
             "pages": len(pages), "pages_new": sum(1 for v in pages.values() if v)}
+
+
+def _note_scan(pid, depth, prev, now_sum):
+    """A notification for the bell: this scan finished, and how many new things it found since the last one."""
+    try:
+        from . import notify
+        new = now_sum.get("pages_new", 0) + sum(max(0, now_sum.get(f, 0) - prev.get(f, 0)) for f in ("passwords", "breaches", "stealers", "accounts", "google"))
+        who = (targets().get("name") or "") if pid else ""
+        name = {"quick": "Quick Scan", "deep": "Deep Scan"}.get(depth, "Scan")
+        title = f"🔍 {name} finished" + (f" — {who}" if who else "")
+        text = f"Found {new} new {'thing' if new == 1 else 'things'}. Look in Incognito." if new else "Nothing new this time."
+        notify.record(f"scan:{pid}:{time.time():.0f}", title, text, "scan")
+    except Exception as e:  # the scan still finished; the bell just misses it
+        print("incognito notify:", type(e).__name__)
 
 
 def _passwords(_):

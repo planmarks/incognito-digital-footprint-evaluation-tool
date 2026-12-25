@@ -255,6 +255,7 @@ async function mbxTake(chosen) {  // one file after another. What was read of th
   mbxTell([mbx.stop ? `Stopped.${read ? "" : " Nothing was saved."}` : read ? "Finished." : "", read && `${hhMany(read, "mailbox", "mailboxes")} with ${incNum(mails)} mails read.`,
     s && `In all your mailboxes together: ${hhMany(s.sure, "website")} with an account and ${hhMany(s.subs, "subscription")} you can leave.`, more && `Also ${more}: look under New Scan and in the Dossier.`,
     bad.length && `Not read: ${bad.join(" ")}`, read && !mbx.stop && "You can delete the files that were read: they hold all your mail."].filter(Boolean).join(" "));
+  if (read && s) try { await post(incUrl("/mailbox/done", who), { read, sure: s.sure || 0, users: s.users || 0, emails: s.emails || 0 }); } catch { /* the bell just misses this one */ }
   if (who === incPerson && tab !== "settings") { await dosFresh(); $("inc-mailbox")?.replaceWith(mbxPanel(dos.d)); nwsLoad(); }
 }
 function mbxPanel(d) {

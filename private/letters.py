@@ -326,16 +326,5 @@ def _complaint(b, first, who, found, name):
             f"\n\nPalun kontrollida andmetöötleja tegevust ja nõuda, et ta {wish}.\n\nLisad: kirjavahetus andmetöötlejaga.\n\n{name}\n(allkirjastatud digitaalselt)")
 
 
-def notices(now):
-    """For the bell: answers that are overdue, for you and the family."""
-    out = []
-    for pid, who in [("", ""), *((m["id"], m["name"]) for m in inc.family())]:
-        with inc.person(pid):
-            for b in firms():
-                if b["late"] and now.timestamp() - b["due"] < 7 * 86400:
-                    out.append({"key": f"letter:{pid}:{b['id']}:{b['due']:.0f}", "at": datetime.fromtimestamp(b["due"]), "title": f"✉️ {b['name']} has not answered" + (f" {who}" if who else ""),
-                                "text": "The time to answer is over. " + ("Send the reminder." if b["next"] == "remind" else "You can complain now.") + " It is ready in Incognito.",
-                                "kind": "letter", "tab": "incognito", "ref": ""})
-    return out
 
 

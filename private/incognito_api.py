@@ -425,6 +425,19 @@ def incognito_mailbox_clear(_: Nothing):
     return {"ok": True}
 
 
+class MailDone(BaseModel):
+    read: int = Field(ge=0, le=100_000)  # mailboxes read in this upload
+    sure: int = Field(ge=0, le=1_000_000)  # websites with an account
+    users: int = Field(ge=0, le=1_000_000)  # new usernames found
+    emails: int = Field(ge=0, le=1_000_000)  # new email addresses found
+
+
+@api.post("/incognito/mailbox/done")
+def incognito_mailbox_done(b: MailDone):
+    mailbox.note_done(b.read, b.sure, b.users, b.emails)
+    return {"ok": True}
+
+
 # ---------- newsletters: which senders offer a way to unsubscribe, and leaving those you do not want
 
 class Subscription(BaseModel):

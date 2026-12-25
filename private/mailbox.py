@@ -206,3 +206,18 @@ def clear():
         _file().unlink(missing_ok=True)
         d["results"].pop("mailbox", None)
         inc._save(d)
+
+
+def note_done(read, sure, users, emails):
+    """A notification for the bell: the browser finished reading the mailbox files, and what it found."""
+    try:
+        from . import notify
+        who = inc.targets().get("name") if inc._person.get() else ""
+        found = ", ".join(x for x in [f"{sure} website{'s' * (sure != 1)} with an account" if sure else "",
+                                       f"{users} new username{'s' * (users != 1)}" if users else "",
+                                       f"{emails} new email address{'es' * (emails != 1)}" if emails else ""] if x) or "nothing new"
+        title = "✉️ Mailbox read" + (f" — {who}" if who else "")
+        text = f"{read} mailbox{'es' * (read != 1)} read. Found {found}. Look in Incognito."
+        notify.record(f"mailbox:{inc._person.get()}:{time.time():.0f}", title, text, "mailbox")
+    except Exception as e:  # the read still finished; the bell just misses it
+        print("mailbox notify:", type(e).__name__)

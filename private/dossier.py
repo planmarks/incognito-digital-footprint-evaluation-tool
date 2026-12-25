@@ -6,7 +6,7 @@ import base64
 import io
 import re
 import time
-from datetime import date, datetime
+from datetime import date
 from urllib.parse import urlsplit
 
 from . import business as biz
@@ -659,14 +659,3 @@ def make(d):
     return bytes(p.output())
 
 
-def notices(now):
-    """For the bell: something you marked as removed was found again, for you and the family."""
-    out = []
-    for pid, who in [("", ""), *((m["id"], m["name"]) for m in inc.family())]:
-        with inc.person(pid):
-            for k, x in inc.load()["back"].items():
-                if 0 <= now.timestamp() - x["time"] < 7 * 86400:
-                    out.append({"key": f"back:{pid}:{k}:{x['time']:.0f}", "at": datetime.fromtimestamp(x["time"]), "title": f"↩️ Found again: {_short(x['title'], 80)}" + (f" ({who})" if who else ""),
-                                "text": f"You marked it as removed on {_day(x['removed'])}, but the last check found it. Look at it in Incognito.",
-                                "kind": "back", "tab": "incognito", "ref": ""})
-    return out

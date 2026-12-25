@@ -2,7 +2,6 @@
 import json
 import sys
 import time
-from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -13,7 +12,7 @@ from test_private import c  # noqa: F401
 
 from app import check, emailscan
 from private import business as biz
-from private import company, dossier, files, letters, mailbox
+from private import company, dossier, files, mailbox
 from private import incognito as inc
 
 DAY = 86400
@@ -62,7 +61,6 @@ def test_letter_to_a_website_is_counted(kim):
     back(r["id"], 40)
     s = state(kim)
     assert s["asks"][0]["late"] and f"ask/{r['id']}/late" in [t["key"] for t in s["report"]["tasks"]]
-    assert "✉️ news.ee has not answered" in [n["title"] for n in letters.notices(datetime.fromtimestamp(s["asks"][0]["due"] + 60))]
     # the reminder is in the same language and tells no more than the first letter did
     x = post(kim, "/letter", kind="remind", id=r["id"], found=page).json()
     assert x["lang"] == "et" and x["to"] == "info@news.ee" and page in x["body"] and "Kim Õun" in x["body"] and "kim@x.ee" not in x["body"]

@@ -2,7 +2,6 @@
 import base64
 import io
 import time
-from datetime import datetime, timedelta
 
 import pytest
 from test_incognito import ANNA, clean, me  # noqa: F401
@@ -211,7 +210,6 @@ def test_removed(full):
     tasks = {a["key"]: a for a in r["report"]["tasks"]}
     assert set(r["back"]) == {"account/https://github.com/kimo", "https://news.ee/1"} and r["marks"]["https://news.ee/1"] == "me" and r["report"]["removed"] == []
     assert tasks["back/" + hub]["level"] == 1 and not tasks[hub]["done"]  # the old tick is gone
-    assert sum(n["kind"] == "back" for n in dossier.notices(datetime.now())) == 2 and not dossier.notices(datetime.now() + timedelta(days=8))
     say(full, [hub], "gone")
     with files._lock:  # the account really disappears: the record stays, and can be undone
         d = inc.load()

@@ -2,14 +2,13 @@
 import json
 import re
 import time
-from datetime import datetime
 from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app import auth, notifier
-from private import bring, files, incognito, letters, main, notify
+from private import bring, files, incognito, main, notify
 from private import business as biz
 
 ROOT = files.ROOT
@@ -89,18 +88,18 @@ def test_copy_from_local_ai(empty, tmp_path):
 def test_notifications(c, empty, monkeypatch):
     monkeypatch.setenv("INCOGNITO_NOTIFY_KEY", "n" * 40)
     monkeypatch.setattr(notify, "_asked", 0.0)
-    row = {"key": "k1", "at": datetime.now(), "title": "✉️ example.ee has not answered", "text": "a private text", "kind": "letter", "tab": "incognito", "ref": ""}
-    monkeypatch.setattr(letters, "notices", lambda now: [row])
+    notify.record("scan::1", "🔍 Deep Scan finished", "Found 2 new things. Look in Incognito.", "scan")
+    notify.record("scan::1", "again", "again", "scan")  # the same key is not added twice
     [x] = c.get("/api/notifications").json()["items"]
-    assert len(c.get("/api/notifications").json()["items"]) == 1 and not notify.running()  # not twice
+    assert len(c.get("/api/notifications").json()["items"]) == 1 and x["title"] == "🔍 Deep Scan finished" and not notify.running()
     assert c.post("/api/notification/snooze", json={"id": x["id"], "minutes": 10}).json()["items"] == []
     notify.snooze(x["id"], -1)
     bare = TestClient(main.app, base_url="http://localhost:8091")
     assert bare.get("/api/desktop").status_code == 403 and bare.get("/api/me", headers=KEY).status_code == 401  # the key opens nothing else
     d = bare.get("/api/desktop", headers=KEY)
-    assert [y["title"] for y in d.json()["items"]] == [row["title"]] and "private text" not in d.text and notify.running()
+    assert [y["title"] for y in d.json()["items"]] == ["🔍 Deep Scan finished"] and "new things" not in d.text and notify.running()  # only the title, never the text
     c.post("/api/notify/settings", json={"desktop": "plain"})
-    assert "example.ee" not in bare.get("/api/desktop", headers=KEY).text
+    assert "Deep Scan" not in bare.get("/api/desktop", headers=KEY).text  # plain shows only the kind of thing
     c.post("/api/notify/settings", json={"desktop": "off"})
     assert bare.get("/api/desktop", headers=KEY).json()["items"] == []
     assert c.post("/api/notify/settings", json={"desktop": "loud"}).status_code == 422

@@ -4,7 +4,6 @@ import json
 import struct
 import threading
 import time
-from datetime import datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
@@ -355,8 +354,8 @@ def test_weekly(home):
     household.weekly()
     settle()
     assert [n["title"] for n in household.load()["news"]] == ["A new device is on your home network", "Cam: a flaw is used in attacks"]
-    assert [n["title"] for n in household.notices(datetime.now())] == ["🏠 A new device is on your home network", "🏠 Cam: a flaw is used in attacks"]
-    assert any(x["title"].startswith("🏠 Cam") for x in notify.refresh())
+    homes = [x for x in notify.refresh() if x["kind"] == "home"]  # each finished check records one, with how much it found
+    assert homes and all(x["title"] == "🏠 Home network check finished" for x in homes) and any("1 new thing" in x["text"] for x in homes)
     age()
     say["mac"] = PHONE  # away from home: the network is left alone, the flaws are still looked up
     say["calls"].clear()

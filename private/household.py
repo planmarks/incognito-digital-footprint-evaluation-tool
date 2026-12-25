@@ -11,7 +11,6 @@ import re
 import secrets
 import threading
 import time
-from datetime import datetime
 from pathlib import Path
 
 import httpx
@@ -218,7 +217,7 @@ def _step(t):
 
 
 def _go(jobs):
-    problems = []
+    began, problems = time.time(), []
     for fn, *args in jobs:
         try:
             fn(*args)
@@ -227,8 +226,20 @@ def _go(jobs):
         except Exception as e:  # the page must always learn that it ended
             print("household:", type(e).__name__)
             problems.append("Something went wrong. Try again.")
+    new = sum(1 for n in load()["news"] if n["at"] >= began)  # devices or flaws found this run that were not there before
     with _lock:
         _run.update(running=False, step="", error=" ".join(dict.fromkeys(problems)), time=time.time())
+    _note_check(new)
+
+
+def _note_check(new):
+    """A notification for the bell: the home network check finished, and how much new it found."""
+    try:
+        from . import notify
+        text = f"Found {new} new {'thing' if new == 1 else 'things'}. Look in Incognito." if new else "Nothing new this time."
+        notify.record(f"home:{time.time():.0f}", "🏠 Home network check finished", text, "home")
+    except Exception as e:  # the check still finished; the bell just misses it
+        print("household notify:", type(e).__name__)
 
 
 def start(what, ids=(), mac="", mine=False, auto=False):
@@ -296,12 +307,6 @@ def forever():
             weekly()
         except Exception as e:
             print("household weekly:", type(e).__name__)
-
-
-def notices(now):
-    """New findings of the weekly check, for the bell."""
-    return [{"key": n["key"], "at": datetime.fromtimestamp(n["at"]), "title": "🏠 " + n["title"], "text": n["text"], "kind": "home check", "tab": "incognito", "ref": ""}
-            for n in load()["news"] if now.timestamp() - n["at"] < 5 * 86400]
 
 
 # ---------- what it means, and what to do

@@ -1,5 +1,5 @@
-"""Notifications: letters without an answer, removed things that were found again, and news from the home network check.
-The bell and the desktop notifier ask for them every half minute; nothing is sent anywhere else."""
+"""Notifications: a scan, home check or mailbox read finished (and how much new it found). A process records one here when it
+ends; the bell and the desktop notifier ask for them every half minute. Nothing is sent anywhere else."""
 import hmac
 import json
 import os
@@ -12,10 +12,10 @@ from pathlib import Path
 from app import config
 
 from . import business as biz
-from . import dossier, files, household, letters
+from . import files
 
 DESKTOP = ("titles", "plain", "off")  # what the desktop notifier may show
-PLAIN = {"home check": "🏠 Your home check", "letter": "✉️ A letter has no answer", "back": "↩️ Something was found again"}
+PLAIN = {"scan": "🔍 A scan finished", "home": "🏠 A home check finished", "mailbox": "✉️ A mailbox was read"}
 MORNING = time(9, 0)  # when "Tomorrow" comes
 KEEP = 300
 _lock = threading.Lock()
@@ -55,24 +55,31 @@ def _save(d):
     config.atomic_write(_state_file(), json.dumps(d, ensure_ascii=False))
 
 
+def _housekeep(d):
+    week = clock_.time() - 8 * 86400
+    d["seen"] = {k: v for k, v in d["seen"].items() if v > week}
+    d["items"] = [x for x in d["items"] if not x["done"] or x["at"] > week][-KEEP:]
+
+
+def record(key, title, text, kind="", tab="incognito"):
+    """A process finished, or found something new: show it in the bell, at most once for a given key."""
+    with _lock:
+        d = _load()
+        if key in d["seen"]:
+            return
+        d["seen"][key] = clock_.time()
+        d["items"].append({"id": secrets.token_hex(8), "key": key, "title": title, "text": text, "kind": kind, "tab": tab, "ref": "",
+                           "at": clock_.time(), "snooze": 0, "done": False})
+        _housekeep(d)
+        _save(d)
+
+
 def refresh(now=None):
-    """Makes the new notifications. Returns the ones to show now, newest first."""
+    """The notifications to show now, newest first."""
     now = now or datetime.now()
     with _lock:
         d = _load()
-        try:
-            due = household.notices(now) + letters.notices(now) + dossier.notices(now)
-        except files.Bad:  # a broken settings file: show what there was
-            due = []
-        for x in due:
-            if x["key"] in d["seen"]:
-                continue
-            d["seen"][x["key"]] = clock_.time()
-            d["items"].append({"id": secrets.token_hex(8), **{k: x[k] for k in ("key", "title", "text", "kind", "tab", "ref")},
-                               "at": x["at"].timestamp(), "snooze": 0, "done": False})
-        week = clock_.time() - 8 * 86400
-        d["seen"] = {k: v for k, v in d["seen"].items() if v > week}
-        d["items"] = [x for x in d["items"] if not x["done"] or x["at"] > week][-KEEP:]
+        _housekeep(d)
         _save(d)
     t = now.timestamp()
     show = [x for x in d["items"] if not x["done"] and x["snooze"] <= t]
