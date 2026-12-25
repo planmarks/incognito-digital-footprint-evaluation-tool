@@ -294,6 +294,7 @@ progress { width:100%; height:8px; accent-color:var(--bar); }
 .dos-map line.leak { stroke:color-mix(in srgb, var(--red) 55%, var(--soft)); stroke-opacity:.7; stroke-width:1.3; }
 .dos-n { cursor:pointer; outline:none; --k:var(--bar); }
 .dos-n.k-leak { --k:var(--red); }
+.dos-n.k-home, .dos-n.k-device { --k:var(--main); }
 .dos-n.life-active { --k:var(--good); }
 .dos-n.life-old { --k:var(--warn); }
 .dos-n circle { fill:var(--k); stroke:var(--field); stroke-width:2; }
@@ -342,6 +343,14 @@ dialog h2 { font-size:24px; } #ask { max-width:480px; } dialog summary, .dos sum
 .seg { margin:58px 0 24px; } .seg button { font-size:17px; min-height:38px; }
 #settings .panel { padding:26px 31px; } #settings h2 { font-size:24px; margin-bottom:6px; }
 #settings .savebar { position:sticky; bottom:12px; z-index:1; width:fit-content; padding:7px; border-radius:30px; background:var(--pop); border:1px solid var(--line); box-shadow:var(--shadow); }
+.inc-collapse-bar { position:sticky; top:8px; z-index:2; display:flex; justify-content:flex-end; margin:-6px 0 12px; pointer-events:none; }
+.inc-collapse-bar button { pointer-events:auto; background:var(--pop); border:1px solid var(--line); box-shadow:var(--shadow); border-radius:30px; }
+.dos-trace { display:inline-block; }
+.dos-trace summary { cursor:pointer; font-size:13px; color:var(--soft); list-style:none; }
+.dos-trace summary::-webkit-details-marker { display:none; }
+.dos-trace summary::before { content:"\25B8\00A0"; }
+.dos-trace[open] summary::before { content:"\25BE\00A0"; }
+.dos-trace > div { margin-top:3px; font-size:13px; word-break:break-all; }
 .cardrow { border:1px solid var(--line); border-radius:18px; padding:6px 18px 16px; margin-top:14px; } .cardrow > button { margin-top:12px; }
 .vaultrow { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-top:10px; } .vaultrow input { flex:1 1 200px; width:auto; }
 .tools input[type=password] { flex:1 1 220px; width:auto; }

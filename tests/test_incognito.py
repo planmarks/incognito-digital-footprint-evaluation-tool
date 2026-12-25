@@ -144,7 +144,7 @@ def test_checks(c, clean, monkeypatch):  # noqa: F811
     assert s["Keybase"]["info"] == {"fullname": "Kim"} and s["Odd"]["found"] is None
     assert names[0]["checked"] == {"Built-in check": "1 sites", "Sherlock": "400 sites", "Maigret": "500 sites"}
     assert [x["found"] for x in r["results"]["google"]["items"]] == [True, False]
-    assert r["summary"] == {"passwords": 1, "passwords_total": 2, "breaches": 1, "stealers": 0, "accounts": 6, "google": 1, "pages": 1, "pages_new": 0}
+    assert r["summary"] == {"passwords": 1, "passwords_total": 2, "breaches": 1, "stealers": 0, "accounts": 6, "accounts_now": 6, "accounts_sure": 0, "google": 1, "pages": 1, "pages_new": 0}
     assert r["history"][-1]["accounts"] == 6
     assert all(not x["new"] for row in r["results"]["mentions"]["items"] for x in row["results"])  # the first check has nothing new
     monkeypatch.setattr(inc, "call", fake(calls, "b"))

@@ -388,10 +388,38 @@ def graph(d, t=None):
             u = re.sub(r"^https?://(www\.)?", "", g["url"].lower()).rstrip("/")
             if g is not f and "/" in u and u in said:
                 link(f["key"], g["key"], f"the profile at {f['title']} links to it")
+    dev_nodes = _devices(d, link)  # the home network and the MAC addresses in your details
     st = d.get("state", {})
     nodes = [{"id": "me", "kind": "me", "title": t["name"] or "You", "mark": "me"}, *({**i, "mark": "me"} for i in ids.values()),
-             *({"id": f["key"], "kind": "sender" if f.get("mail") else f["kind"], "state": st.get(f["key"], ""), **{k: f.get(k, "") for k in ("title", "sub", "url", "mark", "date", "host")}, "shows": f.get("shows", [])} for f in rows)]
+             *({"id": f["key"], "kind": "sender" if f.get("mail") else f["kind"], "state": st.get(f["key"], ""), **{k: f.get(k, "") for k in ("title", "sub", "url", "mark", "date", "host")}, "shows": f.get("shows", [])} for f in rows),
+             *dev_nodes]
     return {"nodes": nodes, "edges": [{"a": a, "b": b, "why": w} for (a, b), w in edges.items()], "more": more}
+
+
+def _devices(d, link):
+    """The devices on the home network, and the MAC addresses in your details, each shown once by its MAC, under a home hub."""
+    norm = lambda m: (m or "").strip().lower().replace("-", ":")
+    devs = {}
+    try:
+        from . import household
+        for dev in household.rows(household.load()):  # all devices this home network's scan detected
+            mac = norm(dev.get("mac"))
+            if mac:
+                devs.setdefault(mac, {"title": dev.get("label") or mac, "mine": bool(dev.get("known"))})
+    except Exception as e:  # the home network is optional, and shared: the dossier still draws without it
+        print("dossier devices:", type(e).__name__)
+    for m in (d.get("details") or {}).get("macs") or []:  # the MAC addresses you listed yourself, in More details
+        mac = norm(m)
+        if mac:
+            devs.setdefault(mac, {"title": m, "mine": True})["mine"] = True
+    if not devs:
+        return []
+    out = [{"id": "home", "kind": "home", "title": "Home network", "mark": "me", "sub": f"{len(devs)} {'device' if len(devs) == 1 else 'devices'}"}]
+    link("me", "home", "")
+    for mac, info in devs.items():
+        out.append({"id": "device:" + mac, "kind": "device", "title": info["title"], "mark": "me", "sub": mac, "mine": info["mine"]})
+        link("home", "device:" + mac, "")
+    return out
 
 
 # ---------- the report: only what you marked as correct

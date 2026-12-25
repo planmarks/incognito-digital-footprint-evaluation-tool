@@ -33,8 +33,8 @@ async function showIncognito() {
   const home = mine ? hhPanel() : null;
   const charts = incCharts(d), stats = el("div", undefined, "stats-head"); stats.id = "inc-stats"; stats.hidden = !charts; stats.append(vwTitle("Statistics", incYou("Your privacy in depth")));
   box.replaceChildren(
-    vwPage("dashboard", vwTop(d, "dashboard"), el("hr"), incTiles(d), stats, charts),
-    vwPage("scan", vwTop(d, "scan"), state, incLive.box, incTiles(d), vwTitle("Review results", "Mark results accordingly"), ...INC_ORDER.filter((k) => d.parts[k]).map((k) => incPart(k, d.parts[k], d.results[k], d)), mbxPanel(d), nwsPanel()),
+    vwPage("dashboard", vwTop(d, "dashboard"), el("hr"), incTiles(d, "dashboard"), stats, charts),
+    vwPage("scan", vwTop(d, "scan"), state, incLive.box, incTiles(d, "scan"), vwTitle("Review results", "Mark results accordingly"), incCollapseAll(), ...INC_ORDER.filter((k) => d.parts[k]).map((k) => incPart(k, d.parts[k], d.results[k], d)), mbxPanel(d), nwsPanel()),
     vwPage("tools", vwTitle("Extra tools", "Find more results"), home, mine && cmpPanel(), incBrokers(d), dlsPanel(d), ltrPanel(d)),
     vwPage("dossier", dossier));
   incShowProgress(d.progress, state); incLiveTiles(d.progress);
@@ -268,8 +268,10 @@ function incLiveTiles(g) {  // the numbers below count along
 
 // ---------- the tiles: one number each, with its change since the last check
 
-function incTiles(d) {
+function incTiles(d, page) {
   const s = d.summary, h = d.history, r = d.results, b = d.brokers;
+  const acctVal = page === "scan" ? s.accounts_now : s.accounts_sure;  // scan: found in this scan; dashboard: only the ones you marked correct
+  const acctSub = page === "scan" ? "found in this scan" : "you marked correct";
   const count = (st) => b.filter((x) => x.status === st).length;
   const box = el("div", undefined, "inc-tiles");
   const tile = (k, label, v, sub, { done = true, bad = false, hot = false, badge = null, trend = [], quiet = false, open, graph = null, peak = null }) => {
@@ -287,13 +289,14 @@ function incTiles(d) {
     ["stealers", "Infected computers", s.stealers, r.stealers && "whose passwords a virus copied", true],
     ["breaches", "Leaked emails", s.breaches, r.breaches && "known data breaches", true],
     ["google", "Public Google accounts", s.google, r.google && "behind your emails", false],
-    ["usernames", "Accounts found", s.accounts, (r.usernames || r.accounts) && "with your usernames or emails", false],
+    ["usernames", "Accounts found", acctVal, (r.usernames || r.accounts) && acctSub, false],
     ["mentions", "Pages about you", s.pages, r.mentions && (s.pages_new ? `${incNum(s.pages_new)} new` : "none new"), false],
   ]) {
     if (/^(passwords|stealers)$/.test(k) && !d.parts[k]) continue;
     const at = k === "usernames" && !r.usernames ? "accounts" : k, done = !!r[at], key = { usernames: "accounts", mentions: "pages" }[k] || k;
-    const trend = done ? h.map((x) => x[key] ?? 0) : [], top = done ? Math.max(v || 0, ...trend) : v;  // the most ever found, so a flaky re-scan never lowers it
-    tile(k, label, top, sub, { done, bad, hot: /^(passwords|stealers)$/.test(k), badge: bad && done ? incBadge(top ? "bad" : "good", top ? "Take action" : "Clear") : null, trend, peak: top > (v || 0) ? v || 0 : null, quiet: k === "mentions" && !s.pages_new, open: () => incOpen(at) });
+    const exact = k === "usernames";  // the Accounts found tile shows an exact count (this scan, or your correct ones), not the running peak
+    const trend = done ? h.map((x) => x[key] ?? 0) : [], top = !exact && done ? Math.max(v || 0, ...trend) : v;  // the most ever found, so a flaky re-scan never lowers it
+    tile(k, label, top, sub, { done, bad, hot: /^(passwords|stealers)$/.test(k), badge: bad && done ? incBadge(top ? "bad" : "good", top ? "Take action" : "Clear") : null, trend, peak: !exact && top > (v || 0) ? v || 0 : null, quiet: k === "mentions" && !s.pages_new, open: () => incOpen(at) });
   }
   // brokers are tracked by hand, so they have no trend over time: a proportion bar instead of a line
   const open = count("found") + count("asked");
@@ -430,6 +433,16 @@ function incStack(d) {  // one bar, a segment per status, with a legend: never c
 }
 
 // ---------- the findings, one panel per check
+
+function incCollapseAll() {  // a bar that stays in view and folds (or unfolds) every review panel at once
+  const bar = el("div", undefined, "inc-collapse-bar"), b = btn("Collapse all", () => {
+    const folds = [...bar.parentNode.querySelectorAll(".fold")], anyOpen = folds.some((p) => !p.classList.contains("closed"));
+    for (const p of folds) { p.classList.toggle("closed", anyOpen); vwFolds.set(p.id, !anyOpen); p.querySelector(".fold-btn")?.setAttribute("aria-expanded", String(!anyOpen)); }
+    b.textContent = anyOpen ? "Expand all" : "Collapse all";
+  }, "small");
+  bar.append(b);
+  return bar;
+}
 
 const incComputer = (email, c) => "stealer/" + [email, c.date, c.computer, c.virus].join("|");
 function incPartNote(k, d) {

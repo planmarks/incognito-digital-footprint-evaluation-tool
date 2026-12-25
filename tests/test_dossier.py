@@ -42,7 +42,7 @@ def say(c, keys, value="me", **k):  # noqa: F811
 
 def test_marks(full):
     r = full.get("/api/incognito").json()
-    assert r["summary"] == {"passwords": 1, "passwords_total": 2, "breaches": 2, "stealers": 0, "accounts": 3, "google": 1, "pages": 2, "pages_new": 0}
+    assert r["summary"] == {"passwords": 1, "passwords_total": 2, "breaches": 2, "stealers": 0, "accounts": 3, "accounts_now": 3, "accounts_sure": 0, "google": 1, "pages": 2, "pages_new": 0}
     assert r["report"]["unmarked"] == 8 and r["report"]["tasks"] == [] and r["report"]["findings"] == []
     assert say(full, ["leak/Old", "account/https://github.com/kimo", "google/kim@x.ee", "password/mail"], "not").status_code == 200
     r = full.get("/api/incognito").json()
@@ -55,6 +55,32 @@ def test_marks(full):
     for bad in (["leak/Never"], ["page/https://zzz.ee"], ["leak/Shop", "x"]):
         assert say(full, bad).status_code == 400
     assert say(full, []).status_code == 422
+
+
+def test_account_tile_counts(full):  # dashboard shows only the correct ones; the New Scan tile shows what this scan found
+    s = full.get("/api/incognito").json()["summary"]
+    assert (s["accounts"], s["accounts_now"], s["accounts_sure"]) == (3, 3, 0)
+    say(full, ["account/https://github.com/kimo"], "me")
+    assert full.get("/api/incognito").json()["summary"]["accounts_sure"] == 1
+    with files._lock:  # an account kept from an earlier scan is "old": still found, but not found in this scan
+        d = inc.load()
+        d["results"]["usernames"]["items"][0]["sites"].append({"site": "Keep", "url": "https://keep.ee/kimo", "found": True, "old": True, "by": ["Sherlock"]})
+        inc._save(d)
+    s = full.get("/api/incognito").json()["summary"]
+    assert (s["accounts"], s["accounts_now"]) == (4, 3)
+
+
+def test_devices_on_the_map(full):  # the MAC addresses from More details, and the home network's devices, each once by its MAC
+    with files._lock:
+        d = inc.load()
+        d["details"] = {**(d.get("details") or {}), "macs": ["0A:1B:2C:3D:4E:5F", "aa-bb-cc-dd-ee-ff"]}
+        inc._save(d)
+    g = full.get("/api/incognito").json()["dossier"]
+    assert any(n["id"] == "home" and n["kind"] == "home" for n in g["nodes"])
+    subs = {n["sub"] for n in g["nodes"] if n["kind"] == "device"}
+    assert {"0a:1b:2c:3d:4e:5f", "aa:bb:cc:dd:ee:ff"} <= subs  # normalised and unique by MAC
+    edges = {(e["a"], e["b"]) for e in g["edges"]} | {(e["b"], e["a"]) for e in g["edges"]}
+    assert ("me", "home") in edges and all(("home", n["id"]) in edges for n in g["nodes"] if n["kind"] == "device")
 
 
 def test_connections(full):
@@ -193,7 +219,7 @@ def test_removed(full):
     assert not {hub, page} & ({n["id"] for n in r["dossier"]["nodes"]} | {a["key"] for a in r["report"]["tasks"]} | {f["key"] for f in r["report"]["findings"]})
     assert [(x["title"], x["url"]) for x in r["report"]["removed"]] == [("GitHub", "https://github.com/kimo"), ("News", "https://news.ee/1")]
     assert full.post("/api/incognito/report", json={}).content[:4] == b"%PDF"
-    site = {"items": [{"username": "kimo", "sites": [{"site": "GitHub", "url": "https://github.com/kimo", "found": True}]}]}
+    site = {"items": [{"username": "kimo", "sites": [{"site": "GitHub", "url": "https://github.com/kimo", "found": True, "by": ["Sherlock"]}]}]}  # a real tool confirmed it, not just the built-in check
     read = lambda **k: {"items": [{"query": "x", "results": [{"url": "https://news.ee/1", "title": "News", "on": "yes", **k}]}]}  # noqa: E731
     now = time.time()
     with files._lock:
@@ -217,6 +243,20 @@ def test_removed(full):
         inc._save(d)
     assert [x["key"] for x in get()["report"]["removed"]] == [hub] and "account/https://github.com/kimo" not in get()["back"]
     assert say(full, [hub], "").status_code == 200 and get()["report"]["removed"] == []
+
+
+def test_built_in_check_alone_does_not_resurrect_a_removed_account(full):
+    key = "account/https://last.fm/user/kimo"
+    with files._lock:
+        d = inc.load()
+        d["marks"][key] = "gone"
+        d["removed"][key] = {"key": key, "title": "Last.fm", "url": "https://last.fm/user/kimo", "time": 1}
+        site = {"items": [{"username": "kimo", "sites": [{"site": "Last.fm", "url": "https://last.fm/user/kimo", "found": True, "by": ["Built-in check"]}]}]}
+        inc._again(d, "usernames", site, time.time())  # a quick scan's built-in hit is a false positive and must not override your "Removed"
+        assert not d["back"] and d["marks"][key] == "gone"
+        site["items"][0]["sites"][0]["by"] = ["Built-in check", "Sherlock"]  # but when a real tool finds it again, it does come back
+        inc._again(d, "usernames", site, time.time())
+        assert d["back"].get(key) and d["marks"][key] == "me"
 
 
 def test_removed_page_is_read_again(full, monkeypatch):

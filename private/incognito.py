@@ -629,10 +629,10 @@ def _again(d, p, got, began):
     """What you marked as removed but this check really found again counts as correct again, and says so."""
     left = got.get("left", [])
     got = {"items": [x for x in got["items"] if x.get("email", x.get("username")) not in left or p == "mentions"]}  # only what was looked at now
-    if p == "usernames":
-        found = {"account/" + s["url"] for x in got["items"] for s in x.get("sites", []) if s.get("found") is True and not s.get("old")}
+    if p == "usernames":  # only a dedicated tool resurrects a removed account: the quick built-in check has false hits, and must not override your "Removed"
+        found = {"account/" + s["url"] for x in got["items"] for s in x.get("sites", []) if s.get("found") is True and not s.get("old") and set(s.get("by") or []) - {"Built-in check"}}
     elif p == "accounts":
-        found = {"account/" + a["url"] for x in got["items"] for a in x.get("accounts", []) if a.get("found") is True and not a.get("old")}
+        found = {"account/" + a["url"] for x in got["items"] for a in x.get("accounts", []) if a.get("found") is True and not a.get("old") and a.get("by")}
     elif p == "google":
         found = {"google/" + x["email"] for x in got["items"] if x.get("found")}
     elif p == "mentions":  # only a page that was opened after you said so: search results show pages long after they are gone
@@ -669,12 +669,17 @@ def summary(res, marks=None):
     def real(kind, k):  # not marked as a false hit or as removed
         return marks.get(f"{kind}/{k}") not in ("not", "gone")
     leaks = {b["name"].lower() for x in items("breaches") for b in x.get("breaches", []) if real("leak", b["name"])}
-    sites = {s["url"] for x in items("usernames") for s in x.get("sites", []) if s.get("found") is True and real("account", s["url"])}
-    sites |= {u for x in items("mailbox") for u in ["https://" + x["host"]] if (x["sure"] or marks.get("account/" + u) == "me") and real("account", u)}
-    sites |= {a["url"] for x in items("accounts") for a in x.get("accounts", []) if a.get("found") is True and real("account", a["url"])}
+
+    def accts(fresh=False):  # fresh: only what the latest scan turned up (accounts kept from earlier scans are marked "old")
+        s = {s_["url"] for x in items("usernames") for s_ in x.get("sites", []) if s_.get("found") is True and real("account", s_["url"]) and not (fresh and s_.get("old"))}
+        s |= {u for x in items("mailbox") for u in ["https://" + x["host"]] if (x["sure"] or marks.get("account/" + u) == "me") and real("account", u)}
+        s |= {a["url"] for x in items("accounts") for a in x.get("accounts", []) if a.get("found") is True and real("account", a["url"]) and not (fresh and a.get("old"))}
+        return s
+    sites = accts()
     pages = {y["url"]: y.get("new") for x in items("mentions") for y in x.get("results", []) if counts(y, marks)}
     return {"passwords": sum(1 for x in pw if x["count"] > 0 and real("password", x["where"])), "passwords_total": len(pw), "breaches": len(leaks), "stealers": len({(x["email"], *stealer_key(y)) for x in items("stealers") for y in x["computers"] if real("stealer", "|".join((x["email"], *stealer_key(y))))}),
-            "accounts": len(sites), "google": sum(1 for x in items("google") if x.get("found") and real("google", x["email"])),
+            "accounts": len(sites), "accounts_now": len(accts(fresh=True)), "accounts_sure": sum(1 for u in sites if marks.get("account/" + u) == "me"),
+            "google": sum(1 for x in items("google") if x.get("found") and real("google", x["email"])),
             "pages": len(pages), "pages_new": sum(1 for v in pages.values() if v)}
 
 
