@@ -55,6 +55,8 @@ osint maigret maigret==0.6.7 || echo "   Note: Maigret could not be installed. I
   echo "   Note: GHunt could not be installed. Incognito works without it; run this again later."
 osint user-scanner user-scanner==1.5.2.7 || echo "   Note: user-scanner could not be installed. Incognito works without it; run this again later."
 osint holehe holehe==1.61 || echo "   Note: Holehe could not be installed. Incognito works without it; run this again later."
+# work out which Sherlock sites Maigret already covers, so a scan that runs both does not check the same site twice
+(cd "$D" && "$D/venv/bin/python" -m app.toolmap "$D/osint") || echo "   Note: could not work out the Sherlock/Maigret overlap; both will run in full."
 # exactly this version of theHarvester (4.11.1), from its own project page; it is not on PyPI. It needs Python 3.12 or newer
 osint theHarvester "https://github.com/laramies/theHarvester/archive/fd832dee7936458a4f6e2029bf37ba6797228676.tar.gz" ||
   echo "   Note: theHarvester could not be installed. The company check works without it; run this again later."

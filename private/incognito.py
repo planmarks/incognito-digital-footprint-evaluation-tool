@@ -882,6 +882,9 @@ def _usernames(users):
         def add(rows_, by):
             for s in rows_:
                 k = _host_key(s["url"])  # one entry per platform, however many tools (or paths) report it
+                mk = marks.get("account/" + s["url"], "")  # your own judgement on this exact account
+                if s["found"] is True and (mk == "not" or (mk == "gone" and by == "Built-in check")):
+                    continue  # you marked it False (not yours) or Removed: a fresh hit must not raise it again. The built-in check in particular keeps re-finding real accounts that are not yours (common usernames on PyPI, Last.fm); only a dedicated tool may bring a Removed one back, through _again
                 x = sites.setdefault(k, {"site": s["site"], "url": s["url"], "found": s["found"], "by": [], "info": {}})
                 if s["found"] is True:
                     if x["found"] is not True:  # the first tool to confirm the account gives it its name and address
@@ -908,9 +911,10 @@ def _usernames(users):
         if u in before:
             checked = {**{k: v if "earlier" in v else v + ", earlier" for k, v in before[u].get("checked", {}).items()}, **checked}
         if use.get("sherlock") and have.get("sherlock"):
-            _step(f"Looking for the username {u} with Sherlock (about 400 sites)")
+            trim = bool(use.get("maigret") and have.get("maigret"))  # when Maigret also runs, leave the sites it covers to it
+            _step(f"Looking for the username {u} with Sherlock ({'the sites Maigret does not cover' if trim else 'about 400 sites'})")
             try:
-                r = call("/sherlock", {"username": u}, 960)
+                r = call("/sherlock", {"username": u, "trim": trim}, 960)
                 add(r["sites"], "Sherlock")
                 checked["Sherlock"] = f"{r['checked']} sites"
             except files.Bad as e:

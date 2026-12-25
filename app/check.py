@@ -416,6 +416,19 @@ def stop(_: Nothing):
 class Tool(BaseModel):
     username: str = Field(min_length=2, max_length=60, pattern=SAFE_NAME)
     all: bool = False
+    trim: bool = False  # Sherlock: leave out the sites Maigret also covers (set when a scan runs both)
+
+
+def _sherlock_only():
+    """The Sherlock-only site names the installer worked out, or None if there is no map (then Sherlock runs in full)."""
+    f = OSINT / "sherlock_only.json"
+    if not f.is_file():
+        return None
+    try:
+        v = json.loads(f.read_text(encoding="utf-8")).get("sites")
+    except (ValueError, OSError):
+        return None
+    return [s for s in v if isinstance(s, str)] if isinstance(v, list) else None
 
 
 def _need(tool):
@@ -430,8 +443,12 @@ def sherlock(b: Tool):
     import csv
     import tempfile
     exe = _need("sherlock")
+    only = _sherlock_only() if b.trim else None  # None: no map, run every site; a list: only these
+    if only is not None and not only:
+        return {"checked": 0, "sites": []}  # Maigret already covers every Sherlock site
+    sites_arg = [a for name in (only or []) for a in ("--site", name)]
     with tempfile.TemporaryDirectory() as d:
-        _, log = _run([exe, "--csv", "--print-all", "--no-color", "--timeout", "15", "-fo", "out", "--", b.username], d, 900)
+        _, log = _run([exe, "--csv", "--print-all", "--no-color", "--timeout", "15", "-fo", "out", *sites_arg, "--", b.username], d, 900)
         f = Path(d) / "out" / f"{b.username}.csv"
         if not f.is_file():
             raise HTTPException(502, "Sherlock did not finish." + (" " + log.strip().splitlines()[-1][:200] if log.strip() else ""))
