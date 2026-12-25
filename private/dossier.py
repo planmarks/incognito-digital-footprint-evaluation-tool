@@ -210,6 +210,11 @@ def findings(d, t):
             by += [who or "name:" + t["name"]] if who or not by else []
             add("page", y["url"], by, title=y.get("page_title") or y.get("title") or y["url"], sub=y.get("quote") or "", url=y["url"],
                 host=_host(y["url"]), date=y.get("date") or "", shows=y.get("shows") or [])
+    kept = ["name:" + t["name"]] if t["name"] else (["user:" + u for u in t["usernames"][:1]] or ["email:" + e for e in t["emails"][:1]])
+    for key, mk in marks.items():  # an account you judged correct or removed stays, even if a later scan no longer turns it up
+        if mk in ("me", "gone") and key.startswith("account/") and key not in out:
+            url = key.split("/", 1)[1]
+            add("account", url, list(kept), title=_host(url) or url, url=url, host=_host(url), info={})
     return list(out.values())
 
 

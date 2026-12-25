@@ -793,7 +793,8 @@ def old_copies(d):
 def _accounts(emails):
     more = _tools()["userscanner"] and (installed() or {}).get("userscanner")
     rows, emails = [], _due("accounts", emails)
-    before = {x["email"]: x for x in (load()["results"].get("accounts") or {}).get("items", [])} if _depth.get() == "quick" else {}
+    before = {x["email"]: x for x in (load()["results"].get("accounts") or {}).get("items", [])}  # every scan keeps what the ones before found
+    marks = load()["marks"]
     for e in emails:
         if _run["stop"]:
             break
@@ -802,9 +803,11 @@ def _accounts(emails):
             row = {"email": e, "accounts": call("/email-accounts", {"email": e})["accounts"], "checked": "", "error": ""}
         except Late:
             break
-        if e in before:  # a quick scan does not ask user-scanner, so what it found earlier stays
+        if e in before:  # keep what earlier scans found, and anything you judged, so nothing you confirmed is lost
             have = {_site_key(a["url"]) for a in row["accounts"]}
-            row["accounts"] += [{**a, "old": True} for a in before[e]["accounts"] if a.get("by") and _site_key(a["url"]) not in have]
+            row["accounts"] += [{**a, "old": True} for a in before[e]["accounts"]
+                                if _site_key(a["url"]) not in have and marks.get("account/" + a["url"], "") != "not"
+                                and (a.get("found") is True or a.get("by") or marks.get("account/" + a["url"], "") in ("me", "gone"))]
             row["checked"] = before[e].get("checked", "")
         if more:
             _step(f"Looking for accounts of {e} with user-scanner (about 150 sites, a few minutes)")
@@ -846,7 +849,8 @@ def _usernames(users):
     from contextvars import copy_context
     quick, users = _depth.get() == "quick", _due("usernames", users)
     use, have = _tools(), {} if quick else installed() or {}
-    before = {x["username"]: x for x in (load()["results"].get("usernames") or {}).get("items", [])} if quick else {}
+    before = {x["username"]: x for x in (load()["results"].get("usernames") or {}).get("items", [])}  # every scan keeps what the ones before found
+    marks = load()["marks"]
 
     def one(u):
         if _run["stop"]:
@@ -876,13 +880,16 @@ def _usernames(users):
                 if s.get("tags"):
                     x["tags"] = s["tags"]
         add(got["sites"], "Built-in check")
-        if u in before:  # what only the other programs can find stays from the last deep scan
-            for s in before[u]["sites"]:
-                x = sites.get(_host_key(s["url"]))
-                if (x is None or x["found"] is not True) and set(s.get("by") or []) - {"Built-in check"}:
-                    sites[_host_key(s["url"])] = {**s, "old": True}
-                    if s["found"] is True:
-                        _found(s["url"], "Account found", s["site"], u, url=s["url"], again=True)
+        for s in before.get(u, {}).get("sites", []):  # keep what earlier scans found, and anything you judged, so nothing you confirmed is lost
+            k, mk = _host_key(s["url"]), marks.get("account/" + s["url"], "")
+            x = sites.get(k)
+            if (x is not None and x["found"] is True) or mk == "not":
+                continue  # found fresh this scan, or you said it is not yours
+            if s.get("found") is True or mk in ("me", "gone") or (x is None and set(s.get("by") or []) - {"Built-in check"}):
+                sites[k] = {**s, "old": True}
+                if s.get("found") is True:
+                    _found(s["url"], "Account found", s["site"], u, url=s["url"], again=True)
+        if u in before:
             checked = {**{k: v if "earlier" in v else v + ", earlier" for k, v in before[u].get("checked", {}).items()}, **checked}
         if use.get("sherlock") and have.get("sherlock"):
             _step(f"Looking for the username {u} with Sherlock (about 400 sites)")

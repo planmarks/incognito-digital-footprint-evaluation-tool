@@ -63,6 +63,24 @@ def test_quick_scan_leaves_out_the_slow_programs_and_keeps_their_finds(c, clean,
     assert sites["Steam"]["old"] is True and not sites["GitHub"].get("old")  # Sherlock's find of the deep scan is still there
 
 
+def test_a_new_scan_never_loses_what_earlier_scans_found(c, clean, monkeypatch):  # noqa: F811
+    me(c, usernames=["kimo"], social={})
+    fake(monkeypatch)
+    scan(c, depth="deep")  # the built-in check finds GitHub, Sherlock finds Steam
+    real, drop = inc.call, {"on": False}
+
+    def maybe(path, body, seconds=180):  # a later scan where nothing turns up (a site down, a tool that failed)
+        if drop["on"] and path in ("/username", "/sherlock"):
+            return {"sites": [], "by_hand": [], "checked": 0}
+        return real(path, body, seconds)
+    monkeypatch.setattr(inc, "call", maybe)
+    drop["on"] = True
+    scan(c, depth="deep")
+    sites = {s["site"]: s for s in inc.load()["results"]["usernames"]["items"][0]["sites"]}
+    assert sites["Steam"]["old"] is True and sites["Steam"]["found"] is True  # kept, whichever tool first found it
+    assert sites["GitHub"]["old"] is True and sites["GitHub"]["found"] is True
+
+
 def test_a_switched_off_service_never_gets_an_email(c, clean, monkeypatch):  # noqa: F811
     me(c, usernames=["kimo"], social={})
     asked = fake(monkeypatch)

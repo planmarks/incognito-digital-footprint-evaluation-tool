@@ -311,7 +311,7 @@ function dosWhere(box, w) {
 function dosFind(x, f) {
   const row = el("div", undefined, "item inc-row"), t = el("span", x.name);
   t.append(el("small", [f.with.length ? "found with " + f.with.join(", ") : "", f.url.replace(/^https?:\/\/(www\.)?/, "").slice(0, 80)].filter(Boolean).join(" · ")));
-  row.append(t, dosButtons(f.key)); if (f.url) row.append(incLink("Open", f.url));
+  row.append(t, dosButtons(f.key, { life: true })); if (f.url) row.append(incLink("Open", f.url));
   return dosRow(row, f.key);
 }
 
