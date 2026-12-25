@@ -27,8 +27,21 @@ function vwTop(d, k) {
   const last = Math.max(0, ...INC_ORDER.map((p) => d.results[p]?.time || 0)), quick = btn("Quick Scan", () => vwScan("quick"), "pill blue"), deep = btn("Deep Scan", () => vwScan("deep"), "pill purple");
   quick.title = "Passwords, leaks, infected computers, email traces and a short username check. Up to two minutes" + (vwAll ? " for each person" : ""); deep.title = "Every check with every tool, to its full extent. This can take hours";
   const head = vwTitle(k === "scan" ? "New Scan" : "Dashboard", "Last checked: " + vwAgo(last), quick, deep, ...(k === "scan" ? [btn("Advanced", vwAdvanced, "pill")] : [])), row = el("div", undefined, "who");
-  row.append(vwCard(d), vwCounts(d)); head.append(row, ...vwNeeds(d));
+  row.append(vwCard(d), vwCounts(d)); head.append(row, ...(k === "scan" ? [vwScope(d)] : []), ...vwNeeds(d));
   return head;
+}
+function vwScope(d) {  // New Scan: which kinds of detail the next scan looks for. Switched-off kinds are skipped and keep their last results
+  const wrap = el("div", undefined, "scan-scope chips"); wrap.append(el("span", "Look for", "scope-lab"));
+  for (const [k, label, tip] of [["emails", "Emails", ""], ["usernames", "Usernames", ""], ["passwords", "Passwords", "Only for you, from the password vault"], ["phones", "Phone numbers", "Searched for among the pages that mention you (deep scan)"]]) {
+    const b = btn(label, async () => {
+      const on = b.getAttribute("aria-pressed") !== "true";
+      const scope = ["emails", "usernames", "passwords", "phones"].filter((x) => (x === k ? on : d.settings.scope.includes(x)));
+      try { await post("/api/incognito/settings", { auto: d.settings.auto, scope }); } catch (e) { return question({ title: "Not saved", text: e.message, ok: "OK" }); }
+      d.settings.scope = scope; b.setAttribute("aria-pressed", String(on));
+    }, "chip");
+    b.setAttribute("aria-pressed", String(d.settings.scope.includes(k))); if (tip) b.title = tip; wrap.append(b);
+  }
+  return wrap;
 }
 function vwCard(d) {
   const x = el("div", undefined, "who-card"), t = d.targets, dot = el("button", undefined, "who-dot"), born = incDate(d.details.born).replaceAll("/", ".");

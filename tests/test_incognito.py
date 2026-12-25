@@ -174,6 +174,27 @@ def test_checks(c, clean, monkeypatch):  # noqa: F811
     assert inc.progress()["errors"] == ["The online check helper is not running."]
 
 
+def test_scope_filters_the_scan(c, clean, monkeypatch):  # noqa: F811
+    assert inc._off_parts(list(inc.SCOPE)) == set()  # nothing switched off, nothing skipped
+    assert inc._off_parts(["usernames"]) == {"breaches", "stealers", "accounts", "google", "passwords"}  # only the username check stays
+    me(c)
+    vault.create("vault pass 1")
+    vault.save([{"where": "mail", "password": "Secret-Hunter-77"}])
+    monkeypatch.setattr(inc, "call", fake([]))
+    monkeypatch.setattr(inc, "GAP", 0)
+    monkeypatch.setattr(inc, "threading", SimpleNamespace(Thread=lambda target, args, daemon: SimpleNamespace(start=lambda: target(*args))))  # run it at once
+    inc._all(list(inc.PARTS))  # a first scan fills in every kind
+    assert c.get("/api/incognito").json()["results"]["passwords"]["items"]
+    # switch off emails and passwords; a quick scan is then left with only the username check
+    assert c.post("/api/incognito/settings", json={"scope": ["usernames", "phones"]}).status_code == 200
+    c.post("/api/incognito/run", json={"depth": "quick"})
+    assert [p["id"] for p in c.get("/api/incognito/progress").json()["parts"]] == ["usernames"]
+    assert c.get("/api/incognito").json()["results"]["passwords"]["items"]  # the switched-off passwords keep what the earlier scan found
+    # with every kind off there is nothing to look for
+    assert c.post("/api/incognito/settings", json={"scope": []}).status_code == 200
+    assert c.post("/api/incognito/run", json={"depth": "quick"}).status_code == 400
+
+
 def test_brokers(c, clean):  # noqa: F811
     me(c)
     b = c.get("/api/incognito").json()["brokers"]
@@ -196,6 +217,10 @@ def test_incognito_settings(c, clean):  # noqa: F811
     got = c.get("/api/incognito").json()["settings"]
     assert (got["auto"], got["hibp"], got["tools"]) == (False, False, inc.TOOLS) and got["pages"] == inc.PAGES
     assert c.post("/api/incognito/settings", json={"hibp_key": "a b"}).status_code == 422
+    assert got["scope"] == inc.SCOPE  # every kind of detail is looked for by default
+    assert c.post("/api/incognito/settings", json={"scope": ["phones", "emails", "emails"]}).status_code == 200
+    assert c.get("/api/incognito").json()["settings"]["scope"] == ["emails", "phones"]  # saved in a fixed order, the rest switched off
+    assert inc.load()["settings"]["scope"] == ["emails", "phones"] and inc.load()["settings"]["hibp_key"] == ""  # scope saved, the rest kept
 
 
 def test_check_helper_needs_the_key(monkeypatch):

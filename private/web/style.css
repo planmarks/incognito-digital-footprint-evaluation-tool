@@ -99,6 +99,8 @@ nav button.cog, button.bell-btn { width:42px; padding:0; }
 .count { min-height:50px; padding:4px 16px; border-radius:25px; font-size:24px; color:var(--soft); }
 .count b { color:var(--ink); }
 .who + * { margin-top:22px; }
+.scan-scope { max-width:960px; }
+.scope-lab { color:var(--soft); font-size:15px; margin-right:3px; }
 .menu { position:absolute; z-index:10; top:22px; left:calc(100% - 4px); min-width:250px; padding:8px; border-radius:18px; }
 .menu button { display:flex; justify-content:flex-start; width:100%; min-height:42px; padding:6px 14px; border:0; border-radius:12px; background:none; box-shadow:none; font-size:17px; color:var(--ink) !important; }
 .menu button:hover, .menu button:focus-visible { background:var(--raise); filter:none; outline:none; }

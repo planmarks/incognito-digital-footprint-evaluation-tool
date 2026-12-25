@@ -32,6 +32,9 @@ PAID = ["serper", "brave", "tavily"]  # the search engines you give a key for, b
 QUICK = ["passwords", "breaches", "stealers", "accounts", "usernames"]  # what the quick scan does
 QUICK_ENDS = {"usernames": 112}  # seconds after its start when a check of the quick scan must be over: two minutes for all of them
 QUICK_END = 70  # the same for the others, so that time is left for the usernames
+SCOPE = ["emails", "usernames", "passwords", "phones"]  # the kinds of detail a scan may look for; what you switch off is skipped and keeps its last results
+# which checks each kind feeds. Phones have no check of their own: they are only search terms for "mentions", so switching them off just drops them there
+SCOPE_PARTS = {"emails": ("breaches", "stealers", "accounts", "google"), "usernames": ("usernames",), "passwords": ("passwords",)}
 WEEK = 7 * 86400
 GAP = 1.5  # seconds between questions to a free service
 _run = {"running": False, "step": "", "done": 0, "total": 0, "errors": [], "started": 0.0,
@@ -86,6 +89,8 @@ def load():
         if old and svc in PAID:
             d["settings"]["search_keys"].setdefault(svc, old)
     d["settings"]["pages"].pop("service", None)
+    sc = d["settings"].get("scope")  # which kinds of detail scans look for; missing means all, an empty list means none
+    d["settings"]["scope"] = list(SCOPE) if sc is None else [k for k in SCOPE if k in sc]
     d.setdefault("marks", {})  # page: "me", "not" or "gone" (it was about you and was taken down), as you said
     d.setdefault("removed", {})  # {what is marked "gone": when, and what it was}
     d.setdefault("back", {})  # {what was marked "gone" and found again later: when}
@@ -399,17 +404,27 @@ def bring(label, rows):
     return len(good)
 
 
+def _off_parts(scope):
+    """Checks to leave out of a scan because the kind of detail they look for is switched off."""
+    return {p for kind, ps in SCOPE_PARTS.items() if kind not in scope for p in ps}
+
+
 def start_all(people, chosen, depth=""):
     """Checks several people, one after another. depth: "quick" is done within two minutes for each person, "deep" uses every
-    program to its full extent, "" does what the settings say."""
+    program to its full extent, "" does what the settings say. The kinds of detail switched off in Settings are left out."""
     people = list(dict.fromkeys(people))
+    if not people:
+        raise files.Bad("Choose who to check.")
     todo = []
     for pid in people:
         with person(pid):
+            off = _off_parts(load()["settings"]["scope"])
             want = QUICK if depth == "quick" else [] if depth == "deep" else chosen
-            todo.append((pid, [p for p in want if p in parts()] or list(parts()), depth))
+            cats = [p for p in ([p for p in want if p in parts()] or list(parts())) if p not in off]
+            todo.append((pid, cats, depth))
+    todo = [x for x in todo if x[1]]  # a person with every chosen kind switched off has nothing to check
     if not todo:
-        raise files.Bad("Choose who to check.")
+        raise files.Bad("Turn on at least one thing to look for.")
     with _lock:
         if _run["running"]:
             raise files.Bad("Checks are running already.")
@@ -527,6 +542,10 @@ def _all(parts, browser=False, pid="", depth=""):
     _depth.set(depth)
     try:
         t = targets()
+        scope = load()["settings"]["scope"]  # a kind switched off is left out of the searches, "mentions" included
+        for kind in ("emails", "phones", "usernames"):
+            if kind not in scope:
+                t = {**t, kind: []}
         jobs = {"passwords": [None], "breaches": t["emails"], "stealers": t["emails"], "copies": _gone_pages(load()), "accounts": t["emails"], "usernames": t["usernames"],
                 "google": t["emails"], "mentions": [] if browser else searches(t, load()["settings"]["pages"], load())}
         with _lock:

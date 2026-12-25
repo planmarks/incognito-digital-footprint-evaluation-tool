@@ -233,7 +233,7 @@ class Query(BaseModel):
     query: str = Field(min_length=2, max_length=200)
     region: str = Field("wt-wt", pattern="^(" + "|".join(REGIONS) + ")$")
     service: str = Field("duckduckgo", pattern="^(duckduckgo|brave|serper|tavily)$")
-    key: str = Field("", max_length=200, pattern=r"^[A-Za-z0-9_.:-]*$")
+    key: str = Field("", max_length=200, pattern=r"^[\x21-\x7E]*$")  # any printable key, no spaces or newlines (it goes in a request header)
 
 
 @app.post("/mentions")
