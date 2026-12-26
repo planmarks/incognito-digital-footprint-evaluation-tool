@@ -330,6 +330,31 @@ def test_what_they_answered(on, c):  # noqa: F811
     assert firm(c, "kaspr")["next"] == "remind"  # a new request begins anew
 
 
+def test_more_requests_than_fit_in_one_answer(on, c):  # noqa: F811
+    for n in range(38):
+        assert c.post("/api/incognito/letter/sent", json={"kind": "erase", "name": f"site{n:02}.example", "found": f"https://site{n:02}.example/kim", "to": f"dpo@site{n:02}.example"}).status_code == 200
+    ask = lambda **k: on("requests_waiting", **k)  # noqa: E731
+    ids = lambda got: [x["id"] for x in got["requests"]]  # noqa: E731
+    first, rest = ask(limit=25), ask(limit=25, skip=25)
+    assert ask(limit=25, skip=0) == first and len(ids(ask())) == 10 and ask()["left_after_these"] == 28  # as before without skip
+    assert (len(ids(first)), first["left_after_these"], len(ids(rest)), rest["left_after_these"]) == (25, 13, 13, 0) and len({*ids(first), *ids(rest)}) == 38
+    past = ask(limit=25, skip=40)
+    assert past["requests"] == [] and past["left_after_these"] == 0 and "skip" in first["rules"]
+    on("requests_waiting", 400, skip=-1)
+    # one past the 25th came back
+    last = rest["requests"][-1]
+    for who in (last["company"], last["website"].upper(), last["written_to"], f"https://www.{last['website']}/contact", "www." + last["website"]):
+        assert ids(ask(company=who)) == [last["id"]], who
+    assert ask(company="site", limit=5)["left_after_these"] == 33 and ask(company="nobody.example")["requests"] == []
+    on("request_answered", answers=[{"id": last["id"], "answer": "bounced", "why": "The mail came back on 27/12/2026"}])
+    assert firm(c, last["id"])["answer"]["value"] == "bounced" and ask(company=last["website"])["requests"] == []
+    # what was reported leaves the list, so skip counts only those that stay
+    on("request_answered", answers=[{"id": i, "answer": "removed", "why": "They wrote so"} for i in ids(first)[:5]])
+    assert ids(ask(limit=25, skip=20)) == ids(rest)[:-1]
+    for tool in ("newsletters_to_leave", "brokers_to_look_up"):
+        on(tool, 400, skip=1)  # only where some stay in front
+
+
 def test_companies_that_show_the_business_register(on, c):  # noqa: F811
     me = ME["email"]
     for i in ("teatmik", "inforegister", "spokeo"):

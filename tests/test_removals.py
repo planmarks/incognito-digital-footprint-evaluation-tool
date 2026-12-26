@@ -62,6 +62,26 @@ def test_whom_it_may_write_to(go, c):  # noqa: F811
     assert by["ZoomInfo"]["letter"] == "both" and by["ZoomInfo"]["their_form"] and by["Lusha"]["email_known"] and BOX not in json.dumps(got) and "5123" not in json.dumps(got)
 
 
+def test_more_than_fit_in_one_answer(go):
+    d = inc.load()
+    many = [f"https://site{n:02}.example/kim" for n in range(40)]
+    d["results"]["mentions"]["items"][0]["results"] += [{"url": u, "title": "", "text": "", "on": "yes"} for u in many]
+    d["marks"].update(dict.fromkeys(many, "me"))
+    inc._save(d)
+    seen, skip = [], 0
+    while True:  # you want none of them, so all stay in the list
+        got = go("removal_requests", limit=25, skip=skip)
+        seen += [x["target"] for x in got["targets"]]
+        skip += len(got["targets"])
+        if not got["left_after_these"]:
+            break
+    assert len(seen) == len(set(seen)) == len(removals.targets(inc.load(), BOX)[0]) > 50 and go("removal_requests", limit=25)["targets"] == go("removal_requests", limit=25, skip=0)["targets"]
+    x = next(x for x in go("removal_requests", limit=25, skip=25)["targets"] if x["target"].startswith("site:"))
+    go("removal_mail", target=x["target"], to="dpo@" + x["website"])
+    say(go, x["target"], "sent")
+    assert x["target"] not in {x["target"] for x in go("removal_requests", limit=25, skip=25)["targets"]}
+
+
 def test_a_sent_mail_is_marked_as_sent(go, c):  # noqa: F811
     t = listed(go)["news.example"]["target"]
     say(go, t, "sent", 400)  # it has not seen the letter
