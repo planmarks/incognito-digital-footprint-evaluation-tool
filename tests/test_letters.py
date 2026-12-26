@@ -85,7 +85,58 @@ def test_how_to_begin(kim):
     kim.post("/api/incognito/broker", json={"id": "creditinfo", "status": "found"})
     kim.post("/api/incognito/settings", json={"pages": {"region": "uk-en"}})
     b = now()
-    assert b["creditinfo"]["first"] == "erase" and b["experian"]["way"] == "write" and len([x for x in b.values() if x["way"] == "write"]) > 50
+    assert b["creditinfo"]["first"] == "object" and b["experian"]["way"] == "write" and len([x for x in b.values() if x["way"] == "write"]) > 50
+
+
+def test_register_copies_are_asked_to_show_less(kim):
+    b = firm(kim, "teatmik")
+    assert b["register"] and b["first"] == "object" and not firm(kim, "spokeo")["register"] and firm(kim, "inforegister")["removal"].endswith("/profiili_piiramine/")
+    r = write(kim, kind="object", id="teatmik", harm="  Võõrad on  \n\n ukse taga käinud ").json()
+    assert r["lang"] == "et" and r["subject"] == "Vastuväide minu isikuandmete avaldamisele" and r["body"].count("Võõrad on\nukse taga käinud") == 1
+    assert all(x in r["body"] for x in ("artikli 21 lõike 1", "lõigete 2 ja 3", "artikli 18 lõike 1 punkt d", "artikli 17 lõike 1 punkt c", "isikukood", "Kim Õun"))
+    en = write(kim, kind="object", id="teatmik", lang="en").json()["body"]
+    assert "Article 21(1)" in en and "Article 21(2) and (3)" in en and "In my situation" not in en and "None" not in en
+    for bad in ({"id": "spokeo"}, {"id": "1182"}, {}):
+        assert write(kim, kind="object", **bad).status_code == 400
+        assert kim.post("/api/incognito/letter/sent", json={"kind": "object", "name": "example.com", **bad}).status_code == 400
+    kim.post("/api/incognito/letter/sent", json={"kind": "object", "id": "teatmik", "harm": "Võõrad ukse taga"})
+    with files._lock:
+        d = inc.load()
+        d["brokers"]["teatmik"]["letters"][0]["time"] -= 40 * DAY
+        inc._save(d)
+    b = firm(kim, "teatmik")
+    assert b["late"] and b["next"] == "remind" and b["harm"] == "Võõrad ukse taga"
+    assert "vastuväite oma isikuandmete töötlemisele (IKÜM artikkel 21). IKÜM artikli 12" in write(kim, kind="remind", id="teatmik").json()["body"]
+    assert "sent you an objection to the way you use my personal data (Article 21 of the GDPR). Article 12(3)" in write(kim, kind="remind", id="teatmik", lang="en").json()["body"]
+    body = write(kim, kind="complain", id="teatmik").json()["body"]
+    assert "artiklit 21." in body and "vastuväide isikuandmete töötlemisele" in body and "lõpetaks vaidlustatud" in body and "kahjustab:\nVõõrad ukse taga" in body and "artiklit 17" not in body
+
+
+def test_public_by_law(kim):
+    put = lambda i, s: kim.post("/api/incognito/broker", json={"id": i, "status": s}).status_code  # noqa: E731
+    assert put("spokeo", "public") == 400 and put("inforegister", "asked") == 200
+    assert firm(kim, "inforegister")["letters"][0]["kind"] == "object"  # you used their form
+    score = lambda: next(x for x in kim.get("/api/incognito").json()["score"]["parts"] if x["key"] == "brokers")["lost"]  # noqa: E731
+    before = score()
+    assert put("inforegister", "public") == 200 and score() < before
+    b = firm(kim, "inforegister")
+    assert b["status"] == "public" and not b["due"] and not b["next"]
+    d = kim.get("/api/incognito").json()
+    assert d["statuses"]["public"] == "Public by law" and not [t for t in d["report"]["tasks"] if "inforegister" in t["key"]]
+
+
+def test_creditinfo_is_one_company(kim):
+    old = {"status": "asked", "note": "wrote", "time": 100.0, "letters": [{"kind": "access", "time": 100.0, "to": "andmekaitse@creditinfo.ee"}]}
+    for credit, want in ((None, "asked"), ({"status": "removed", "note": "gone", "time": 50.0, "letters": [{"kind": "erase", "time": 50.0, "to": ""}]}, "asked"), ({"status": "", "note": "", "time": 0}, "asked")):
+        with files._lock:
+            d = inc.load()
+            d["brokers"] = {"ekrediidiinfo": old, **({"creditinfo": credit} if credit else {})}
+            d["drafts"] = {"a": {"bid": "ekrediidiinfo", "target": "company:ekrediidiinfo"}}
+            inc._save(d)
+        b = firm(kim, "creditinfo")
+        assert b["status"] == want and "wrote" in b["note"] and [x["time"] for x in b["letters"]] == ([50.0, 100.0] if credit and credit.get("letters") else [100.0])
+        assert "ekrediidiinfo" not in inc.load()["brokers"] and not inc.load()["drafts"] and not [x for x in kim.get("/api/incognito").json()["brokers"] if x["id"] == "ekrediidiinfo"]
+    assert b["to"] == "andmekaitse@creditinfo.ee"
 
 
 def test_removal_request_remembers_the_finding(kim):  # a "Request removal" from a page or account keeps the finding key, so the dashboard can close it later

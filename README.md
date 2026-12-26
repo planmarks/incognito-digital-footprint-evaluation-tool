@@ -35,7 +35,7 @@ Everything runs **on your own computer**. Your name, emails, passwords and resul
 | 💻 Infected computers | Whether a password-stealing virus ever captured your logins |
 | 👤 Accounts | Profiles tied to your usernames across hundreds of sites |
 | 🔎 Pages about you | News, blogs and pages that mention you by name |
-| 🗂️ Data brokers | 30 or more companies that sell personal data, depending on your country. One letter asks what they have and tells them to delete it |
+| 🗂️ Data brokers | 30 or more companies that sell personal data, depending on your country. One letter asks what they have and tells them to delete it. Companies that copy the business register get an objection instead: hide my profile, ID code and private contacts |
 | 📨 Old mailboxes | Sites you once signed up for, found in a copy of your email |
 | 📰 Newsletters | Every sender you can unsubscribe from, in one place, and a way to block those that will not let you go |
 | 🏠 Home network | Devices, open ports and Wi-Fi safety on your own network (full install) |
@@ -202,6 +202,8 @@ For the data brokers, use the same connector and ask for one part at a time:
 - *"Use Incognito to look me up at the data brokers."* It types only your name into the public search of each company.
 - *"Use Incognito to write to the data brokers from my Gmail. Leave drafts."* The letters carry your name and the address of that mailbox. Say *"name all my emails"* if the companies should look for your other addresses too.
 - *"Use Incognito to look for answers to my removal requests in my Gmail."* Good to repeat every week or two.
+
+Inforegister, Teatmik and Creditinfo show the state's business register again. Your name and role in a company are public there by law, so they get an objection that asks them to hide the rest. It is stronger with your own reasons, so tell your assistant how it harms you. When only the public part is left, mark the company as **Public by law**.
 
 Some companies have only a form, and face search engines leave you out only against a photo of you: those stay with you. A company that asks who you are should not need a copy of your ID if you can answer from the address it knows.
 

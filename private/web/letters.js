@@ -1,7 +1,7 @@
 "use strict";
 // Incognito's letters to data brokers and any other website: written here, sent by you from your own mail program. Loaded after household.js.
 // Names start with ltr.
-const LTR_KINDS = { erase: "Delete my data", access: "Ask what they have", both: "Ask, then delete", remind: "Reminder", complain: "Complaint" };
+const LTR_KINDS = { erase: "Delete my data", access: "Ask what they have", both: "Ask, then delete", object: "Show less about me", remind: "Reminder", complain: "Complaint" };
 const ltrDay = (t) => new Date(t * 1000).toLocaleDateString("en-GB");
 const ltrNext = (b) => (b.status === "asked" && b.next && (b.late || b.refused) ? b.next : b.first || "erase");
 
@@ -11,7 +11,7 @@ async function ltrFresh() {  // after a letter or a status: the numbers, the rep
 }
 function ltrWhen(b) {  // the line under a company's name
   if (b.status !== "asked") return "";
-  const last = b.letters[b.letters.length - 1], sent = `${last ? { erase: b.engine ? "Request" : "Letter", access: "Question", both: "Letter", remind: "Reminder", complain: "Complaint" }[last.kind] : "Letter"} sent ${ltrDay(last ? last.time : b.time)}`;
+  const last = b.letters[b.letters.length - 1], sent = `${last ? { erase: b.engine ? "Request" : "Letter", access: "Question", both: "Letter", object: "Objection", remind: "Reminder", complain: "Complaint" }[last.kind] : "Letter"} sent ${ltrDay(last ? last.time : b.time)}`;
   if (b.refused) return `${sent} · they refused`;
   return b.due ? `${sent} · ${b.late ? "no answer, it was due" : "answer due"} ${ltrDay(b.due)}` : sent;
 }
@@ -39,10 +39,10 @@ async function ltrAll(rows) {  // one company after another
 const ltrArchive = (url, opts) => ltrAsk("Letter to the Archive", () => ltrWrite("erase", null, { copy: url }), (d) => d.asks.find((b) => b.copy === url && b.status === "asked"), opts);
 const ltrLeak = (name, domain) => (/^([a-z0-9-]+\.)+[a-z][a-z0-9-]+$/i.test(domain || "") ? [ltrAsk("Ask what leaked", () => ltrWrite("access", null, { leak: name }), (d) => d.asks.find((b) => b.leak === name && b.status === "asked"))] : []);  // a list of many leaks has no company to ask
 // b: the company, or nothing for a letter to any website (name), about a leak (leak) or to the Internet Archive about a page (copy)
-async function ltrWrite(kind, b, { found = b?.found || "", count = "", leak = "", copy = "", name = "", about = "", to: known = "", lang = "", show = null, draft = "" } = {}) {
+async function ltrWrite(kind, b, { found = b?.found || "", count = "", leak = "", copy = "", name = "", about = "", to: known = "", lang = "", show = null, draft = "", harm = b?.harm || "" } = {}) {
   if (!b && !name && found) try { name = new URL(found.trim().split("\n")[0]).hostname.replace(/^www\./, ""); } catch { /* not an address: you write it */ }
   let d, no = 0, skip = false;
-  const ask = () => post(incUrl("/letter"), { kind, id: b?.id || "", lang, show, found, leak, copy_of: copy, name });
+  const ask = () => post(incUrl("/letter"), { kind, id: b?.id || "", lang, show, found, leak, copy_of: copy, name, harm });
   try { d = await ask(); } catch (e) { await question({ title: "No letter", text: e.message, ok: "OK" }); return false; }
   const done = await openForm(count + (b ? b.name : leak ? `Ask ${d.company} what leaked` : copy ? "Old copies in the Internet Archive" : "Letter to a website"), "I sent it", (box) => {
     const msg = el("p", "", "hint"); msg.setAttribute("role", "status");
@@ -51,17 +51,19 @@ async function ltrWrite(kind, b, { found = b?.found || "", count = "", leak = ""
     const firm = el("input"), firmRow = field("Website or company", firm); firm.maxLength = 300; firm.autocomplete = "off"; firm.value = name; firm.placeholder = "example.ee"; firmRow.hidden = !!(b || leak || copy);
     firm.onchange = () => { name = firm.value; again(); };
     const to = el("input"), subject = el("input"), body = el("textarea"), where = el("textarea");
-    to.type = "email"; to.autocomplete = "off"; to.placeholder = leak ? "The privacy address from their website" : "Not known: use their form, or write the address here"; subject.maxLength = 200; subject.autocomplete = "off"; body.rows = 14; body.maxLength = 12000;
+    to.type = "email"; to.autocomplete = "off"; to.placeholder = leak ? "The privacy address from their website" : b && !b.removal ? "Not known: look for it on their website and write it here" : "Not known: use their form, or write the address here"; subject.maxLength = 200; subject.autocomplete = "off"; body.rows = 14; body.maxLength = 12000;
     where.rows = 2; where.maxLength = 3000; where.value = found; where.placeholder = leak ? "Leave empty, or write what you want to know most" : "For example the address of the page about you, or “my mobile number on my profile”";
     langs.setAttribute("aria-label", "Language");
     for (const [v, t] of [["en", "English"], ["et", "Estonian"]]) langs.append(Object.assign(el("option", t), { value: v }));
     const fill = () => {
       subject.value = d.subject; body.value = d.body; langs.value = d.lang; langs.disabled = kind === "complain" || !!(copy || b?.copy);
-      toRow.hidden = mail.hidden = toCopy.hidden = kind === "complain"; form.textContent = kind === "complain" ? "Open the Inspectorate's form" : leak || !b ? "Open their website" : "Open their form"; form.href = d.form || "#"; form.hidden = !d.form;
+      toRow.hidden = mail.hidden = toCopy.hidden = kind === "complain"; form.textContent = kind === "complain" ? "Open the Inspectorate's form" : leak || !b?.removal ? "Open their website" : "Open their form"; form.href = d.form || "#"; form.hidden = !d.form;
       hint.textContent = kind === "complain" ? "For Estonia's Data Protection Inspectorate, in Estonian. Use their form, or save this as a document, sign it digitally and send it to info@aki.ee with your letters attached."
         : leak ? "Look for a privacy address in the privacy policy on their website and write it below. Then open the letter in your mail program and press Send there. Come back and press “I sent it”: the month they have is counted from then."
         : copy ? "The Archive's help page asks for requests at this address. It looks at each one and promises nothing beforehand. Open the letter in your mail program, press Send there, then come back and press “I sent it”."
+        : kind === "object" ? "They may keep showing your name and role in a company, because the business register is public. This letter asks them to hide the rest. If your private email or phone is the company's contact in the register, change it there first, or it comes back. Open the letter in your mail program, press Send there, then come back and press “I sent it”."
         : "Nothing is sent from here. Open it in your mail program and press Send there. Then come back and press “I sent it”.";
+      harmRow.hidden = kind !== "object";
       early.hidden = !(b?.due && !b.late && (kind === "remind" || kind === "complain"));
     };
     const again = async () => {
@@ -70,7 +72,7 @@ async function ltrWrite(kind, b, { found = b?.found || "", count = "", leak = ""
     };
     const early = el("p", b?.due ? `This is early: they have until ${ltrDay(b.due)} to answer.` : "", "error"), hint = el("p", "", "hint"), toRow = field("To", to), mail = el("a", "Open in my mail program", "inc-pill ltr-mail"), form = incLink("", "#");
     if (b) {
-      const kinds = b.engine ? ["complain"] : b.status === "asked" ? ["remind", "complain", "both", "erase", "access"] : ["both", "erase", "access"];
+      const first = b.register ? ["object", "erase", "access"] : ["both", "erase", "access"], kinds = b.engine ? ["complain"] : b.status === "asked" ? ["remind", "complain", ...first] : first;
       for (const k of kinds) {
         const c = btn(LTR_KINDS[k], () => { kind = k; pick.querySelectorAll(".chip").forEach((x) => x.setAttribute("aria-pressed", String(x === c))); again(); }, "chip");
         c.setAttribute("aria-pressed", String(k === kind)); pick.append(c);
@@ -84,7 +86,14 @@ async function ltrWrite(kind, b, { found = b?.found || "", count = "", leak = ""
       l.append(i, " " + c.value); who.append(l);
     }
     where.onchange = () => { found = where.value; again(); };
-    mail.onclick = () => { mail.href = `mailto:${encodeURIComponent(to.value.trim()).replace("%40", "@")}?subject=${encodeURIComponent(subject.value)}&body=${encodeURIComponent(body.value.replace(/\n/g, "\r\n"))}`; };
+    const why = el("textarea"), harmRow = field("How it harms you", why); why.rows = 3; why.maxLength = 3000; why.value = harm; why.onchange = () => { harm = why.value; again(); };
+    why.placeholder = "In the language of the letter, for example: my home is the company's address, and strangers have come to the door. Without your own reasons they refuse more easily";
+    mail.onclick = () => {
+      const start = `mailto:${encodeURIComponent(to.value.trim()).replace("%40", "@")}?subject=${encodeURIComponent(subject.value)}`, whole = `${start}&body=${encodeURIComponent(body.value.replace(/\n/g, "\r\n"))}`;
+      const long = whole.length > 2000 && /Windows/.test(navigator.userAgent);  // browsers on Windows drop a longer link without a word
+      mail.href = long ? start : whole;
+      if (long) navigator.clipboard.writeText(body.value).then(() => { msg.className = "hint"; msg.textContent = "The letter is too long to hand over on Windows, so it was copied. Paste it into the mail that opens."; }, () => { msg.className = "error"; msg.textContent = "The letter is too long to hand over on Windows. Press “Copy the text” and paste it into the mail."; });
+    };
     mail.href = "mailto:";
     const copyIt = (name, what) => incSmall(name, async () => { await navigator.clipboard.writeText(what()); msg.className = "hint"; msg.textContent = "Copied."; });
     acts.append(mail, copyIt("Copy the text", () => body.value), copyIt("Copy the subject", () => subject.value), form);
@@ -93,13 +102,13 @@ async function ltrWrite(kind, b, { found = b?.found || "", count = "", leak = ""
     const more = el("details"); more.append(el("summary", "Details of you in the letter"), el("p", "Give only what they need to find you. What you tick is told to the company.", "hint"), who);
     if (count) acts.append(incSmall("Skip this one", () => { skip = true; $("form").close(); }));
     const whereRow = field(leak ? "Anything to add" : "What you found, and where", where); whereRow.hidden = !!(copy || b?.copy);
-    box.append(pick, early, hint, firmRow, toRow, field("Subject", subject), whereRow, more, field("Letter", body), acts, msg);
+    box.append(pick, early, hint, firmRow, toRow, field("Subject", subject), harmRow, whereRow, more, field("Letter", body), acts, msg);
     fill();
     if (b?.status === "asked") box.append(ltrPast(b));
     return () => ({ to: to.value.trim(), name: firm.value.trim() });
   }, async (read) => {
     const x = read();
-    await post(incUrl("/letter/sent"), { id: b?.id || "", kind, to: kind === "complain" ? "" : x.to, name: x.name, found, leak, copy_of: copy, about, draft, lang: d.lang, show: d.choices.filter((c) => c.on).map((c) => c.value) });
+    await post(incUrl("/letter/sent"), { id: b?.id || "", kind, to: kind === "complain" ? "" : x.to, name: x.name, found, leak, copy_of: copy, about, draft, harm: kind === "object" ? harm : "", lang: d.lang, show: d.choices.filter((c) => c.on).map((c) => c.value) });
     return true;
   });
   if (done) await ltrFresh();
@@ -122,8 +131,9 @@ const LTR_SAYS = {  // [what it says, buttons: [name, what is saved]]
   listed: ["You seem to be listed here.", [["Yes, that is me", "found"], ["Not me", "none"]]], absent: ["You do not seem to be listed here.", [["Mark as nothing found", "none"]]], unsure: ["It could not tell.", []],
   removed: ["They write that your data is deleted.", [["Mark as removed", "removed"]]], nothing: ["They write that they have nothing about you.", [["Mark as nothing found", "none"]]],
   partly: ["They keep some of your data.", [["That is enough", "removed"], ["Not enough", "refused"]]], more_time: ["They need more time.", [["Give them two more months", "more"]]],
+  limited: ["They hid part of it. The rest is public by law.", [["Mark as public by law", "public"], ["Not enough", "refused"]]],
   needs_more: ["They want to know something first. Answer from the address you wrote from. Do not send a copy of your ID if another way will do.", []],
-  refused: ["They refuse.", [["Prepare a complaint", "refused"]]], bounced: ["Your letter did not arrive.", [["Take the letter back", "undo"]]],
+  refused: ["They refuse.", [["Prepare a complaint", "refused"], ["It is public by law", "public"]]], bounced: ["Your letter did not arrive.", [["Take the letter back", "undo"]]],
 };
 const ltrNeeds = (b) => !!(b.answer || b.draft || (b.advice && b.advice.value !== "unsure"));  // something for you to decide or send
 async function ltrDecide(b, what) {
@@ -144,11 +154,11 @@ function ltrSaid(b) {
     const x = line(), [text, ways] = LTR_SAYS[a.value], s = el("span", `Your assistant: ${text} `);
     s.append(el("small", a.why)); x.append(s);
     if (a.url) x.append(incLink("Open the page", a.url));
-    for (const [name, what] of ways) x.append(incSmall(name, () => ltrDecide(b, what)));
+    for (const [name, what] of ways) if (what !== "public" || b.register) x.append(incSmall(name, () => ltrDecide(b, what)));
     if (a !== b.advice || a.value === "absent") x.append(incSmall(a.value === "needs_more" ? "Done" : "Ignore", () => ltrDecide(b, "drop")));
   }
   if (b.draft) { const x = line(); x.append(el("span", `A draft of your letter waits in your mailbox ${b.draft.box} since ${ltrDay(b.draft.time)}. Read it and press Send there.`), incSmall("I sent it", () => ltrSentDrafts([b]), "main")); }
-  if (b.nomail && b.status !== "asked" && b.status !== "removed" && b.status !== "none") line().append(el("span", `A mail to ${b.to || "them"} did not work: ${b.nomail}. ${b.removal ? "Use their form instead." : "Look for another address on their website."}`));
+  if (b.nomail && ["", "found"].includes(b.status)) line().append(el("span", `A mail to ${b.to || "them"} did not work: ${b.nomail}. ${b.removal ? "Use their form instead." : "Look for another address on their website."}`));
   return out;
 }
 function ltrHelp() {  // what to say to an assistant that is connected in Settings

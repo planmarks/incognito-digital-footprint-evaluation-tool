@@ -15,9 +15,9 @@ from . import files, letters
 from . import incognito as inc
 from .mailbox import same_email
 
-ANSWERS = ("removed", "nothing", "partly", "needs_more", "more_time", "refused", "bounced")
-DECIDE = {"listed": ("found",), "absent": ("none",), "unsure": (), "removed": ("removed",), "nothing": ("none",), "partly": ("removed", "refused"), "needs_more": (),
-          "more_time": ("more",), "refused": ("refused",), "bounced": ("undo",)}
+ANSWERS = ("removed", "nothing", "partly", "limited", "needs_more", "more_time", "refused", "bounced")
+DECIDE = {"listed": ("found",), "absent": ("none",), "unsure": (), "removed": ("removed",), "nothing": ("none",), "partly": ("removed", "refused"), "limited": ("public", "refused"), "needs_more": (),
+          "more_time": ("more",), "refused": ("refused", "public"), "bounced": ("undo",)}
 
 
 def host(url):
@@ -84,11 +84,11 @@ def mine(box):
     return same_email(box) in {same_email(e) for e in inc.targets()["emails"]}
 
 
-def text(b, kind, box, every=False):
-    """The letter as it goes out: with your name and this address, and your other addresses only if you want that."""
+def text(b, kind, box, every=False, harm=""):
+    """The letter as it goes out: with your name and this address, and your other addresses only if you want that. harm: your own reasons, for an objection."""
     t = inc.targets()
     own = [e for e in t["emails"] if every or same_email(e) == same_email(box)]
-    return letters.letter(kind, b["id"], show=[t["name"], *own], found=b.get("found", ""))
+    return letters.letter(kind, b["id"], show=[t["name"], *own], found=b.get("found", ""), harm=harm)
 
 
 def mailed(rows, box):
@@ -141,6 +141,8 @@ def answered(rows):
         for i, (value, why) in rows.items():
             if i not in open_:
                 raise files.Bad(f"{i} is not in the list of requests that wait for an answer.")
+            if value == "limited" and i not in inc.REGISTERS:
+                raise files.Bad(f"{i} does not show the business register. Say partly if they keep some of the data.")
             letters._firm(d, i)["answer"] = {"value": value, "why": biz.line(why, 300), "time": time.time()}
         inc._save(d)
 
@@ -151,7 +153,7 @@ def decide(i, what):
         d = inc.load()
         b = letters._firm(d, i)
         said = b.get("answer") or b.get("advice")
-        if not said or what not in (*DECIDE[said["value"]], "drop"):
+        if not said or what not in (*DECIDE[said["value"]], "drop") or (what == "public" and i not in inc.REGISTERS):
             raise files.Bad("That suggestion is not there any more.")
         if b.get("answer"):
             b["read"] = said["time"]  # an older mail is not brought up again
@@ -168,7 +170,7 @@ def decide(i, what):
         if mail and what == "undo":
             b["nomail"] = said["why"]
         inc._save(d)
-        if what in ("found", "none", "removed"):
+        if what in ("found", "none", "removed", "public"):
             letters.settle(i, "done") if own else inc.set_broker(i, what, b.get("note", ""))
         elif what == "more":
             letters.more_time(i)

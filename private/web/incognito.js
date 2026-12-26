@@ -308,8 +308,8 @@ function incTiles(d, page) {
   }
   // brokers are tracked by hand, so they have no trend over time: a proportion bar instead of a line
   const open = count("found") + count("asked");
-  tile("brokers", "Data brokers with your data", open, `${incNum(count("removed"))} removed\u2002 ${incNum(count(""))} not checked`,
-    { open: () => vwTo("tools", "inc-brokers"), graph: incTileBar([[count("found"), "found", "with your data"], [count("asked"), "asked", "asked to remove"], [count("removed"), "removed", "removed"], [count(""), "none", "not checked yet"]]) });
+  tile("brokers", "Data brokers with your data", open, `${incNum(count("removed"))} removed\u2002 ${count("public") ? incNum(count("public")) + " public by law\u2002 " : ""}${incNum(count(""))} not checked`,
+    { open: () => vwTo("tools", "inc-brokers"), graph: incTileBar([[count("found"), "found", "with your data"], [count("asked"), "asked", "asked to remove"], [count("removed"), "removed", "removed"], [count("public"), "public", "public by law"], [count(""), "none", "not checked yet"]]) });
   if (!incPerson) box.append(vwNet());
   return box;
 }
@@ -426,7 +426,7 @@ function incColumns(cols, unit) {  // one column per year from one baseline
 
 function incStack(d) {  // one bar, a segment per status, with a legend: never colour alone
   const box = el("div"), bar = el("div", undefined, "inc-stack"), key = el("div", undefined, "inc-key"), n = d.brokers.length;
-  for (const st of ["", "found", "asked", "none", "removed"]) {
+  for (const st of ["", "found", "asked", "public", "none", "removed"]) {
     const name = d.statuses[st], c = d.brokers.filter((b) => b.status === st).length;
     if (!c) continue;
     const seg = incTip(el("span", undefined, "st-" + (st || "none-yet")), `${name}: ${c} of ${n}`);
@@ -803,14 +803,14 @@ function incBrokers(d) {
   p.append(vwHead("Data brokers", about, acts));
   if (!incPerson) p.append(ltrHelp());
   if (late.length) p.append(el("p", `${late.length === 1 ? "1 company has" : late.length + " companies have"} not answered in time.`, "error"));
-  const order = { found: 0, asked: 1, "": 2, none: 3, removed: 4 };  // what needs you first
+  const order = { found: 0, asked: 1, "": 2, public: 3, none: 4, removed: 5 };  // what needs you first
   const rows = [], sorted = [...d.brokers].sort((a, c) => c.late - a.late || ltrNeeds(c) - ltrNeeds(a) || order[a.status] - order[c.status] || a.name.localeCompare(c.name));
   for (const b of sorted) {
     const x = el("div", undefined, "item inc-row inc-broker"), t = el("span"), acts = el("div", undefined, "acts");
-    t.append(b.name, el("small", ltrWhen(b) || `${b.kind}, ${b.where}${b.time && b.status ? " · " + ltrDay(b.time) : b.status ? "" : " · " + { write: "write without looking", look: "look first", photo: "look first: leaving needs a photo of you", ask: "ask first: some of it may stay by law" }[b.way]}`, b.late ? "hh-bad" : ""));
+    t.append(b.name, el("small", ltrWhen(b) || `${b.kind}, ${b.where}${b.time && b.status ? " · " + ltrDay(b.time) : b.status ? "" : " · " + (b.register ? "your role in a company may stay, the rest need not" : { write: "write without looking", look: "look first", photo: "look first: leaving needs a photo of you", ask: "ask first: some of it may stay by law" }[b.way])}`, b.late ? "hh-bad" : ""));
     const s = el("select"), note = el("input");
     s.setAttribute("aria-label", "Status at " + b.name);
-    for (const [v, n] of Object.entries(d.statuses)) s.append(Object.assign(el("option", n), { value: v }));
+    for (const [v, n] of Object.entries(d.statuses)) if (v !== "public" || b.register) s.append(Object.assign(el("option", n), { value: v }));
     s.value = b.status;
     note.maxLength = 300; note.placeholder = "Note"; note.value = b.note; note.autocomplete = "off"; note.setAttribute("aria-label", "Note about " + b.name);
     const keep = async () => {
@@ -822,7 +822,7 @@ function incBrokers(d) {
     acts.append(incLink(b.search ? "Search" : "Website", b.search || b.site));
     if (b.removal) acts.append(incLink("Removal", b.removal));
     const step = ltrNext(b);
-    if (b.status !== "removed" && b.status !== "none") acts.append(incSmall(step === "remind" ? "Send a reminder" : step === "complain" ? "Complain" : "Letter", () => ltrWrite(b.status === "asked" && step === b.first ? "remind" : step, b), b.status === "found" || b.late || b.refused ? "main" : ""));
+    if (!["removed", "none", "public"].includes(b.status)) acts.append(incSmall(step === "remind" ? "Send a reminder" : step === "complain" ? "Complain" : "Letter", () => ltrWrite(b.status === "asked" && step === b.first ? "remind" : step, b), b.status === "found" || b.late || b.refused ? "main" : ""));
     acts.append(s, note);
     x.append(t, acts, ...ltrSaid(b)); rows.push(x);
   }

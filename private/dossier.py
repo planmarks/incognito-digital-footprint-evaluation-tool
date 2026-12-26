@@ -574,13 +574,14 @@ def report(d, t=None):
     for b in letters.firms():
         key, about = ("ask/" if b.get("own") else "broker/") + b["id"], f"{b['kind']}, {b['where']}."
         if b["status"] == "found":
-            task(key, 1, f"{b['name']}: ask them to delete your data", about + " Your data is there.",
-                 ["Send the removal letter, or use their form.", "Say in Incognito that you sent it. The month they have is counted from then."], b["removal"] or b["site"])
+            less = b.get("register")
+            task(key, 2 if less else 1, f"{b['name']}: ask them to {'show less about you' if less else 'delete your data'}", about + (" Your role in a company is public by law, but the rest need not be." if less else " Your data is there."),
+                 [f"Send the {'objection' if less else 'removal letter'}{', or use their form' if b['removal'] else ''}.", "Say in Incognito that you sent it. The month they have is counted from then."], b["removal"] or b["site"])
         elif b["status"] == "asked" and b["late"] and b["next"] == "remind":
             task(key + "/late", 1, f"{b['name']}: no answer in time, send a reminder", f"An answer was due on {_day(b['due'])}.",
                  ["Send the reminder. It is ready in Incognito.", f"If nothing comes in {letters.PATIENCE} days, you can complain."], b["site"])
         elif b["status"] == "asked" and (b["late"] or b.get("refused") and b["next"]):
-            title, why = ("no answer to the reminder", f"The time in the reminder ended on {_day(b['due'])}.") if not b.get("engine") and not b.get("refused") else ("your request was refused", "They keep showing the pages for your name." if b.get("engine") else "They do not want to delete everything.") if b.get("refused") else ("no answer in time", f"An answer was due on {_day(b['due'])}.")
+            title, why = ("no answer to the reminder", f"The time in the reminder ended on {_day(b['due'])}.") if not b.get("engine") and not b.get("refused") else ("your request was refused", "They keep showing the pages for your name." if b.get("engine") else "They do not want to do everything you asked.") if b.get("refused") else ("no answer in time", f"An answer was due on {_day(b['due'])}.")
             task(key + "/complain", 2 if b.get("refused") else 1, f"{b['name']}: {title}, you can complain", why,
                  ["Open the complaint in Incognito and copy it.", "Send it with the Data Protection Inspectorate's form, signed digitally, with your letters attached."], letters.COMPLAIN)
         elif b["status"] == "asked" and b["due"]:

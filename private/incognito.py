@@ -111,6 +111,7 @@ def load():
     d.setdefault("drafts", {})  # letters it prepared, which you have not sent yet
     d.setdefault("asks", {})  # letters to other websites and companies, see letters.py
     d.setdefault("history", [])
+    _one_creditinfo(d)
     return d
 
 
@@ -1511,10 +1512,9 @@ def forever():
 
 # (id, name, where, kind, website, removal page or "")
 BROKERS = [
-    ("inforegister", "Inforegister", "Estonia", "Company and people register", "https://www.inforegister.ee", ""),
+    ("inforegister", "Inforegister", "Estonia", "Company and people register", "https://www.inforegister.ee", "https://www.inforegister.ee/profiili_piiramine/"),
     ("teatmik", "Teatmik", "Estonia", "Company and people register", "https://www.teatmik.ee", ""),
-    ("ekrediidiinfo", "E-krediidiinfo", "Estonia", "Credit and company data", "https://www.e-krediidiinfo.ee", ""),
-    ("creditinfo", "Creditinfo Eesti", "Estonia", "Credit data", "https://www.creditinfo.ee", ""),
+    ("creditinfo", "Creditinfo Eesti (E-krediidiinfo)", "Estonia", "Credit and company data", "https://www.creditinfo.ee", ""),
     ("1182", "1182", "Estonia", "Phone directory", "https://www.1182.ee", ""),
     ("zoominfo", "ZoomInfo", "Worldwide", "Work contact data", "https://www.zoominfo.com", "https://www.zoominfo.com/trust-center/your-privacy"),
     ("lusha", "Lusha", "Worldwide", "Work contact data", "https://www.lusha.com", "https://www.lusha.com/privacy-center/request-removal/"),
@@ -1542,7 +1542,10 @@ BROKERS = [
     ("nuwber", "Nuwber", "USA", "People search", "https://nuwber.com", "https://nuwber.com/removal/link"),
     ("mylife", "MyLife", "USA", "People search", "https://www.mylife.com", ""),
 ]
-STATUS = {"": "Not checked", "none": "Nothing found", "found": "My data is there", "asked": "Waiting for an answer", "removed": "Removed"}
+STATUS = {"": "Not checked", "none": "Nothing found", "found": "My data is there", "asked": "Waiting for an answer", "public": "Public by law", "removed": "Removed"}
+# Private companies that show the state's business register again. They may keep your name and role in a company (Tallinn Circuit Court 3-21-1749), so
+# they are asked to show less, and "public" means that only what the law makes public is left.
+REGISTERS = ("inforegister", "teatmik", "creditinfo")
 
 
 def search_link(bid, name):
@@ -1570,19 +1573,35 @@ def brokers():
     here, d, name = d["settings"]["pages"]["region"][:2].replace("uk", "gb").upper(), d["brokers"], targets()["name"]
     rows = [*BROKERS, *((b["id"], b["name"], "Your country", b["kind"], b["site"], b["removal"]) for b in MORE.values() if here in b["countries"] or d.get(b["id"], {}).get("status"))]
     return [{"id": i, "name": n, "where": w, "kind": k, "site": s, "removal": r, "search": search_link(i, name),
-             **{"status": "", "time": 0, "note": ""}, **d.get(i, {})} for i, n, w, k, s, r in rows]
+             "register": i in REGISTERS, **{"status": "", "time": 0, "note": ""}, **d.get(i, {})} for i, n, w, k, s, r in rows]
+
+
+def _one_creditinfo(d):
+    """E-krediidiinfo was a company of its own in the list until 2026-12-26, but it is Creditinfo, with the same address for letters."""
+    old = d["brokers"].pop("ekrediidiinfo", None)
+    if not old:
+        return
+    first = ("asked", "found", "public", "removed", "none", "")  # what still needs something counts
+    a, b = sorted((d["brokers"].get("creditinfo") or {"status": "", "note": "", "time": 0}, old), key=lambda x: first.index(x.get("status", "")))
+    both = {**a, "note": ". ".join(dict.fromkeys(x["note"] for x in (a, b) if x.get("note")))[:300]}
+    if sent := sorted([*a.get("letters", []), *b.get("letters", [])], key=lambda x: x["time"]):
+        both["letters"] = sent[-30:]
+    d["brokers"]["creditinfo"] = both
+    d["drafts"] = {k: v for k, v in d["drafts"].items() if v.get("bid") != "ekrediidiinfo"}
 
 
 def set_broker(bid, status, note):
     if bid not in KNOWN or status not in STATUS:
         raise files.Bad("Unknown company or status.")
+    if status == "public" and bid not in REGISTERS:
+        raise files.Bad("Only a company that shows the business register can be public by law.")
     with files._lock:
         d = load()
         b = d["brokers"].setdefault(bid, {"status": "", "note": "", "time": 0})
         b["note"] = biz.line(note, 300)
         if status != b["status"]:  # a changed note does not move the day the answer is counted from
             if status == "asked":
-                b.update(letters=[*b.get("letters", []), {"kind": (b.get("draft") or {}).get("kind", "erase"), "time": time.time(), "to": ""}][-30:], more=False, was=b["status"])
+                b.update(letters=[*b.get("letters", []), {"kind": (b.get("draft") or {}).get("kind", "object" if bid in REGISTERS else "erase"), "time": time.time(), "to": ""}][-30:], more=False, was=b["status"])
             b.update(status=status, time=time.time())
             for k in ("advice", "draft", "nomail", "answer", "refused"):  # your word counts, see firms.py
                 b.pop(k, None)

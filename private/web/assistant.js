@@ -106,7 +106,7 @@ function astDrafts(d) {
     const row = el("div", undefined, "item inc-row"), t = el("span", `${LTR_KINDS[x.kind]}: ${x.title}`), acts = el("div", undefined, "acts"), page = x.copy || x.found.split("\n")[0];
     if (page) t.append(el("small", page)); t.append(el("small", x.why));
     if (x.to) t.append(el("small", `Your assistant found the address ${x.to}. ${x.odd ? "It does not belong to this website, so it was left out of the letter. Look for the right one on the website." : "Check it on their website before you send the letter."}`, x.odd ? "error" : ""));
-    acts.append(incSmall("Open the letter", () => ltrWrite(x.kind, [...d.brokers, ...d.asks].find((b) => b.id === x.bid) || null, { found: x.found, copy: x.copy, name: x.name, about: x.about, to: x.odd ? "" : x.to, lang: x.lang, show: x.show, draft: x.id }), "main"),
+    acts.append(incSmall("Open the letter", () => ltrWrite(x.kind, [...d.brokers, ...d.asks].find((b) => b.id === x.bid) || null, { found: x.found, copy: x.copy, name: x.name, about: x.about, to: x.odd ? "" : x.to, lang: x.lang, show: x.show, draft: x.id, harm: x.harm || undefined }), "main"),
       incSmall("Discard", async () => { try { await post(incUrl("/draft/remove"), { id: x.id }); await ltrFresh(); } catch (e) { await question({ title: "Not removed", text: e.message, ok: "OK" }); } }));
     row.append(t, acts); box.append(row);
   }

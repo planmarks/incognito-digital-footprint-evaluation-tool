@@ -330,6 +330,29 @@ def test_what_they_answered(on, c):  # noqa: F811
     assert firm(c, "kaspr")["next"] == "remind"  # a new request begins anew
 
 
+def test_companies_that_show_the_business_register(on, c):  # noqa: F811
+    me = ME["email"]
+    for i in ("teatmik", "inforegister", "spokeo"):
+        c.post("/api/incognito/broker", json={"id": i, "status": "found"})
+    by = {x["id"]: x for x in on("broker_letters", mailbox=me, limit=25, reasons="Võõrad on ukse taga käinud")["letters"]}
+    assert by["inforegister"]["kind"] == "object" and "Võõrad on ukse taga" in by["inforegister"]["text"] and "ukse taga" not in by["spokeo"]["text"]
+    x = next(x for x in on("letter_targets")["targets"] if x["target"] == "company:teatmik")
+    assert x["kinds"][0] == "object"
+    say = dict(target="company:teatmik", language="et", why="They show the register", include=["name"])
+    on("prepare_letter", 400, **{**say, "target": "company:spokeo"}, kind="object")
+    assert "ukse taga" in on("prepare_letter", **say, kind="object", reasons="Võõrad ukse taga")["letter"]
+    assert c.get("/api/incognito").json()["drafts"][0]["harm"] == "Võõrad ukse taga"
+    for i, k in (("teatmik", "object"), ("inforegister", "object"), ("spokeo", "erase")):
+        c.post("/api/incognito/letter/sent", json={"id": i, "kind": k})
+    assert next(x for x in on("requests_waiting")["requests"] if x["id"] == "teatmik")["shows_the_business_register"]
+    on("request_answered", 400, answers=[{"id": "spokeo", "answer": "limited", "why": "They hid some of it"}])
+    on("request_answered", answers=[{"id": "teatmik", "answer": "limited", "why": "They hid the profile"}, {"id": "inforegister", "answer": "refused", "why": "It is public"}, {"id": "spokeo", "answer": "refused", "why": "It is public"}])
+    assert firm(c, "teatmik")["status"] == "asked"  # you decide
+    decide = lambda i: c.post("/api/incognito/firm/decide", json={"id": i, "what": "public"}).status_code  # noqa: E731
+    assert decide("spokeo") == 400 and firm(c, "spokeo")["answer"] and decide("teatmik") == decide("inforegister") == 200
+    assert firm(c, "teatmik")["status"] == firm(c, "inforegister")["status"] == "public" and not firm(c, "teatmik").get("answer")
+
+
 def test_the_bell_says_what_it_did(on, c):  # noqa: F811
     t, text = assistant._words("brokers", {"look/a": "listed", "look/b": "absent", "mail/c": "draft", "mail/d": "could_not", "read/e": "removed"})
     assert "data brokers" in t and "2 companies" in text and "listed at 1" in text and "1 letter waits as a draft" in text and "1 letter did not work" in text and "answers of 1 company" in text

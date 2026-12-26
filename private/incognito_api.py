@@ -314,7 +314,7 @@ def incognito_broker(b: Broker):
 
 class Decide(BaseModel):
     id: str = Field(max_length=40)
-    what: Literal["found", "none", "removed", "refused", "more", "undo", "drop"]
+    what: Literal["found", "none", "removed", "public", "refused", "more", "undo", "drop"]
 
 
 @api.post("/incognito/firm/decide")
@@ -335,7 +335,7 @@ def incognito_firm_sent(b: Drafted):
 
 
 class Letter(BaseModel):
-    kind: Literal["erase", "access", "both", "remind", "complain"] = "erase"
+    kind: Literal["erase", "access", "both", "object", "remind", "complain"] = "erase"
     id: str = Field("", max_length=40)  # the company; empty: a letter for any website
     lang: Literal["", "en", "et"] = ""
     show: list[Annotated[str, Field(max_length=500)]] | None = Field(None, max_length=300)  # which of your details go in; None: the usual ones
@@ -343,11 +343,12 @@ class Letter(BaseModel):
     leak: str = Field("", max_length=300)  # the name of a leak: ask its company what it lost about you
     copy_of: str = Field("", max_length=500)  # a removed page: ask the Internet Archive to take down its old copies
     name: str = Field("", max_length=300)  # the website or company, as you wrote it
+    harm: str = Field("", max_length=3000)  # an objection: how it harms you, in your words
 
 
 @api.post("/incognito/letter")
 def incognito_letter(b: Letter):
-    return letters.letter(b.kind, b.id, b.lang, b.show, b.found, b.leak, b.copy_of, b.name)
+    return letters.letter(b.kind, b.id, b.lang, b.show, b.found, b.leak, b.copy_of, b.name, b.harm)
 
 
 class Sent(Letter):
@@ -358,7 +359,7 @@ class Sent(Letter):
 
 @api.post("/incognito/letter/sent")
 def incognito_letter_sent(b: Sent):
-    return {"ok": True, "id": letters.sent(b.id, b.kind, b.to, None, b.name, b.found, b.leak, b.lang, b.show, b.copy_of, b.about, b.draft)}
+    return {"ok": True, "id": letters.sent(b.id, b.kind, b.to, None, b.name, b.found, b.leak, b.lang, b.show, b.copy_of, b.about, b.draft, b.harm)}
 
 
 class Draft(BaseModel):

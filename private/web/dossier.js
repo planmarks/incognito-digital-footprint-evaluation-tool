@@ -418,7 +418,7 @@ function dosTask(a) {
   const acts = el("div", undefined, "inc-bar");
   if (a.url) acts.append(incLink("Open", a.url));
   const firm = /^(broker|ask)\//.test(a.key) && [...dos.d.brokers, ...dos.d.asks].find((b) => b.id === a.key.split("/")[1]);
-  if (firm && !(firm.engine && !/complain$/.test(a.key))) acts.append(incSmall(a.key.endsWith("/complain") ? "Write the complaint" : a.key.endsWith("/late") ? "Write the reminder" : "Write the letter", () => ltrWrite(firm.status === "asked" ? firm.next || "remind" : "erase", firm)));
+  if (firm && !(firm.engine && !/complain$/.test(a.key))) acts.append(incSmall(a.key.endsWith("/complain") ? "Write the complaint" : a.key.endsWith("/late") ? "Write the reminder" : "Write the letter", () => ltrWrite(firm.status === "asked" ? firm.next || "remind" : firm.first || "erase", firm)));
   if (a.key.startsWith("leak/")) acts.append(...ltrLeak(a.key.slice(5), dos.d.dossier.nodes.find((x) => x.id === a.key)?.host));
   if (/^(back\/)?page\//.test(a.key)) acts.append(ltrAsk("Removal letter", () => ltrWrite("erase", null, { found: a.url }), (d) => ltrAsked(d, a.url)), dlsAsk(a.url));
   if (/^(back\/)?account\//.test(a.key)) acts.append(ltrAsk("Deletion letter", () => ltrWrite("erase", null, { found: a.url }), (d) => ltrAsked(d, a.url)));

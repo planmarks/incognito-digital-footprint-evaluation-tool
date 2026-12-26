@@ -12,16 +12,17 @@ from . import files
 from . import incognito as inc
 
 # Where each company takes privacy requests, read from its own privacy page on 23/12/2026. The others have only a form.
-MAIL = {"inforegister": "andmekaitse@ir.ee", "ekrediidiinfo": "andmekaitse@creditinfo.ee", "creditinfo": "andmekaitse@creditinfo.ee", "1182": "info@1182.ee",
+MAIL = {"inforegister": "andmekaitse@ir.ee", "creditinfo": "andmekaitse@creditinfo.ee", "1182": "info@1182.ee",
         "lusha": "privacy@lusha.com", "apollo": "privacy@apollo.io", "rocketreach": "privacy@rocketreach.co", "cognism": "privacy@cognism.com",
         "hunter": "privacy@hunter.io", "kaspr": "privacy@kaspr.io", "experian": "uk.dpo@experian.com", "liveramp": "cil@liveramp.com",
         "pimeyes": "dpo@pimeyes.com", "clearview": "privacy-requests@clearview.ai", "pipl": "privacy@pipl.com", "spokeo": "privacy@spokeo.com",
         "beenverified": "privacy@beenverified.com"}
 MAIL.update({b["id"]: b["to"] for b in inc.MORE.values() if b["to"]})
 COMPLAIN = "https://www.aki.ee/meist/vota-uhendust/kaebus-isikuandmete-kaitse-asjas"  # Estonia's Data Protection Inspectorate
-KINDS = {"erase": "Removal letter", "access": "Ask what they have", "both": "Ask what they have, then delete it", "remind": "Reminder", "complain": "Complaint"}
+KINDS = {"erase": "Removal letter", "access": "Ask what they have", "both": "Ask what they have, then delete it", "object": "Objection", "remind": "Reminder", "complain": "Complaint"}
 ARCHIVE = {"name": "Internet Archive", "site": "archive.org", "to": "info@archive.org"}  # from its help page, read on 23/12/2026
-FIRST = ("erase", "access", "both")  # letters that ask for something; the others are about one of these
+FIRST = ("erase", "access", "both", "object")  # letters that ask for something; the others are about one of these
+NO_OBJECTION = "The objection is for companies that show the business register. For this one, use another letter."
 PATIENCE = 14  # days after the reminder; our own choice, no law sets it
 DOMAIN = re.compile(r"([a-z0-9-]+\.)+[a-z][a-z0-9-]+", re.I)
 ADDRESS = re.compile(r"[^@\s<>,;?&]+@[^@\s<>,;?&]+\.[A-Za-z]{2,}")
@@ -77,7 +78,7 @@ def way(b):
 def begin(b):
     """The letter to begin with."""
     w = way(b)
-    return "both" if w == "write" else "access" if w == "ask" and b["status"] != "found" else "erase"
+    return "both" if w == "write" else "access" if w == "ask" and b["status"] != "found" else "object" if b.get("register") else "erase"
 
 
 def brokers():
@@ -114,10 +115,12 @@ def whom(name):
     return host or name, host
 
 
-def sent(bid, kind, to="", now=None, name="", found="", leak="", lang="", show=None, copy="", about_key="", draft=""):
+def sent(bid, kind, to="", now=None, name="", found="", leak="", lang="", show=None, copy="", about_key="", draft="", harm=""):
     """You sent it: the clock starts. Without a company's id it is a letter to a website, which gets its own place in the list."""
     if kind not in KINDS or (not bid and kind not in FIRST):
         raise files.Bad("Unknown company or letter.")
+    if kind == "object" and bid not in inc.REGISTERS:
+        raise files.Bad(NO_OBJECTION)
     to = to.strip()[:200]
     if to and not ADDRESS.fullmatch(to):
         raise files.Bad("That is not an email address.")
@@ -148,6 +151,8 @@ def sent(bid, kind, to="", now=None, name="", found="", leak="", lang="", show=N
         if kind in FIRST:
             b["more"] = False
             b.pop("refused", None)
+        if kind == "object":
+            b["harm"] = _lines(harm)  # the complaint repeats it
         if b["status"] != "asked":
             b.update(status="asked", time=now, was=b["status"])
         for k in ("advice", "draft", "nomail", "answer"):  # what your assistant said before is not needed any more (firms.py)
@@ -232,8 +237,8 @@ def _dot(t):
     return time.strftime("%d.%m.%Y", time.localtime(t))
 
 
-SUBJECTS = {"en": {"erase": "Request to delete my personal data", "access": "Request for access to my personal data", "both": "Request to see and delete my personal data", "remind": "Reminder: my GDPR request of {day} has no answer"},
-            "et": {"erase": "Taotlus isikuandmete kustutamiseks", "access": "Taotlus isikuandmetega tutvumiseks", "both": "Taotlus isikuandmetega tutvumiseks ja nende kustutamiseks", "remind": "Meeldetuletus: minu {day} taotlusele ei ole vastatud",
+SUBJECTS = {"en": {"erase": "Request to delete my personal data", "access": "Request for access to my personal data", "both": "Request to see and delete my personal data", "object": "Objection to the publishing of my personal data", "remind": "Reminder: my GDPR request of {day} has no answer"},
+            "et": {"erase": "Taotlus isikuandmete kustutamiseks", "access": "Taotlus isikuandmetega tutvumiseks", "both": "Taotlus isikuandmetega tutvumiseks ja nende kustutamiseks", "object": "Vastuväide minu isikuandmete avaldamisele", "remind": "Meeldetuletus: minu {day} taotlusele ei ole vastatud",
                    "complain": "Kaebus isikuandmete kaitse asjas"}}
 
 
@@ -255,10 +260,14 @@ def _archive(url, found):
             "I ask this also under Article 17 of the GDPR." + (f"\n\nMore about it:\n{found}" if found else ""))
 
 
-def letter(kind, bid="", lang="", show=None, found="", leak="", copy="", name=""):
+def _lines(s):
+    return "\n".join(x.strip() for x in str(s or "").splitlines() if x.strip())[:3000]
+
+
+def letter(kind, bid="", lang="", show=None, found="", leak="", copy="", name="", harm=""):
     """{to, subject, body, lang, choices, company, form, kind}. show: the details to put in; None is the usual ones.
     leak: ask the company of this leak what it lost about you. copy: ask the Internet Archive to take down its copies of this page.
-    name: the website, as you wrote it."""
+    name: the website, as you wrote it. harm: for an objection, in your words, how it harms you."""
     k = _leak(leak) if leak else None
     if (k and (bid or kind != "access")) or (copy and (bid or kind != "erase" or copy not in {x["url"] for x in inc.old_copies(inc.load())})):
         raise files.Bad("Unknown company or letter.")
@@ -269,6 +278,9 @@ def letter(kind, bid="", lang="", show=None, found="", leak="", copy="", name=""
         raise files.Bad("Use the search engine's form for this.")
     if kind not in KINDS or (bid and not b) or (not b and kind in ("remind", "complain")):
         raise files.Bad("Unknown company or letter.")
+    if kind == "object" and not (b and b.get("register")):
+        raise files.Bad(NO_OBJECTION)
+    harm = _lines(harm)
     t = inc.targets()
     to_, host = (k["name"], k["domain"]) if k else whom(name) if name else (b["name"], b.get("host", "")) if b else ("", "")
     name = t["name"]
@@ -295,7 +307,7 @@ def letter(kind, bid="", lang="", show=None, found="", leak="", copy="", name=""
     if k:
         subject = f"{k['name']} andmeleke: taotlus isikuandmetega tutvumiseks" if et else f"{k['name']} data breach: request for access to my personal data"
     if kind == "complain":
-        body = _complaint(b, first, who, found, name)
+        body = _complaint(b, first, who, found, name, harm or b.get("harm", ""))
     elif copy:
         body = _archive(copy, found) + (f"\n\nIt is about me:\n{who}" if who else "") + f"\n\nPlease tell me when it is done.\n\nKind regards,\n{name}"
     elif et:
@@ -311,7 +323,18 @@ def letter(kind, bid="", lang="", show=None, found="", leak="", copy="", name=""
                         "ning nende müümisele ja jagamisele. Palun teavitage kustutamisest ka neid, kellele olete minu andmeid edastanud (artikkel 19).\n\n"
                         "Kui jätate mingid andmed alles, palun nimetage need andmed, nende säilitamise õiguslik alus ja tähtaeg. Kui teil minu andmeid ei ole, palun kinnitage ka seda.\n\n"
                         "Kui soovite kontrollida, et taotluse esitaja olen mina, kirjutage siin nimetatud e-posti aadressile. Palun ärge küsige rohkem andmeid, kui selleks on vaja (artikli 12 lõige 6).",
-                "remind": f"Saatsin teile {day} taotluse " + ("oma isikuandmetega tutvumiseks (IKÜM artikkel 15)" if first["kind"] == "access" else "oma isikuandmetega tutvumiseks ja nende kustutamiseks (IKÜM artiklid 15 ja 17)" if first["kind"] == "both" else "oma isikuandmete kustutamiseks (IKÜM artikkel 17)") +
+                "object": "Esitan isikuandmete kaitse üldmääruse (IKÜM) artikli 21 lõike 1 alusel vastuväite sellele, kuidas te minu isikuandmeid avaldate.\n\n"
+                          "Äriregister on avalik ja ma ei nõua, et te eemaldaksite minu nime ja kehtiva rolli ettevõtte andmete juurest. Palun aga:\n"
+                          "- peitke minu isikuprofiil avalikkuse ja otsingumootorite eest;\n- eemaldage minu isikukood ja sünniaeg, ka sisse logitud kasutajate vaatest;\n"
+                          "- eemaldage minu isiklik e-posti aadress, telefoninumber ja kodune aadress;\n- eemaldage minu lõppenud rollid ja nendega seotud andmed.\n\n"
+                          "Põhjendus: koos ühes kohas lihtsustavad need andmed identiteedivargust, pettusi ja soovimatut kontakteerumist. Ettevõtte esindusõiguse kontrollimiseks piisab nimest ja kehtivast rollist." +
+                          (f"\n\nMinu olukorras lisandub sellele:\n{harm}" if harm else "") +
+                          "\n\nArtikli 21 lõigete 2 ja 3 alusel esitan vastuväite ka minu andmete kasutamisele otseturunduseks, sealhulgas nende andmisele teistele müügi- ja turunduskontaktidena. Selleks ei pea ma põhjendust esitama.\n\n"
+                          "Palun piirake vaidlustatud andmete töötlemist, kuni vaatate vastuväite läbi (artikli 18 lõike 1 punkt d), ja kustutage need, kui teil ei ole nende töötlemiseks ülekaalukat õiguspärast põhjust (artikli 17 lõike 1 punkt c).\n\n"
+                          "Kui jätate mõne neist andmetest alles või nähtavaks, palun nimetage iga andmeliigi kohta õiguslik alus ja põhjus, mis kaalub üles minu huvid.\n\n"
+                          "Kui soovite kontrollida, et vastuväite esitaja olen mina, kirjutage siin nimetatud e-posti aadressile. Palun ärge küsige rohkem andmeid, kui selleks on vaja (artikli 12 lõige 6).",
+                "remind": f"Saatsin teile {day} " + {"access": "taotluse oma isikuandmetega tutvumiseks (IKÜM artikkel 15)", "both": "taotluse oma isikuandmetega tutvumiseks ja nende kustutamiseks (IKÜM artiklid 15 ja 17)",
+                                                     "object": "vastuväite oma isikuandmete töötlemisele (IKÜM artikkel 21)"}.get(first["kind"], "taotluse oma isikuandmete kustutamiseks (IKÜM artikkel 17)") +
                           f". IKÜM artikli 12 lõike 3 järgi tuleb vastata ühe kuu jooksul. Ma ei ole vastust saanud.\n\nPalun vastake taotlusele {PATIENCE} päeva jooksul. "
                           "Kui vastust ei tule, esitan kaebuse Andmekaitse Inspektsioonile."}[kind]
         if k:
@@ -334,7 +357,18 @@ def letter(kind, bid="", lang="", show=None, found="", leak="", copy="", name=""
                         "Please also tell anyone you have shared my data with to delete it (Article 19).\n\n"
                         "If you keep any of it, please tell me which data, on what legal basis and for how long. If you hold nothing about me, please confirm that too.\n\n"
                         "If you need to check that this request is from me, write to the email address in this letter. Please do not ask for more data than that check needs (Article 12(6)).",
-                "remind": f"On {day} I sent you a request to " + ("see the personal data you hold about me (Article 15 of the GDPR)" if first["kind"] == "access" else "see and delete the personal data you hold about me (Articles 15 and 17 of the GDPR)" if first["kind"] == "both" else "delete my personal data (Article 17 of the GDPR)") +
+                "object": "Under Article 21(1) of the GDPR, I object to the way you publish my personal data.\n\n"
+                          "The business register is public, and I do not ask you to take my name and current role off the company's own details. But please:\n"
+                          "- hide my personal profile from the public and from search engines;\n- remove my personal ID code and date of birth, also from what signed-in users see;\n"
+                          "- remove my private email address, phone number and home address;\n- remove my roles that have ended, and what is linked to them.\n\n"
+                          "My reason: together in one place, these details make identity theft, fraud and unwanted contact easier. To check who may represent a company, the name and the current role are enough." +
+                          (f"\n\nIn my situation there is also this:\n{harm}" if harm else "") +
+                          "\n\nUnder Article 21(2) and (3), I also object to any use of my data for direct marketing, including giving it to others as a sales or marketing contact. I do not have to give a reason for this.\n\n"
+                          "Please restrict the use of this data while you look into my objection (Article 18(1)(d)), and delete it if you have no overriding legitimate grounds for it (Article 17(1)(c)).\n\n"
+                          "If you keep or keep showing any of it, please tell me for each kind of data the legal basis and the grounds that override my interests.\n\n"
+                          "If you need to check that this objection is from me, write to the email address in this letter. Please do not ask for more data than that check needs (Article 12(6)).",
+                "remind": f"On {day} I sent you " + {"access": "a request to see the personal data you hold about me (Article 15 of the GDPR)", "both": "a request to see and delete the personal data you hold about me (Articles 15 and 17 of the GDPR)",
+                                                     "object": "an objection to the way you use my personal data (Article 21 of the GDPR)"}.get(first["kind"], "a request to delete my personal data (Article 17 of the GDPR)") +
                           f". Article 12(3) requires an answer within one month. I have not received one.\n\nPlease answer my request within {PATIENCE} days. "
                           "If you do not, I will complain to the data protection authority."}[kind]
         if k:
@@ -346,21 +380,22 @@ def letter(kind, bid="", lang="", show=None, found="", leak="", copy="", name=""
                 "\n\nPlease use the details in this letter only to handle this request." + ("" if kind == "remind" else " Please answer within one month, as Article 12(3) requires.") + f"\n\nKind regards,\n{name}")
     to = ARCHIVE["to"] if copy else "" if kind == "complain" or not b else b["to"]
     return {"kind": kind, "title": KINDS[kind], "company": b["name"] if b else ARCHIVE["name"] if copy else to_, "host": host, "to": to, "subject": subject, "body": body, "lang": lang, "choices": have,
+            "harm": harm or (b.get("harm", "") if b else ""),
             "form": COMPLAIN if kind == "complain" else (b["removal"] or b["site"]) if b else "https://" + host if host else ""}
 
 
-def _complaint(b, first, who, found, name):
+def _complaint(b, first, who, found, name, harm=""):
     """For the Estonian Data Protection Inspectorate. It wants to see that you turned to the company first."""
-    said = {"erase": "taotlus isikuandmete kustutamiseks (IKÜM artikkel 17)", "access": "taotlus isikuandmetega tutvumiseks (IKÜM artikkel 15)", "both": "taotlus isikuandmetega tutvumiseks ja nende kustutamiseks (IKÜM artiklid 15 ja 17)", "remind": "meeldetuletus"}
+    said = {"erase": "taotlus isikuandmete kustutamiseks (IKÜM artikkel 17)", "access": "taotlus isikuandmetega tutvumiseks (IKÜM artikkel 15)", "both": "taotlus isikuandmetega tutvumiseks ja nende kustutamiseks (IKÜM artiklid 15 ja 17)", "object": "vastuväide isikuandmete töötlemisele (IKÜM artikkel 21)", "remind": "meeldetuletus"}
     rows = [x for x in b["letters"] if x["time"] >= first["time"] and x["kind"] in said] or [first]
     engine, no = b.get("engine"), b.get("refused")
     said = {**said, "erase": "taotlus eemaldada lehed minu nime otsingutulemustest (IKÜM artikkel 17), saadetud otsingumootori vormiga"} if engine else said
-    wish = "eemaldaks need lehed minu nime otsingutulemustest" if engine else "andmaks mulle minu isikuandmete koopia ja nõutud teabe" if first["kind"] == "access" else "teataks, milliseid minu andmeid ta töötleb, ja kustutaks need" if first["kind"] == "both" else "kustutaks minu isikuandmed"
+    wish = "eemaldaks need lehed minu nime otsingutulemustest" if engine else "andmaks mulle minu isikuandmete koopia ja nõutud teabe" if first["kind"] == "access" else "teataks, milliseid minu andmeid ta töötleb, ja kustutaks need" if first["kind"] == "both" else "lõpetaks vaidlustatud isikuandmete avaldamise ja nende kasutamise otseturunduseks" if first["kind"] == "object" else "kustutaks minu isikuandmed"
     return ("Andmekaitse Inspektsioonile\n\nKaebuse esitaja:\n" + (who or f"Nimi: {name}") + f"\n\nAndmetöötleja:\n" + ", ".join(x for x in (b['name'], b['site']) if x) + (f", {b['to']}" if b["to"] else "") +
             "\n\nMis juhtus:\n" + "\n".join(f"- {_dot(x['time'])}: {said[x['kind']]}" + (f", saadetud aadressile {x['to']}" if x["to"] else "") for x in rows) +
             (f"\n- {_dot(no)}: otsingumootor keeldus" if no and engine else "\n- Ettevõte keeldus taotlust täitmast, vastus on lisatud." if no else "") + ("\nEttevõte teatas, et vajab vastamiseks rohkem aega." if b["more"] else "") + ("" if no else "\nMa ei ole taotlusele sisulist vastust saanud.") +
-            (f"\n\nAndmed, mida kaebus puudutab:\n{found}" if found else "") +
-            "\n\nMinu hinnangul on rikutud IKÜM " + ("" if no else "artikli 12 lõiget 3, mille järgi tuleb taotlusele vastata ühe kuu jooksul, ja ") + {"access": "artiklit 15", "both": "artikleid 15 ja 17"}.get(first["kind"], "artiklit 17") + "."
+            (f"\n\nAndmed, mida kaebus puudutab:\n{found}" if found else "") + (f"\n\nKuidas see mind kahjustab:\n{harm}" if harm and first["kind"] == "object" else "") +
+            "\n\nMinu hinnangul on rikutud IKÜM " + ("" if no else "artikli 12 lõiget 3, mille järgi tuleb taotlusele vastata ühe kuu jooksul, ja ") + {"access": "artiklit 15", "both": "artikleid 15 ja 17", "object": "artiklit 21"}.get(first["kind"], "artiklit 17") + "."
             f"\n\nPalun kontrollida andmetöötleja tegevust ja nõuda, et ta {wish}.\n\nLisad: kirjavahetus andmetöötlejaga.\n\n{name}\n(allkirjastatud digitaalselt)")
 
 
