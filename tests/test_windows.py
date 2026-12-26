@@ -10,12 +10,16 @@ from pathlib import Path
 
 import pytest
 
-from app import check, claude, lan, notifier, service, win
+from test_private import c  # noqa: F401
+
+from app import auth, check, claude, lan, notifier, service, win
 from private import incognito as inc
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "system"))
 import windows  # noqa: E402
 
+if os.name == "nt":
+    from app import desk
 only = pytest.mark.skipif(os.name != "nt", reason="needs Windows")
 
 
@@ -103,6 +107,21 @@ def test_claude_talks_to_a_python_that_can_talk(monkeypatch, tmp_path):
     assert json.loads((tmp_path / "tools.json").read_text())["mcpServers"]["incognito"]["command"].endswith("python.exe")
 
 
+def test_you_are_told_when_the_wall_is_gone(monkeypatch):
+    from private import log, notify
+    told, noted, now = [], [], {"open": False}
+    monkeypatch.setattr(service, "reaches", lambda ip, port=80: now["open"])
+    monkeypatch.setattr(notify, "record", lambda key, *a, **k: told.append(key))
+    monkeypatch.setattr(log, "add", lambda kind, text, bad=False: noted.append(bad))
+    before = service.look(None)
+    assert before is False and told == [] and noted == [False]
+    now["open"] = True
+    before = service.look(service.look(before))
+    assert before is True and len(set(told)) == 1 and noted == [False, True]  # once a day under the bell, and one line in the log
+    now["open"] = False
+    assert service.look(before) is False and noted == [False, True, False]
+
+
 # ---------- the installer
 
 def test_service_accounts():
@@ -162,10 +181,9 @@ def test_a_forgotten_password_keeps_the_details(monkeypatch, tmp_path):
         (tmp_path / d / ".incognito.json").write_text(d)
     (tmp_path / "old/data/auth.json").write_text("{}")
     asked = []
-    monkeypatch.setattr(windows, "password", lambda: asked.append(1))
-    monkeypatch.setattr("builtins.input", lambda *a: "y")
-    windows.details()
-    assert asked == [1] and (tmp_path / "new/data/me/.incognito.json").read_text() == "new/data/me"
+    monkeypatch.setattr(auth, "set_password", asked.append)
+    windows.details({"copy": str(tmp_path / "old"), "password": "a new password"})
+    assert asked == ["a new password"] and (tmp_path / "new/data/me/.incognito.json").read_text() == "new/data/me"
 
 
 @only
@@ -202,7 +220,7 @@ def test_no_rights_through_a_link(tmp_path):
 
 def test_nothing_starts_when_a_wall_is_missing(monkeypatch):
     did = []
-    for name in ("halt", "program", "services", "seal", "folder", "key", "details", "firewall", "at_sign_in", "menu"):
+    for name in ("halt", "program", "services", "seal", "folder", "key", "details", "firewall", "rights", "at_sign_in", "menu"):
         monkeypatch.setattr(windows, name, lambda *a, name=name: did.append(name))
     monkeypatch.setattr(windows, "D", Path(os.devnull).parent / "x")
     monkeypatch.setattr(windows, "S", Path(os.devnull).parent / "x")
@@ -212,7 +230,127 @@ def test_nothing_starts_when_a_wall_is_missing(monkeypatch):
     monkeypatch.setattr(windows, "run", lambda *a, **k: None)
     monkeypatch.setattr(windows, "walls", lambda: ["Incognito can reach the internet"])
     with pytest.raises(windows.Stop, match="walls do not work"):
-        windows.install("S-1-5-21-1-2-3-1001")
+        windows.install("S-1-5-21-1-2-3-1001", {})
     assert not any(isinstance(x, tuple) and x[1] == "start" for x in did) and ("Incognito", "config", "start=", "disabled") in did and "at_sign_in" not in did
     with pytest.raises(windows.Stop, match="normal account"):
-        windows.install("S-1-5-18")
+        windows.install("S-1-5-18", {})
+
+
+def test_what_you_answered_in_the_window(monkeypatch, tmp_path):
+    monkeypatch.setattr(windows, "S", tmp_path / "new")
+    monkeypatch.setattr(auth.config, "STATE", tmp_path / "new/data")
+    monkeypatch.setenv("INCOGNITO_DATA", "x")
+    (tmp_path / "new/data").mkdir(parents=True)
+    with pytest.raises(windows.Stop, match="at least 10"):
+        windows.details({"password": "short"})
+    with pytest.raises(windows.Stop, match="no details"):
+        windows.details({"copy": str(tmp_path)})
+    windows.details({"password": "päris pikk 1"})
+    assert auth.login("päris pikk 1", "t") and not auth.login("paris pikk 1", "t")
+
+
+@only
+def test_you_may_turn_it_off_and_on(monkeypatch):
+    import ctypes
+    did = {}
+    monkeypatch.setattr(windows, "service", lambda name, what, text: did.update({name: text}))
+    windows.rights("S-1-5-21-1-2-3-1001")
+    assert set(did) == set(service.SERVICES)
+    for text in did.values():
+        p = ctypes.c_void_p()
+        assert ctypes.windll.advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW(text, 1, ctypes.byref(p), None), text  # Windows understands it
+        assert "RPWP" in next(x for x in text.split("(") if "1001" in x) and "WD" not in next(x for x in text.split("(") if "1001" in x)  # start and stop, but not change
+
+
+@only
+def test_the_start_menu(monkeypatch, tmp_path):
+    monkeypatch.setattr(windows, "LINKS", tmp_path)
+    monkeypatch.setattr(windows, "D", tmp_path / "Program Files")
+    (tmp_path / "Program Files").mkdir()
+    (tmp_path / "Incognito.url").write_text("old")
+    real = windows.shell
+    monkeypatch.setattr(windows, "shell", lambda script, **words: real(script, **words) if "WScript" in script else None)
+    windows.menu(sys.executable)
+    assert {p.name for p in tmp_path.iterdir()} == {"Program Files", "Incognito.lnk", "Shut down Incognito.lnk"}
+    got = subprocess.run(["powershell", "-NoProfile", "-Command", "$l = (New-Object -ComObject WScript.Shell).CreateShortcut($env:X); $l.TargetPath; $l.Arguments"],
+                         env={**os.environ, "X": str(tmp_path / "Shut down Incognito.lnk")}, capture_output=True, text=True).stdout.splitlines()
+    assert got[0].endswith("pythonw.exe") and got[1] == f'-I "{tmp_path}\\Program Files\\app\\desk.py" stop'
+
+
+@only
+def test_the_setup_window(tmp_path):
+    """Presses the buttons of the real window, off the screen, with a script in place of the installer."""
+    fake = tmp_path / "fake.ps1"
+    fake.write_text("""param($What, $Person)
+      [IO.File]::AppendAllText($env:TRIAL_LOG, "$What $env:INCOGNITO_ANSWERS`n")
+      if ($What -eq 'uninstall') { '1. a'; '2. b'; '3. c'; exit 0 }
+      '1. a'; '2. b'; '   Tool 7 of 7'; '   Note: GHunt could not be installed.'; '   because'
+      if ($env:TRIAL_FAILS) { 'It did not work: No walls'; '   at all'; exit 1 }
+      '6. f'; exit 0""", encoding="ascii")
+    setup = Path(windows.__file__).with_name("setup.ps1")
+    r = subprocess.run(["powershell", "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File", str(setup), "-Pretend", str(fake)], capture_output=True, timeout=120, env={**os.environ, "TRIAL_LOG": str(tmp_path / "log")})
+    out = r.stdout.decode("utf-8", "replace")
+    assert "ERROR" not in out and not r.stderr, out + r.stderr.decode("utf-8", "replace")
+    at = {x["scene"]: x for x in map(json.loads, out.splitlines())}
+    assert [at[k]["can"] for k in ("empty", "short", "different", "same")] == [False, False, False, True] and at["short"]["choose"].startswith("5 more")
+    assert at["installed"]["done"] == "Incognito is ready" and at["installed"]["guide"] == "Visible" and "because" in at["installed"]["notes"]
+    assert at["update"]["next"] == "Update" and at["failed"]["done"] == "Incognito was not installed" and at["failed"]["notes"].startswith("No walls\nat all") and at["again"]["page"] == "Welcome"
+    assert at["remove"]["next"] == "Remove" and at["delete"]["next"] == "Remove and delete" and at["removed"]["done"] == "Incognito is removed"
+    assert at["new"]["left"] == "Collapsed" and at["half"]["left"] == "Visible" and at["half"]["welcome"] == "Welcome"
+    assert at["tried"]["passwords"] == "Collapsed" and at["new password"]["passwords"] == "Visible" and at["new password"]["copy"] == "Collapsed"
+    said = [(x.split(" ", 1)[0], json.loads(x.split(" ", 1)[1])) for x in (tmp_path / "log").read_text(encoding="utf-8").splitlines()]
+    assert said[0] == ("install", {"password": 'p\u00e4ris-pikk "1" & %PATH%'}) and said[1] == ("install", {}) and said[2] == ("uninstall", {"delete": True}) and set(said[3][1]) == {"copy"}
+
+
+# ---------- turning it off and on
+
+@pytest.fixture()
+def fake(monkeypatch):
+    """Services that do what they are told."""
+    is_on, no = dict.fromkeys(service.SERVICES, (4, 0)), {}
+    monkeypatch.setattr(win, "state", is_on.get)
+    monkeypatch.setattr(win, "stop", lambda n: no.get(n) or is_on.update({n: (1, 0)}) or 0)
+    monkeypatch.setattr(win, "start", lambda n: no.get(n) or is_on.update({n: (4, 0)}) or 0)
+    return is_on, no
+
+
+@only
+def test_the_start_menu_turns_it_off_and_on(fake, monkeypatch):
+    is_on, no = fake
+    said, opened, ran = [], [], []
+    monkeypatch.setattr(desk, "say", lambda text, ask=False, bad=False: said.append((text.split("\n")[0], bad)) or True)
+    monkeypatch.setattr(desk.os, "startfile", opened.append)
+    monkeypatch.setattr(desk.subprocess, "run", lambda c, **k: ran.append(c[-1]))
+    monkeypatch.setattr(desk, "reaches", lambda ip, port: is_on["Incognito"][0] == 4)
+    desk.main("open")
+    assert opened == [desk.PAGE] and not ran  # it was on: only the page opens
+    desk.main("stop")
+    assert {s for s, _ in is_on.values()} == {1} and said == [("Shut down Incognito?", False), ("Incognito is off.", False)]
+    desk.main("stop")
+    assert said[-1][0].startswith("Incognito is off already") and win.shut_down()
+    desk.main("open")
+    assert {s for s, _ in is_on.values()} == {4} and len(opened) == 2 and ran == ["\\Incognito\\Notifications", "\\Incognito\\Claude"] and not win.shut_down()
+    no["Incognito"] = 5  # somebody else at this computer
+    desk.main("stop")
+    assert said[-1] == ("Only the person who installed Incognito, or an administrator, can turn it on or off.", True)
+
+
+@only
+def test_a_crash_is_not_a_shutdown(monkeypatch):
+    for state, off in (((1, 0), True), ((1, 1066), False), ((1, 1077), False), ((4, 0), False), (None, False)):  # crashed, not started yet, running, not there
+        monkeypatch.setattr(win, "state", lambda n, state=state: state)
+        assert win.shut_down() is off
+
+
+@only
+def test_the_page_turns_it_off(fake, c, monkeypatch):  # noqa: F811
+    is_on, no = fake
+    assert c.get("/api/power").json() == {"can": False} and c.post("/api/power/off", json={}).status_code == 404  # tried without installing, or on Linux
+    monkeypatch.setenv("INCOGNITO_SERVICE", "1")
+    assert c.get("/api/power").json() == {"can": True} and c.post("/api/power/off", json={}, headers={"Authorization": ""}).status_code == 401
+    no["IncognitoLan"] = 5
+    assert c.post("/api/power/off", json={}).status_code == 400 and is_on["Incognito"][0] == 4
+    no.clear()
+    assert c.post("/api/power/off", json={}).status_code == 200
+    time.sleep(1)
+    assert {s for s, _ in is_on.values()} == {1}

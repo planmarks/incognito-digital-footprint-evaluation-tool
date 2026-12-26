@@ -91,15 +91,21 @@ It asks you to choose a password, sets everything up to run in the background, a
 
 #### Windows 10 and 11
 
-**1.** Download the ZIP as in Option A and **unzip the whole folder** (right-click → *Extract All*). You don't need to install Python.
+**1.** Click the green **Code** button at the top of this page → **Download ZIP**. Right-click the file and choose **Extract All**.
 
-**2.** Double-click **`install-windows.cmd`** and allow it to make changes. The installer is not signed, so Windows may first say that it protected your PC: click *More info* → *Run anyway*. It needs administrator rights once, for the services and the firewall rules that keep your data in.
+**2.** Double-click **install-windows** in the new folder. If Windows says that it protected your PC, click *More info* → *Run anyway*. When it asks to allow changes, choose *Yes*.
 
-**3.** Follow the window. If you tried Incognito with Option A before, it offers to copy your details over. If that version is still open, close it first.
+**3.** Follow the window: choose a password, wait a few minutes, press **Open Incognito**.
 
-Then open **[http://localhost:8091](http://localhost:8091)**, or **Incognito** in the Start menu. To update, download the new ZIP and run `install-windows.cmd` again. To remove it, use Windows' *Installed apps*: your details stay unless you type DELETE.
+<img src="docs/windows-1-welcome.png" width="410" alt="The Windows installer: Welcome"> <img src="docs/windows-4-ready.png" width="410" alt="The Windows installer: Incognito is ready">
 
-It uses the firewall that is built into Windows. If another program replaces it, the installer checks whether the walls still hold, and leaves Incognito off if they don't.
+**📖 [The guide for Windows](docs/windows-guide.md)** shows each step with pictures, and how to open, shut down, update and remove it.
+
+- **Open it:** *Incognito* in the Start menu.
+- **Shut it down:** the power button at the top of Incognito, or *Shut down Incognito* in the Start menu.
+- **Update or remove it:** start *install-windows* again.
+
+It uses the firewall that is built into Windows. If another program replaces it, the installer checks whether the walls still hold, and leaves Incognito off if they don't. While it runs, Incognito tries once an hour whether the page can reach the internet, and tells you if it suddenly can.
 
 #### Ubuntu, Debian or Linux Mint
 
@@ -177,7 +183,7 @@ You need [Claude Code](https://code.claude.com/docs/en/setup) on the same comput
 
 ### Connecting your AI assistant
 
-This is off until you turn it on, and Incognito works fully without it. In **Settings → Assistant**, tick what it may help with and press **Connect**. Then copy the text shown into your assistant's MCP settings and restart it. The assistant must run on the same computer as Incognito.
+This is off until you turn it on, and Incognito works fully without it. In **Settings → Assistant**, tick what it may help with and press **Connect**. Then copy the text shown into your assistant's MCP settings (in Claude Desktop: *Settings → Developer → Edit Config*) and restart it. The assistant must run on the same computer as Incognito.
 
 | It can | You still |
 |---|---|
@@ -235,10 +241,10 @@ Passwords live in an optional **vault**, encrypted with its own password (scrypt
 
 | Problem | Fix |
 |---|---|
-| Restart it | **Windows:** restart the computer, or in *Terminal (Admin)*: `Restart-Service Incognito, IncognitoCheck, IncognitoLan`<br>**Linux:** `sudo systemctl restart incognito incognito-check incognito-lan` |
-| Incognito says the helper for Claude is not running | **Windows:** sign out of Windows and in again<br>**Linux:** `systemctl --user restart incognito-claude` |
+| Restart it | **Windows:** *Shut down Incognito* in the Start menu, then *Incognito*<br>**Linux:** `sudo systemctl restart incognito incognito-check incognito-lan` |
+| Incognito says the helper for Claude is not running | **Windows:** *Shut down Incognito* in the Start menu, then *Incognito*<br>**Linux:** `systemctl --user restart incognito-claude` |
 | See errors | **Settings → System**. If the page does not open:<br>**Windows**, in *Terminal (Admin)*: `Get-Content C:\ProgramData\Incognito\data\service.log -Tail 50`<br>**Linux:** `journalctl -u incognito -n 50` |
-| Forgot your password | Delete one file, then run the installer again. Your data stays.<br>**Windows**, in *Terminal (Admin)*: `Remove-Item C:\ProgramData\Incognito\data\auth.json`<br>**Linux:** `sudo rm /var/lib/incognito/auth.json` |
+| Forgot your password | Delete one file, then run the installer again and choose a new one. Your data stays.<br>**Windows**, in *Terminal (Admin)*: `Remove-Item C:\ProgramData\Incognito\data\auth.json`<br>**Linux:** `sudo rm /var/lib/incognito/auth.json` |
 | The home network check says nothing about your Wi-Fi (Windows) | Turn on *Settings → Privacy & security → Location*. Windows hides Wi-Fi names from programs without it |
 | Something is missing or won't open | Run the installer again |
 

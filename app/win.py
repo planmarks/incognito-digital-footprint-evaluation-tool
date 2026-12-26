@@ -54,6 +54,58 @@ class Awake:
         self._over.set()
 
 
+# ---------- services: Incognito's own three, turned off and on again by you
+
+class _Service(ctypes.Structure):
+    _fields_ = [(k, w.DWORD) for k in ("type", "state", "accepts", "code", "own", "point", "hint")]
+
+
+def _service(name, rights, do):
+    """Opens a service with only these rights. -> what do(api, service, status) says, or the number of the error, below zero"""
+    api, status = ctypes.WinDLL("advapi32", use_last_error=True), _Service()
+    api.OpenSCManagerW.restype = api.OpenServiceW.restype = ctypes.c_void_p
+    api.OpenServiceW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, w.DWORD]
+    api.CloseServiceHandle.argtypes = [ctypes.c_void_p]
+    api.QueryServiceStatus.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    api.ControlService.argtypes = [ctypes.c_void_p, w.DWORD, ctypes.c_void_p]
+    api.StartServiceW.argtypes = [ctypes.c_void_p, w.DWORD, ctypes.c_void_p]
+    manager = api.OpenSCManagerW(None, None, 1)  # only to connect
+    if not manager:
+        return -ctypes.get_last_error()
+    try:
+        one = api.OpenServiceW(manager, name, rights)
+        if not one:
+            return -ctypes.get_last_error()
+        try:
+            return do(api, one, status) or -ctypes.get_last_error()
+        finally:
+            api.CloseServiceHandle(one)
+    finally:
+        api.CloseServiceHandle(manager)
+
+
+def state(name):
+    """(1 stopped, 2 starting, 3 stopping, 4 running; how it ended last), or None when there is no such service."""
+    got = _service(name, 0x4, lambda api, one, s: (s.state, s.code) if api.QueryServiceStatus(one, ctypes.byref(s)) else 0)
+    return got if isinstance(got, tuple) else None
+
+
+def stop(name):
+    """-> 0, or the number of the error"""
+    got = _service(name, 0x20, lambda api, one, s: api.ControlService(one, 1, ctypes.byref(s)))
+    return 0 if got > 0 or got == -1062 else -got  # 1062: it was off
+
+
+def start(name):
+    got = _service(name, 0x10, lambda api, one, s: api.StartServiceW(one, 0, None))
+    return 0 if got > 0 or got == -1056 else -got  # 1056: it was on
+
+
+def shut_down(name="Incognito"):
+    """Did you turn it off? Not when it crashed (Windows starts it again) or was not started yet since the computer was."""
+    return os.name == "nt" and state(name) == (1, 0)
+
+
 # ---------- network cards
 
 class _Address(ctypes.Structure):

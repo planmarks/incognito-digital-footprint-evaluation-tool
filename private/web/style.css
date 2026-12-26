@@ -69,6 +69,7 @@ nav button { font-size:24px; font-weight:400; padding:6px 19px; position:relativ
 nav button[aria-current]::after { content:""; position:absolute; left:19px; right:19px; bottom:1px; height:2px; border-radius:2px; background:var(--bar); }
 nav .bar { width:1px; height:44px; margin:0 19px; background:var(--edge); opacity:.7; }
 nav button.cog, button.bell-btn { width:42px; padding:0; }
+nav:has(#power:not([hidden])) { gap:0; } nav:has(#power:not([hidden])) :is(.cog, .bell-btn) { width:33px; }  /* one button more in the same width */
 .cog svg { width:23px; height:23px; fill:currentColor; fill-rule:evenodd; }
 .bell-icon { width:25px; height:25px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linejoin:round; stroke-linecap:round; }
 #bell-root { position:relative; }
@@ -372,6 +373,7 @@ dialog h2 { font-size:24px; } #ask { max-width:480px; } dialog summary, .dos sum
 .vaultrow { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-top:10px; } .vaultrow input { flex:1 1 200px; width:auto; }
 .tools input[type=password] { flex:1 1 220px; width:auto; }
 #login { max-width:420px; margin:14vh auto; padding:26px 31px 31px; border-radius:21px; } #login button { width:100%; margin-top:20px; }
+#off { max-width:520px; margin:14vh auto; }
 
 /* ---------- first-run Quick Setup and the guided tour */
 #tour { position:fixed; inset:0; z-index:2000; }

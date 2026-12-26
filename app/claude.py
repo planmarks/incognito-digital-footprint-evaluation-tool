@@ -23,6 +23,9 @@ EVERY = 3  # seconds
 MOST = 900  # seconds for one round
 CHECK = 600  # seconds between looks at the sign-in, once it is fine
 WIN = os.name == "nt"
+if WIN:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from app import win
 KEY = Path(os.environ.get("INCOGNITO_NOTIFY_KEY_FILE") or (Path(os.environ.get("ProgramData", "C:/ProgramData"), "Incognito/keys/notify.key") if WIN else "/etc/incognito-notify/incognito.key"))
 QUIET = {"creationflags": 0x08000000} if WIN else {"start_new_session": True}  # no black window; or a group of its own, to stop all of it
 _open = urllib.request.build_opener(urllib.request.ProxyHandler({})).open  # never through a proxy
@@ -154,6 +157,8 @@ def main():
             ok, why = work(find() or "claude", r["job"], said, key)
             ask("/api/claude/done", {"id": r["job"]["id"], "ok": ok, "said": why}, key)
             continue
+        if r is None and WIN and win.shut_down():
+            return 0  # you turned Incognito off. Opening it in the Start menu starts this again
         time.sleep(EVERY)
 
 

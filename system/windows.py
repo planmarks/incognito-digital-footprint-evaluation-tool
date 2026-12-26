@@ -1,11 +1,13 @@
-"""The Windows installer, after system\\install.ps1 got administrator rights and a Python. It does what install.sh does on Ubuntu:
+"""The Windows installer, after system\\setup.ps1 asked you what it has to know and system\\install.ps1 got a Python. It does what install.sh
+does on Ubuntu:
 
 the program in C:\\Program Files\\Incognito, which only administrators can change; your details in C:\\ProgramData\\Incognito, where each
 service can open only its own folder; three services with accounts of their own; rules in the Windows firewall that keep the page and the
 home network check off the internet; and two small programs that start when you sign in.
+
+The window reads what is printed here: "2. …" begins a step, "   Tool 3 of 7" says how far it is, and "   Note: …" is shown at the end.
 """
 import ctypes
-import getpass
 import hashlib
 import io
 import json
@@ -19,7 +21,7 @@ import tarfile
 import time
 import urllib.error
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parents[1]
@@ -170,10 +172,11 @@ def program(d, base):
     uv("pip", "install", "--python", python_of(d / "venv"), "-r", d / "requirements.txt")
     names = [*TOOLS, "SpiderFoot"]
     with ThreadPoolExecutor(4) as pool:
-        jobs = [pool.submit(tool, d, n, base) for n in TOOLS] + [pool.submit(spiderfoot, d)]
-        for n, j in zip(names, jobs):
+        jobs = dict(zip([pool.submit(tool, d, n, base) for n in TOOLS] + [pool.submit(spiderfoot, d)], names))
+        for i, j in enumerate(as_completed(jobs), 1):
+            print(f"   Tool {i} of {len(jobs)}")
             if why := j.result():
-                print(f"   Note: {n} could not be installed. Incognito works without it; run this again later.\n   {why[-300:]}")
+                print(f"   Note: {jobs[j]} could not be installed. Incognito works without it; run the installer again later.\n   {why[-300:]}")
     # work out which Sherlock sites Maigret already covers, so a scan that runs both does not check the same site twice
     try:
         run(python_of(d / "venv"), "-c", "import sys; sys.path.insert(0, sys.argv[1]); from app import toolmap; sys.exit(toolmap.main(sys.argv[2]))", d, d / "osint")
@@ -239,11 +242,18 @@ def off():
     halt()
 
 
+def rights(person):
+    """Who may do what with the services: as usual, but the person who installed them and the page itself may also turn them off and on."""
+    usual = "(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)"
+    for name in SERVICES:
+        service(name, "sdset", "D:" + usual + "".join(f"(A;;CCLCSWRPWPLOCRRC;;;{who})" for who in (person, sid("Incognito"))))
+
+
 def services(base):
     """They start by themselves only after the walls were checked."""
     for name in SERVICES:
         title, about = TITLES[name]
-        how = ["binPath=", f'"{base}" -I "{D / "app/service.py"}" {name}', "start=", "demand", "obj=", "NT SERVICE\\" + name, "DisplayName=", title]
+        how = ["binPath=", f'"{base}" -I "{D / "app/service.py"}" {name}', "start=", "demand", "depend=", "mpssvc", "obj=", "NT SERVICE\\" + name, "DisplayName=", title]  # mpssvc: not before the Windows firewall, which is their wall
         service(name, "config" if there(name) else "create", *how)
         service(name, "description", about)
         service(name, "sidtype", "unrestricted")
@@ -275,19 +285,29 @@ def at_sign_in(person, base):
         $a = New-ScheduledTaskAction -Execute $env:PYTHONW -Argument ('-I "' + (Join-Path $env:PROGRAM $x[1]) + '"')
         $null = Register-ScheduledTask -Force -TaskPath '\\Incognito\\' -TaskName $x[0] -Action $a -Principal $p -Settings $s -Trigger (New-ScheduledTaskTrigger -AtLogOn -User $who)
       }
+      $t = New-Object -ComObject Schedule.Service; $t.Connect()  # you may start them again after you turned Incognito off
+      foreach ($x in $t.GetFolder('\\Incognito').GetTasks(1)) { $x.SetSecurityDescriptor('D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;GRGX;;;' + $env:PERSON + ')', 0) }
       $k = 'HKLM:\\SOFTWARE\\Classes\\AppUserModelId\\Incognito'
       $null = New-Item -Force $k; $null = New-ItemProperty -Force $k -Name DisplayName -Value 'Incognito'""", person=person, pythonw=Path(base).with_name("pythonw.exe"), program=D / "app")
 
 
-def menu():
+LINKS = Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "Microsoft/Windows/Start Menu/Programs"
+
+
+def menu(base):
     """In the Start menu, and in the list of installed programs."""
-    links = Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "Microsoft/Windows/Start Menu/Programs"
-    (links / "Incognito.url").write_text("[InternetShortcut]\nURL=http://localhost:8091/\n", encoding="ascii")
+    (LINKS / "Incognito.url").unlink(missing_ok=True)  # from an older version
+    shell("""$s = New-Object -ComObject WScript.Shell
+      foreach ($x in @(@('Incognito', 'open', 'Opens Incognito, and turns it on if it is off'), @('Shut down Incognito', 'stop', 'Turns Incognito off'))) {
+        $l = $s.CreateShortcut((Join-Path $env:LINKS ($x[0] + '.lnk')))
+        $l.TargetPath = $env:PYTHONW; $l.Arguments = '-I "' + $env:PROGRAM + '\\app\\desk.py" ' + $x[1]; $l.WorkingDirectory = $env:PROGRAM
+        $l.IconLocation = $env:PROGRAM + '\\system\\incognito.ico'; $l.Description = $x[2]; $l.Save()
+      }""", links=LINKS, pythonw=Path(base).with_name("pythonw.exe"), program=D)
     (D / "ghunt-login.cmd").write_text('@echo off\nrem Signs GHunt in to Google. Start it in a terminal that was opened as administrator.\n'
                                        f'set "HOME={S}\\check"\nset "USERPROFILE={S}\\check"\nset PYTHONUTF8=1\n"{D}\\osint\\ghunt\\Scripts\\ghunt.exe" login\n', encoding="ascii", newline="\r\n")
     shell("""$k = 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Incognito'
       $null = New-Item -Force $k
-      foreach ($x in @{ DisplayName = 'Incognito'; Publisher = 'Muru Global'; InstallLocation = $env:PROGRAM; UninstallString = '"' + $env:PROGRAM + '\\install-windows.cmd" uninstall' }.GetEnumerator()) { $null = New-ItemProperty -Force $k -Name $x.Key -Value $x.Value }
+      foreach ($x in @{ DisplayName = 'Incognito'; Publisher = 'Muru Global'; DisplayIcon = $env:PROGRAM + '\\system\\incognito.ico'; InstallLocation = $env:PROGRAM; UninstallString = '"' + $env:PROGRAM + '\\install-windows.cmd" uninstall' }.GetEnumerator()) { $null = New-ItemProperty -Force $k -Name $x.Key -Value $x.Value }
       foreach ($x in 'NoModify', 'NoRepair') { $null = New-ItemProperty -Force $k -Name $x -Value 1 -PropertyType DWord }""", program=D)
 
 
@@ -340,38 +360,20 @@ def bring_from(source):
     return True
 
 
-def details():
+def details(said):
+    """said: what you answered in the window. copy: the folder of a try-out version, password: a new one."""
     if (S / "data/auth.json").is_file():
         return
-    if (S / "data/me").is_dir():  # only the password was removed, because it was forgotten: never copy older details over these
-        return password()
-    if (SOURCE / "data/auth.json").is_file() and input("   Copy your details and password from the try-out version in this folder? (Y/n) ").strip().lower() in ("", "y", "yes"):
-        if bring_from(SOURCE):
-            print("   Copied.")
-            return
-    while True:
-        old = input("   If you used the try-out version in another folder, drag that folder here. Otherwise just press Enter: ").strip().strip('"')
-        if not old:
-            break
-        if bring_from(old):
-            print("   Copied, with its password.")
-            return
-        print("   There are no details of Incognito in that folder.")
-    password()
-
-
-def password():
+    if said.get("copy") and not (S / "data/me").is_dir():  # with details, only the password was removed because it was forgotten: never copy older ones over these
+        if not bring_from(said["copy"]):
+            raise Stop("There are no details of Incognito in the folder you chose.")
+        return
     os.environ["INCOGNITO_DATA"] = str(S / "data")
     from app import auth
-    while True:
-        first = getpass.getpass("   Choose a password for Incognito (10 or more characters; it does not show while you type): ")
-        if first != getpass.getpass("   Type it again: "):
-            print("   The passwords do not match.")
-            continue
-        try:
-            return auth.set_password(first)
-        except ValueError as e:
-            print(f"   {e}")
+    try:
+        auth.set_password(said.get("password") or "")
+    except ValueError as e:
+        raise Stop(f"The password was not accepted. {e}")
 
 
 def key(name, *who):
@@ -383,9 +385,9 @@ def key(name, *who):
 
 # ---------- all of it
 
-def install(person):
+def install(person, said):
     try:
-        _install(person)
+        _install(person, said)
     except BaseException:
         try:
             off()
@@ -394,7 +396,7 @@ def install(person):
         raise
 
 
-def _install(person):
+def _install(person, said):
     if not re.fullmatch(r"S-1-5-21-[\d-]+|S-1-12-1-[\d-]+", person):
         raise Stop("Start the installer from your normal account.")
     base = sys.executable
@@ -404,6 +406,7 @@ def _install(person):
     program(D, base)
     print("3. Creating the services")
     services(base)
+    rights(person)
     print("4. Your data and the password")
     if S.exists() and not ours(S):
         raise Stop(f"The folder {S} was not made by this installer. Look what is in it, move it away, and try again.")
@@ -417,7 +420,7 @@ def _install(person):
     key("check.key", sid("Incognito"), sid("IncognitoCheck"))
     key("lan.key", sid("Incognito"), sid("IncognitoLan"))
     key("notify.key", sid("Incognito"), person)
-    details()
+    details(said)
     folder(S / "data", (sid("Incognito"), CHANGE))  # what was copied takes over the rules too
     print("5. Closing off your details")
     firewall()
@@ -432,37 +435,40 @@ def _install(person):
         if not wait(name, 4, 60):
             raise Stop(f"{name} did not start. Send this output:\n{last_words(name)}")
     at_sign_in(person, base)
-    menu()
+    menu(base)
     shell("Get-ScheduledTask -TaskPath '\\Incognito\\' | Start-ScheduledTask")
-    print("\nDone. Open http://localhost:8091 on this computer, or Incognito in the Start menu.\nYou can delete the folder you installed from, but it still holds the details of the try-out version if you used that.")
+    print("Done.")
 
 
-def uninstall(_):
-    if input("Remove Incognito from this computer? (y/N) ").strip().lower() not in ("y", "yes"):
-        print("Nothing was changed.")
-        return
+def uninstall(_, said):
+    print("1. Turning Incognito off")
     halt()
+    print("2. Removing the program")
     for name in SERVICES:
         if there(name):
             service(name, "delete")
     shell("""Get-NetFirewallRule -Group 'Incognito' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
       Get-ScheduledTask -TaskPath '\\Incognito\\' -ErrorAction SilentlyContinue | Unregister-ScheduledTask -Confirm:$false
+      try { $t = New-Object -ComObject Schedule.Service; $t.Connect(); $t.GetFolder('\\').DeleteFolder('Incognito', 0) } catch { }
       Remove-Item -Recurse -ErrorAction SilentlyContinue 'HKLM:\\SOFTWARE\\Classes\\AppUserModelId\\Incognito', 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Incognito'; exit 0""")
-    (Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "Microsoft/Windows/Start Menu/Programs/Incognito.url").unlink(missing_ok=True)
+    for name in ("Incognito.url", "Incognito.lnk", "Shut down Incognito.lnk"):
+        (LINKS / name).unlink(missing_ok=True)
     os.chdir(SYS)
     shutil.rmtree(D, ignore_errors=True)
-    print("The program is removed." if not D.exists() else f"The program is removed, except some files in use in {D}. Delete that folder after a restart.")
-    if S.exists() and input(f"Type DELETE to also delete your details, results and vault in {S}. This cannot be undone. Otherwise press Enter: ").strip() == "DELETE":
+    if D.exists():
+        print(f"   Note: Some files are still in use. Delete the folder {D} after a restart.")
+    if said.get("delete") is True:
+        print("3. Deleting your details")
         shutil.rmtree(S, ignore_errors=True)
-        print("Your details are deleted." if not S.exists() else f"Some files could not be deleted. Delete {S} yourself.")
-    else:
-        print(f"Your details stay in {S}, for when you install Incognito again.")
+        if S.exists():
+            print(f"   Note: Some of your details could not be deleted. Delete the folder {S} yourself.")
+    print("Done.")
 
 
 if __name__ == "__main__":
     try:
-        {"install": install, "uninstall": uninstall}[sys.argv[1]](sys.argv[2])
+        answers = json.loads(os.environ.pop("INCOGNITO_ANSWERS", "") or "{}")  # taken away at once: the programs started from here do not get it
+        {"install": install, "uninstall": uninstall}[sys.argv[1]](sys.argv[2], answers)
     except (Stop, OSError, subprocess.SubprocessError) as e:
-        sys.exit(f"\nIt did not work: {e}\nNothing of Incognito runs now. Your details are untouched. You can start the installer again.")
-    except KeyboardInterrupt:
-        sys.exit("\nStopped. Run the installer again to finish.")
+        print(f"It did not work: {e}")
+        sys.exit(1)

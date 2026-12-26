@@ -13,6 +13,9 @@ import urllib.request
 from pathlib import Path
 
 WIN = os.name == "nt"
+if WIN:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from app import win
 KEY = Path(os.environ.get("INCOGNITO_NOTIFY_KEY_FILE") or (Path(os.environ.get("ProgramData", "C:/ProgramData"), "Incognito/keys/notify.key") if WIN else "/etc/incognito-notify/incognito.key"))
 STATE = Path(os.environ.get("STATE_DIRECTORY") or (Path(os.environ.get("LOCALAPPDATA", Path.home()), "Incognito") if WIN else Path.home() / ".local" / "state" / "incognito-notify"))
 PAGE = os.environ.get("INCOGNITO_PAGE", "http://127.0.0.1:8091")
@@ -113,6 +116,8 @@ def main():
         if now != shown:
             shown = now
             save(shown)
+        if WIN and win.shut_down():
+            return 0  # you turned Incognito off. Opening it in the Start menu starts this again
         time.sleep(EVERY)
 
 

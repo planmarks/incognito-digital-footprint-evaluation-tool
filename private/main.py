@@ -1,4 +1,5 @@
 """Incognito: the web server for the page. The system blocks this program from the internet (see system/incognito.service)."""
+import os
 import platform
 import threading
 from contextlib import asynccontextmanager
@@ -212,6 +213,25 @@ def notify_settings():
 @app.post("/api/notify/settings")
 def notify_settings_save(b: Show):
     return {**notify.save_settings(b.desktop), "running": notify.running()}
+
+
+# ---------- turning Incognito off, where Windows runs it as a service (app/service.py)
+
+@app.get("/api/power")
+def power():
+    return {"can": bool(os.environ.get("INCOGNITO_SERVICE"))}
+
+
+@app.post("/api/power/off")
+def power_off(_: Nothing):
+    if not os.environ.get("INCOGNITO_SERVICE"):
+        raise HTTPException(404, "Not here")
+    from app import win
+    if any([win.stop(name) for name in ("IncognitoCheck", "IncognitoLan")]):
+        raise files.Bad("Windows did not allow it. Run install-windows.cmd again, or use “Shut down Incognito” in the Start menu.")
+    log.add("start", "You turned Incognito off")
+    threading.Timer(0.7, win.stop, ["Incognito"]).start()  # after this answer has arrived
+    return {"ok": True}
 
 
 # ---------- your AI assistant

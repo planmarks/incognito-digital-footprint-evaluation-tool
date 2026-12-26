@@ -4,7 +4,8 @@ Each has an account of its own that Windows makes for it (NT SERVICE\\Incognito 
 may open is set by system/windows.py: the page may open your details and reach only this computer, the online helper may reach the internet
 but not your details, and the home network check neither.
 
-Started with the word "test", a service only tries what it must not be able to do, writes down how that went, and ends.
+Started with the word "test", a service only tries what it must not be able to do, writes down how that went, and ends. The page also tries
+the internet every hour while it runs: another program may take the place of the Windows firewall long after the installation.
 """
 import ctypes
 import json
@@ -22,6 +23,7 @@ SERVICES = {  # its program, port, folder, and the keys it may read
     "IncognitoCheck": ("app.check:app", 8092, "check", {"check.key": "INCOGNITO_CHECK_KEY"}),
     "IncognitoLan": ("app.lan:app", 8095, "lan", {"lan.key": "INCOGNITO_LAN_KEY"})}
 STOPPED, STARTING, STOPPING, RUNNING = 1, 2, 3, 4
+OUTSIDE = ("1.1.1.1", "8.8.8.8", "9.9.9.9")
 
 
 def prepare(name):
@@ -40,7 +42,7 @@ def prepare(name):
     sys.dont_write_bytecode = True
     os.environ.update(TEMP=str(temp), TMP=str(temp), PYTHONDONTWRITEBYTECODE="1", INCOGNITO_OUI=str(HERE / "oui.txt"), INCOGNITO_OSINT=str(HERE / "osint"))
     if name == "Incognito":
-        os.environ["INCOGNITO_DATA"] = str(mine)
+        os.environ.update(INCOGNITO_DATA=str(mine), INCOGNITO_SERVICE="1")  # the second: the page can turn everything off
     else:
         os.environ.update(HOME=str(mine), USERPROFILE=str(mine), STATE_DIRECTORY=str(mine))
     for file, env in keys.items():
@@ -75,9 +77,32 @@ def opens(p):
 
 def test(name):
     """{what: was it possible}"""
-    out = {"internet": any(reaches(ip) for ip in ("1.1.1.1", "8.8.8.8", "9.9.9.9"))}
+    out = {"internet": any(reaches(ip) for ip in OUTSIDE)}
     out.update({folder: opens(STATE / folder) for _, _, folder, _ in SERVICES.values()}, keys=[f for f in ("check.key", "lan.key", "notify.key") if opens(STATE / "keys" / f)])
     (STATE / SERVICES[name][2] / "test.json").write_text(json.dumps(out), encoding="utf-8")
+
+
+def look(before):
+    """Does the wall around the page still stand? You are told once a day while it does not. -> is it open"""
+    from private import log, notify
+    is_open = any(reaches(ip) for ip in OUTSIDE)
+    if is_open:
+        notify.record("wall:" + time.strftime("%Y-%m-%d"), "⚠️ The Windows firewall no longer keeps Incognito off the internet",
+                      "Your details are still only on this computer, but this protection is gone. Did another program replace the firewall? Run the installer again: it checks everything.")
+    if is_open != before:
+        log.add("problem" if is_open else "start", "The page can reach the internet: the Windows firewall does not block it" if is_open else "The page cannot reach the internet, as it should be", is_open)
+    return is_open
+
+
+def watch(every=3600):
+    before = None
+    while True:
+        try:
+            before = look(before)
+        except Exception:  # the page goes on without it
+            import traceback
+            traceback.print_exc()
+        time.sleep(every)
 
 
 def server(name):
@@ -131,6 +156,8 @@ def serve(name):
                     time.sleep(0.1)
                 if s.started and not now["stop"] and not now["over"]:
                     say(RUNNING)
+                    if name == "Incognito":
+                        watch()
             threading.Thread(target=started, daemon=True).start()
             if now["stop"]:
                 s.should_exit = True

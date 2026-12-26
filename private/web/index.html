@@ -19,6 +19,7 @@
     <button type="button" data-tab="settings">Settings</button>
     <span id="bell-root"></span>
     <button id="lock" type="button" class="cog lock" aria-label="Lock Incognito" title="Lock"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10V7a5 5 0 0 1 10 0v3h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zm2 0h6V7a3 3 0 0 0-6 0zm3 4a1.5 1.5 0 0 0-1 2.6V18h2v-1.4a1.5 1.5 0 0 0-1-2.6z"/></svg></button>
+    <button id="power" type="button" class="cog" aria-label="Shut down Incognito" title="Shut down" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 3h2v9h-2zM7.8 5.6l1.1 1.7a6 6 0 1 0 6.2 0l1.1-1.7a8 8 0 1 1-8.4 0z"/></svg></button>
   </nav>
 </header>
 <main>
@@ -30,6 +31,12 @@
       <button class="main">Open</button>
     </form>
     <p id="login-error" class="error" role="alert"></p>
+  </section>
+  <section id="off" hidden>
+    <h2>Incognito is off</h2>
+    <p>Nothing of it runs any more. Your details are still on this computer.</p>
+    <p>To turn it on again, open <b>Incognito</b> in the Start menu. It also starts when you restart the computer.</p>
+    <p class="hint">You can close this page.</p>
   </section>
   <section id="space" hidden>
     <p id="msg" role="status"></p>

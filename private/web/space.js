@@ -96,7 +96,16 @@ $("login-form").addEventListener("submit", async (ev) => {
 });
 $("lock").onclick = async () => { await post("/api/logout", {}).catch(() => {}); signedOut(); };
 
+$("power").onclick = async () => {
+  const run = await get("/api/incognito/progress").catch(() => ({}));
+  if (!await question({ title: "Shut down Incognito?", text: `${run.running ? "A scan is running and will be cut off. " : ""}${setDirty || vaultDirty ? "What you typed in Settings and did not save is lost. " : ""}Checks and notifications stop. Your details stay on this computer. It stays off until you open Incognito in the Start menu or restart the computer.`, ok: "Shut down" })) return;
+  try { await post("/api/power/off", {}); } catch (e) { await question({ title: "Not shut down", text: e.message, ok: "OK" }); return; }
+  signedOut(); $("login").hidden = true; $("off").hidden = false;
+  for (let n = setTimeout(() => {}); n > 0; n--) { clearTimeout(n); clearInterval(n); }  // nothing is there to ask any more
+};
+
 function opened() {
+  get("/api/power").then((p) => { $("power").hidden = !p.can; }).catch(() => {});
   $("login").hidden = true; $("space").hidden = $("nav").hidden = $("site-footer").hidden = false;
   window.bellPoll?.();
   if (location.hash.length > 1) window.history.replaceState(null, "", "/");
