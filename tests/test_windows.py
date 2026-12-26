@@ -1,0 +1,218 @@
+"""Incognito on Windows: the same work, asked of Windows. What needs Windows itself is skipped elsewhere."""
+import ipaddress
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+from app import check, claude, lan, notifier, service, win
+from private import incognito as inc
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "system"))
+import windows  # noqa: E402
+
+only = pytest.mark.skipif(os.name != "nt", reason="needs Windows")
+
+
+def ie(kind, body):
+    return bytes([kind, len(body)]) + body
+
+
+def rsn(*how):
+    return ie(48, b"\x01\x00\x00\x0f\xac\x04\x01\x00\x00\x0f\xac\x04" + bytes([len(how), 0]) + b"".join(b"\x00\x0f\xac" + bytes([h]) for h in how))
+
+
+@pytest.mark.parametrize("info, closed, says", [
+    (rsn(2), True, "WPA2"), (rsn(8), True, "WPA3"), (rsn(2, 8), True, "WPA2 WPA3"), (rsn(18), True, "OWE"), (rsn(1), True, "WPA2 802.1X"), (b"", True, "WEP"), (b"", False, ""),
+    (ie(0, b"Home") + ie(221, b"\x00\x50\xf2\x01\x01\x00") + rsn(2), True, "WPA1 WPA2"), (ie(221, b"\x00\x50\xf2\x02\x01\x01"), False, ""), (rsn(2)[:9], True, "WEP")])
+def test_wifi_protection_in_the_words_the_page_knows(info, closed, says):
+    assert win.protection(info, closed) == says
+
+
+def test_home_network(monkeypatch):
+    net = lambda a, g, n: ("5", a, g, ipaddress.ip_network(n))  # noqa: E731
+    monkeypatch.setattr(lan, "WIN", True)
+    monkeypatch.setattr(lan, "win", win, raising=False)
+    monkeypatch.setattr(win, "networks", lambda: [net("100.64.0.2", "100.64.0.1", "100.64.0.0/16"), net("10.1.2.3", "10.0.0.1", "10.0.0.0/8")])
+    assert lan.network() == {"card": "5", "ip": "10.1.2.3", "gateway": "10.0.0.1", "range": ipaddress.ip_network("10.1.2.0/24")}  # a public one is no home; a very large one is cut
+    monkeypatch.setattr(win, "networks", list)
+    with pytest.raises(lan.HTTPException, match="409"):
+        lan.network()
+
+
+@only
+def test_windows_answers():
+    assert isinstance(win.networks(), list) and isinstance(win.neighbours("0"), dict) and win.mac("0") == "" and isinstance(win.wifi(), dict)
+    assert win._table(win.ctypes.windll.iphlpapi.GetAdaptersInfo) is not None
+    assert win.ctypes.sizeof(win._Seen) == 360
+
+
+@only
+def test_awake_while_a_scan_runs():
+    inc._hold_awake()
+    held = inc._awake["proc"]
+    inc._hold_awake()
+    assert held.poll() is None and inc._awake["proc"] is held  # one at a time
+    inc._release_awake()
+    assert held.poll() == 0 and inc._awake["proc"] is None
+
+
+@only
+def test_a_scan_program_on_windows(monkeypatch, tmp_path):
+    monkeypatch.setattr(check, "OSINT", tmp_path)
+    exe = tmp_path / "holehe/Scripts/holehe.exe"
+    exe.parent.mkdir(parents=True)
+    assert check._bin("holehe") is None
+    exe.write_text("")
+    assert check._bin("holehe") == exe and check._python(exe).name == "python.exe" and check._name([exe]) == "holehe"
+    monkeypatch.setenv("STATE_DIRECTORY", str(tmp_path))
+    monkeypatch.setenv("INCOGNITO_CHECK_KEY", "secret")
+    code, said = check._run([sys.executable, "-c", "import os, socket, pathlib; print(pathlib.Path.home(), os.environ.get('INCOGNITO_CHECK_KEY'), 'õ'); socket.socket()"], tmp_path, 30)
+    assert code == 0 and said.split() == [str(tmp_path), "None", "õ"]  # its home is the helper's, it gets no key, and the network works
+
+
+@only
+def test_stopping_ends_all_of_it(tmp_path):
+    out = tmp_path / "child.txt"
+    child = f"import time; time.sleep(3); open({str(out)!r}, 'w').write('still here')"
+    p = subprocess.Popen([sys.executable, "-c", f"import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', {child!r}]); time.sleep(30)"])
+    time.sleep(1.2)
+    win.end(p)
+    p.wait(10)
+    time.sleep(2.5)
+    assert not out.exists()
+
+
+def test_notification(monkeypatch):
+    ran = []
+    monkeypatch.setattr(notifier.subprocess, "run", lambda cmd, **k: ran.append((cmd, k["env"])) or subprocess.CompletedProcess(cmd, 0))
+    monkeypatch.setattr(notifier, "WIN", True)
+    notifier.show("'; calc; <b>", 'x" onclick="', "http://localhost:8091/")
+    [(cmd, env)] = ran
+    assert not any("calc" in x for x in cmd) and "&#x27;; calc; &lt;b&gt;" in env["INCOGNITO_TOAST"] and 'onclick="' not in env["INCOGNITO_TOAST"] and 'launch="http://localhost:8091/"' in env["INCOGNITO_TOAST"]
+
+
+def test_claude_talks_to_a_python_that_can_talk(monkeypatch, tmp_path):
+    monkeypatch.setattr(claude.sys, "executable", r"C:\Program Files\Incognito\python\pythonw.exe")
+    claude.command("claude", {"key": "k", "tools": [], "system": ""}, tmp_path)
+    assert json.loads((tmp_path / "tools.json").read_text())["mcpServers"]["incognito"]["command"].endswith("python.exe")
+
+
+# ---------- the installer
+
+def test_service_accounts():
+    assert windows.sid("TrustedInstaller") == "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"  # as Windows itself says
+    assert len({windows.sid(n) for n in service.SERVICES}) == 3
+
+
+def test_the_blocked_addresses():
+    def blocked(ip, text):
+        ip = ipaddress.ip_address(ip)
+        ranges = [tuple(map(ipaddress.ip_address, r.split("-"))) for r in text.split(",")]
+        return any(a.version == ip.version and a <= ip <= b for a, b in ranges)
+    for out in ("1.1.1.1", "8.8.8.8", "93.184.216.34", "172.15.0.1", "172.32.0.1", "192.169.0.1", "223.255.255.255", "2606:4700::1111", "255.255.255.255"):
+        assert blocked(out, windows.NOT_HERE) and blocked(out, windows.NOT_HOME)
+    for here in ("127.0.0.1", "::1"):
+        assert not blocked(here, windows.NOT_HERE) and not blocked(here, windows.NOT_HOME)
+    for home in ("10.0.0.1", "10.255.255.255", "172.16.0.1", "172.31.255.255", "192.168.1.1", "224.0.0.251", "239.255.255.250"):
+        assert not blocked(home, windows.NOT_HOME) and blocked(home, windows.NOT_HERE)
+
+
+def test_the_same_versions_as_on_ubuntu():
+    sh = (windows.SOURCE / "install.sh").read_text(encoding="utf-8")
+    for parts in windows.TOOLS.values():
+        for x in (p for row in parts for p in row if "==" in p or p.startswith("https:")):
+            assert x in sh, x
+    assert windows.SPIDERFOOT in sh and "uv==0.14.0" in sh and "download/0.14.0/" in (windows.SOURCE / "system/install.ps1").read_text(encoding="utf-8")
+
+
+@only
+def test_sealed_folders(tmp_path):
+    me = subprocess.run(["whoami", "/user", "/fo", "csv", "/nh"], capture_output=True, text=True).stdout.split('"')[3]
+    d = tmp_path / "data"
+    (d / "me").mkdir(parents=True)
+    (d / "me/x").write_text("x")
+    windows.folder(d, (me, windows.CHANGE), (windows.sid("Incognito"), windows.READ))
+    for p in (d, d / "me/x"):
+        said = subprocess.run(["icacls", str(p)], capture_output=True, text=True).stdout
+        assert len(re.findall(r":(?:\([A-Z]+\))+", said)) == 4 and windows.sid("Incognito") in said  # the system, administrators and the two named, nobody else
+    (d / "me/x").write_text("y")
+
+
+def test_data_of_the_try_out_version(monkeypatch, tmp_path):
+    monkeypatch.setattr(windows, "S", tmp_path / "new")
+    old = tmp_path / "old"
+    assert not windows.bring_from(old)
+    (old / "data/me").mkdir(parents=True)
+    (old / "data/auth.json").write_text("{}")
+    (old / "data/me/.incognito.json").write_text("mine")
+    assert windows.bring_from(old) and (tmp_path / "new/data/me/.incognito.json").read_text() == "mine" and (old / "data/auth.json").exists()
+
+
+def test_a_forgotten_password_keeps_the_details(monkeypatch, tmp_path):
+    monkeypatch.setattr(windows, "S", tmp_path / "new")
+    monkeypatch.setattr(windows, "SOURCE", tmp_path / "old")
+    for d in ("new/data/me", "old/data/me"):
+        (tmp_path / d).mkdir(parents=True)
+        (tmp_path / d / ".incognito.json").write_text(d)
+    (tmp_path / "old/data/auth.json").write_text("{}")
+    asked = []
+    monkeypatch.setattr(windows, "password", lambda: asked.append(1))
+    monkeypatch.setattr("builtins.input", lambda *a: "y")
+    windows.details()
+    assert asked == [1] and (tmp_path / "new/data/me/.incognito.json").read_text() == "new/data/me"
+
+
+@only
+def test_stopping_when_nothing_is_installed(monkeypatch):
+    monkeypatch.setattr(windows, "SERVICES", {"IncognitoNotThere": ("", 1, "x", {})})
+    windows.halt()  # the first step on every new computer
+    monkeypatch.setattr(windows, "reaches", lambda ip, port: True)
+    with pytest.raises(windows.Stop, match="Another program uses port 1"):
+        windows.halt()
+
+
+def test_state_of_a_service_in_any_language():
+    said = "\nSERVICE_NAME: Incognito\n        TYPE               : 10  WIN32_OWN_PROCESS\n        STATE              : {}\n                                (STOPPABLE)\n        WIN32_EXIT_CODE    : 1066  (0x42a)\n        SERVICE_EXIT_CODE  : 1  (0x1)\n"
+    assert windows.state_of(said.format("2  START_PENDING")) == 2  # not the 1 of its last end
+    assert windows.state_of(said.format("4  RUNNING")) == 4 and windows.state_of("[SC] EnumQueryServicesStatus:OpenService 1060:\n") == 0
+
+
+@only
+def test_the_firewall_understands_the_addresses():
+    ps = "$r = New-Object -ComObject HNetCfg.FWRule; $r.RemoteAddresses = $env:X; $r.RemoteAddresses"
+    for text in (windows.NOT_HERE, windows.NOT_HOME):
+        got = subprocess.run(["powershell", "-NoProfile", "-Command", ps], env={**os.environ, "X": text}, capture_output=True, text=True)
+        assert got.returncode == 0 and not got.stderr and len(got.stdout.strip().split(",")) == len(text.split(",")), got.stderr + got.stdout
+
+
+@only
+def test_no_rights_through_a_link(tmp_path):
+    (tmp_path / "data").mkdir()
+    (tmp_path / "other").mkdir()
+    subprocess.run(["cmd", "/c", "mklink", "/J", str(tmp_path / "data/x"), str(tmp_path / "other")], capture_output=True, check=True)
+    with pytest.raises(windows.Stop, match="points to another"):
+        windows.folder(tmp_path / "data")
+
+
+def test_nothing_starts_when_a_wall_is_missing(monkeypatch):
+    did = []
+    for name in ("halt", "program", "services", "seal", "folder", "key", "details", "firewall", "at_sign_in", "menu"):
+        monkeypatch.setattr(windows, name, lambda *a, name=name: did.append(name))
+    monkeypatch.setattr(windows, "D", Path(os.devnull).parent / "x")
+    monkeypatch.setattr(windows, "S", Path(os.devnull).parent / "x")
+    monkeypatch.setattr(Path, "mkdir", lambda *a, **k: None)
+    monkeypatch.setattr(windows, "there", lambda n: True)
+    monkeypatch.setattr(windows, "service", lambda *a, **k: did.append(a))
+    monkeypatch.setattr(windows, "run", lambda *a, **k: None)
+    monkeypatch.setattr(windows, "walls", lambda: ["Incognito can reach the internet"])
+    with pytest.raises(windows.Stop, match="walls do not work"):
+        windows.install("S-1-5-21-1-2-3-1001")
+    assert not any(isinstance(x, tuple) and x[1] == "start" for x in did) and ("Incognito", "config", "start=", "disabled") in did and "at_sign_in" not in did
+    with pytest.raises(windows.Stop, match="normal account"):
+        windows.install("S-1-5-18")

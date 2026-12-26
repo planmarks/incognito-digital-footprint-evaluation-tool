@@ -1,0 +1,468 @@
+"""The Windows installer, after system\\install.ps1 got administrator rights and a Python. It does what install.sh does on Ubuntu:
+
+the program in C:\\Program Files\\Incognito, which only administrators can change; your details in C:\\ProgramData\\Incognito, where each
+service can open only its own folder; three services with accounts of their own; rules in the Windows firewall that keep the page and the
+home network check off the internet; and two small programs that start when you sign in.
+"""
+import ctypes
+import getpass
+import hashlib
+import io
+import json
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import tarfile
+import time
+import urllib.error
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+SOURCE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(SOURCE))
+sys.dont_write_bytecode = True
+from app.service import SERVICES, reaches  # noqa: E402
+
+D = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Incognito"
+S = Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "Incognito"
+SYS = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
+PYTHON = "3.12"
+TITLES = {"Incognito": ("Incognito", "The page, your details and results. It can only talk to this computer."),
+          "IncognitoCheck": ("Incognito online checks", "Asks the internet for Incognito. It cannot open your details."),
+          "IncognitoLan": ("Incognito home network check", "Looks at the home network for Incognito. It has no internet and cannot open your details.")}
+TOOLS = {"sherlock": [["sherlock-project==0.16.2"]], "maigret": [["maigret==0.6.7"]],
+         # GHunt without its own list of parts, then our list: the same, but with a newer Pillow that does not need building
+         "ghunt": [["--no-deps", "ghunt==2.3.4"], ["-r", str(SOURCE / "system/ghunt-requirements.txt")]],
+         "user-scanner": [["user-scanner==1.5.2.8"]], "holehe": [["holehe==1.61"]],
+         # exactly this version of theHarvester (4.11.1), from its own project page; it is not on PyPI
+         "theHarvester": [["https://github.com/laramies/theHarvester/archive/fd832dee7936458a4f6e2029bf37ba6797228676.tar.gz"]]}
+SPIDERFOOT = "0f815a203afebf05c98b605dba5cf0475a0ee5fd"
+FULL, CHANGE, READ = "FA", "0x1301bf", "FR"
+
+
+class Stop(Exception):
+    """The installation cannot go on. The text says why."""
+
+
+def run(*cmd, env=None, fine=(0,), quiet=True, seconds=1800):
+    p = subprocess.run([str(c) for c in cmd], capture_output=quiet, text=True, encoding="utf-8", errors="replace", env=env, timeout=seconds, stdin=subprocess.DEVNULL if quiet else None)
+    if fine and p.returncode not in fine:
+        raise Stop(f"{Path(str(cmd[0])).name} {' '.join(map(str, cmd[1:3]))}: {((p.stderr or '') + (p.stdout or '')).strip()[-600:] or p.returncode}")
+    return p
+
+
+def shell(script, **words):
+    """A piece of PowerShell. Words travel beside it, never in it."""
+    return run(SYS / "WindowsPowerShell/v1.0/powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; " + script,
+               env={**os.environ, **{k.upper(): str(v) for k, v in words.items()}})
+
+
+# ---------- who may open what
+
+def sid(service):
+    """The account that Windows makes for a service of this name."""
+    h = hashlib.sha1(service.upper().encode("utf-16-le")).digest()
+    return "S-1-5-80-" + "-".join(str(int.from_bytes(h[i:i + 4], "little")) for i in range(0, 20, 4))
+
+
+def seal(path, *who):
+    """Only the system, administrators and those named can open it: [(sid, rights)]. What was allowed before counts no more."""
+    api, kernel = ctypes.WinDLL("advapi32", use_last_error=True), ctypes.WinDLL("kernel32")
+    flags = "OICI" if Path(path).is_dir() else ""
+    text = "D:P" + "".join(f"(A;{flags};{rights};;;{one})" for one, rights in (("SY", FULL), ("BA", FULL), *who))
+    p, acl, there, usual = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_int(), ctypes.c_int()
+    if not api.ConvertStringSecurityDescriptorToSecurityDescriptorW(text, 1, ctypes.byref(p), None):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        if not api.GetSecurityDescriptorDacl(p, ctypes.byref(there), ctypes.byref(acl), ctypes.byref(usual)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        code = api.SetNamedSecurityInfoW(ctypes.c_wchar_p(str(path)), 1, 0x80000004, None, None, acl, None)  # files, DACL and closed to what is above
+        if code:
+            raise ctypes.WinError(code)
+    finally:
+        kernel.LocalFree.argtypes = [ctypes.c_void_p]
+        kernel.LocalFree(p)
+
+
+def folder(path, *who):
+    """A sealed folder. All that is in it takes over its rules."""
+    path.mkdir(parents=True, exist_ok=True)
+    for root, dirs, files in os.walk(path):
+        for p in (Path(root, n) for n in dirs + files):
+            if p.is_symlink() or p.is_junction():  # giving out rights through it would change files somewhere else
+                raise Stop(f"{p} points to another folder. Delete it and try again.")
+    seal(path, *who)
+    if any(path.iterdir()):
+        run(SYS / "icacls.exe", str(path) + r"\*", "/reset", "/T", "/C", "/Q")
+
+
+def ours(path):
+    """Anybody may make folders in C:\\ProgramData. One that was not made by an administrator is not used."""
+    p = shell("(Get-Acl -LiteralPath $env:WHERE).GetOwner([Security.Principal.SecurityIdentifier]).Value; [int](Get-Item -Force -LiteralPath $env:WHERE).Attributes", where=path).stdout.split()
+    return p[0] in ("S-1-5-32-544", "S-1-5-18") and not int(p[1]) & 0x400
+
+
+# ---------- the program
+
+def uv(*args, **env):
+    return run(os.environ["INCOGNITO_UV"], "--quiet", *args, env={**os.environ, **env})
+
+
+def python_of(venv):
+    return venv / "Scripts" / "python.exe"
+
+
+def tool(d, name, base):
+    """One scan program in a folder of its own, so their parts do not clash. -> what went wrong"""
+    home = d / "osint" / name
+    try:
+        if not python_of(home).is_file():
+            uv("venv", "--clear", "--python", base, home)
+        for parts in TOOLS[name]:
+            uv("pip", "install", "--python", python_of(home), *parts)
+        return ""
+    except (Stop, OSError, subprocess.SubprocessError) as e:
+        return str(e)
+
+
+def spiderfoot(d):
+    """SpiderFoot (its master branch of 05/11/2023) does not run on new Pythons, so it gets a Python 3.11 of its own."""
+    home = d / "osint/spiderfoot"
+    version = home / "version"
+    if version.is_file() and version.read_text() == SPIDERFOOT:
+        return ""
+    try:
+        shutil.rmtree(home, ignore_errors=True)
+        (home / "app").mkdir(parents=True)
+        with urllib.request.urlopen(f"https://codeload.github.com/smicallef/spiderfoot/tar.gz/{SPIDERFOOT}", timeout=120) as r, tarfile.open(fileobj=io.BytesIO(r.read(100_000_000))) as t:
+            for m in t.getmembers():
+                m.name = m.name.partition("/")[2]
+                if m.name:
+                    t.extract(m, home / "app", filter="data")
+        uv("python", "install", "--no-bin", "3.11")
+        uv("venv", "--clear", "--managed-python", "--python", "3.11", home / "venv")
+        uv("pip", "install", "--python", python_of(home / "venv"), "-r", SOURCE / "system/spiderfoot-requirements.txt")
+        temp = home / "try"
+        run(python_of(home / "venv"), home / "app/sf.py", "-V", env={**os.environ, "HOME": str(temp), "SPIDERFOOT_DATA": str(temp), "SPIDERFOOT_CACHE": str(temp / "cache"), "SPIDERFOOT_LOGS": str(temp / "logs")})
+        shutil.rmtree(temp, ignore_errors=True)
+        version.write_text(SPIDERFOOT)
+        return ""
+    except (Stop, OSError, tarfile.TarError, subprocess.SubprocessError) as e:
+        shutil.rmtree(home, ignore_errors=True)
+        return str(e)
+
+
+def program(d, base):
+    """Everything under C:\\Program Files\\Incognito. base: the Python for it."""
+    for name in ("app", "private", "system"):
+        shutil.rmtree(d / name, ignore_errors=True)
+        if (d / name).exists():
+            raise Stop(f"{d / name} is in use. Restart the computer and try again.")
+        shutil.copytree(SOURCE / name, d / name, ignore=shutil.ignore_patterns("__pycache__"))
+    for name in ("requirements.txt", "install-windows.cmd"):
+        shutil.copyfile(SOURCE / name, d / name)
+    if not python_of(d / "venv").is_file():
+        uv("venv", "--clear", "--python", base, d / "venv")
+    uv("pip", "install", "--python", python_of(d / "venv"), "-r", d / "requirements.txt")
+    names = [*TOOLS, "SpiderFoot"]
+    with ThreadPoolExecutor(4) as pool:
+        jobs = [pool.submit(tool, d, n, base) for n in TOOLS] + [pool.submit(spiderfoot, d)]
+        for n, j in zip(names, jobs):
+            if why := j.result():
+                print(f"   Note: {n} could not be installed. Incognito works without it; run this again later.\n   {why[-300:]}")
+    # work out which Sherlock sites Maigret already covers, so a scan that runs both does not check the same site twice
+    try:
+        run(python_of(d / "venv"), "-c", "import sys; sys.path.insert(0, sys.argv[1]); from app import toolmap; sys.exit(toolmap.main(sys.argv[2]))", d, d / "osint")
+    except Stop:
+        print("   Note: could not work out the Sherlock/Maigret overlap; both will run in full.")
+    new = d / "oui.new"
+    try:  # who makes which network card. The site does not answer Python, but it does answer Windows' own curl
+        run(SYS / "curl.exe", "-fsSL", "--max-time", "120", "-o", new, "https://standards-oui.ieee.org/oui/oui.txt")
+        if new.read_bytes().count(b"(hex)") > 10_000:
+            new.replace(d / "oui.txt")
+    except (Stop, OSError, subprocess.SubprocessError):
+        pass
+    new.unlink(missing_ok=True)
+    if not (d / "oui.txt").is_file():
+        print("   Note: the list of makers could not be downloaded, so the home network check cannot name the makers of network cards.")
+    run(python_of(d / "venv"), "-m", "compileall", "-q", d / "app", d / "private", fine=None)
+    run(SYS / "icacls.exe", str(d) + r"\*", "/reset", "/T", "/C", "/Q")  # everybody may read the program, only administrators change it
+
+
+# ---------- services and walls
+
+def service(name, *words, fine=(0,)):
+    return run(SYS / "sc.exe", *words[:1], name, *words[1:], fine=fine)
+
+
+def there(name):
+    return service(name, "query", fine=None).returncode == 0
+
+
+def state_of(text):
+    """1 stopped, 4 running. By its place, as the words are in the language of the computer: the kind of service comes first, then its state."""
+    n = re.findall(r":\s+([0-9a-f]+)\s", text)
+    return int(n[1], 16) if len(n) > 1 else 0
+
+
+def wait(name, state, seconds=40):
+    for _ in range(seconds * 2):
+        if state_of(service(name, "query", fine=None).stdout) == state:
+            return True
+        time.sleep(0.5)
+    return False
+
+
+def halt():
+    """Stops everything of Incognito that runs, so its files can be changed."""
+    shell("Get-ScheduledTask -TaskPath '\\Incognito\\' -ErrorAction SilentlyContinue | Stop-ScheduledTask; exit 0")
+    for name in SERVICES:
+        if there(name):
+            service(name, "stop", fine=None)
+    for name in SERVICES:
+        if there(name) and not wait(name, 1):
+            raise Stop(f"The service {name} does not stop. Restart the computer and try again.")
+    for _, port, _, _ in SERVICES.values():
+        if reaches("127.0.0.1", port):
+            raise Stop(f"Another program uses port {port}. If the try-out version of Incognito is open, close its window and try again.")
+
+
+def off():
+    """Nothing of Incognito starts any more, until the installer has done all of its work."""
+    for name in SERVICES:
+        if there(name):
+            service(name, "config", "start=", "disabled", fine=None)
+    halt()
+
+
+def services(base):
+    """They start by themselves only after the walls were checked."""
+    for name in SERVICES:
+        title, about = TITLES[name]
+        how = ["binPath=", f'"{base}" -I "{D / "app/service.py"}" {name}', "start=", "demand", "obj=", "NT SERVICE\\" + name, "DisplayName=", title]
+        service(name, "config" if there(name) else "create", *how)
+        service(name, "description", about)
+        service(name, "sidtype", "unrestricted")
+        service(name, "failure", "reset=", "86400", "actions=", "restart/5000/restart/5000/restart/60000")
+        service(name, "failureflag", "1")
+
+
+# all addresses, but not this computer (127...) and for the home network check not the home networks and the two group addresses where devices say their names
+NOT_HERE = "1.0.0.0-126.255.255.255,128.0.0.0-255.255.255.255,::2-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"
+NOT_HOME = ("1.0.0.0-9.255.255.255,11.0.0.0-126.255.255.255,128.0.0.0-172.15.255.255,172.32.0.0-192.167.255.255,192.169.0.0-224.0.0.250,"
+            "224.0.0.252-239.255.255.249,239.255.255.251-255.255.255.255,::2-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff")
+
+
+def firewall():
+    shell("""Get-NetFirewallRule -Group 'Incognito' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+      $all = @{ Group = 'Incognito'; Profile = 'Any'; Enabled = 'True' }
+      $null = New-NetFirewallRule @all -DisplayName 'Incognito: the page stays on this computer' -Direction Outbound -Action Block -Service Incognito -RemoteAddress ($env:NOT_HERE -split ',')
+      $null = New-NetFirewallRule @all -DisplayName 'Incognito: the home network check stays at home' -Direction Outbound -Action Block -Service IncognitoLan -RemoteAddress ($env:NOT_HOME -split ',')
+      $null = New-NetFirewallRule @all -DisplayName 'Incognito: devices at home may answer' -Direction Inbound -Action Allow -Protocol UDP -Service IncognitoLan -RemoteAddress LocalSubnet""",
+          not_here=NOT_HERE, not_home=NOT_HOME)
+
+
+def at_sign_in(person, base):
+    """The notifications and the helper for Claude run in your own session, with no more rights than you have."""
+    shell("""$who = (New-Object Security.Principal.SecurityIdentifier $env:PERSON).Translate([Security.Principal.NTAccount]).Value
+      $p = New-ScheduledTaskPrincipal -UserId $who -LogonType Interactive -RunLevel Limited
+      $s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval ([TimeSpan]::FromMinutes(1)) -MultipleInstances IgnoreNew
+      foreach ($x in @(@('Notifications', 'notifier.py'), @('Claude', 'claude.py'))) {
+        $a = New-ScheduledTaskAction -Execute $env:PYTHONW -Argument ('-I "' + (Join-Path $env:PROGRAM $x[1]) + '"')
+        $null = Register-ScheduledTask -Force -TaskPath '\\Incognito\\' -TaskName $x[0] -Action $a -Principal $p -Settings $s -Trigger (New-ScheduledTaskTrigger -AtLogOn -User $who)
+      }
+      $k = 'HKLM:\\SOFTWARE\\Classes\\AppUserModelId\\Incognito'
+      $null = New-Item -Force $k; $null = New-ItemProperty -Force $k -Name DisplayName -Value 'Incognito'""", person=person, pythonw=Path(base).with_name("pythonw.exe"), program=D / "app")
+
+
+def menu():
+    """In the Start menu, and in the list of installed programs."""
+    links = Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "Microsoft/Windows/Start Menu/Programs"
+    (links / "Incognito.url").write_text("[InternetShortcut]\nURL=http://localhost:8091/\n", encoding="ascii")
+    (D / "ghunt-login.cmd").write_text('@echo off\nrem Signs GHunt in to Google. Start it in a terminal that was opened as administrator.\n'
+                                       f'set "HOME={S}\\check"\nset "USERPROFILE={S}\\check"\nset PYTHONUTF8=1\n"{D}\\osint\\ghunt\\Scripts\\ghunt.exe" login\n', encoding="ascii", newline="\r\n")
+    shell("""$k = 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Incognito'
+      $null = New-Item -Force $k
+      foreach ($x in @{ DisplayName = 'Incognito'; Publisher = 'Muru Global'; InstallLocation = $env:PROGRAM; UninstallString = '"' + $env:PROGRAM + '\\install-windows.cmd" uninstall' }.GetEnumerator()) { $null = New-ItemProperty -Force $k -Name $x.Key -Value $x.Value }
+      foreach ($x in 'NoModify', 'NoRepair') { $null = New-ItemProperty -Force $k -Name $x -Value 1 -PropertyType DWord }""", program=D)
+
+
+def walls():
+    """Each service tries, as itself, what it must not be able to do. -> [what is wrong]"""
+    bad = []
+    try:
+        urllib.request.urlopen("http://1.1.1.1/", timeout=8).close()
+        online = True
+    except urllib.error.HTTPError:
+        online = True
+    except OSError:
+        online = False
+        print("   Note: there is no internet now, so the internet block could not be checked. Run this again later.")
+    may = {"Incognito": ["check.key", "lan.key", "notify.key"], "IncognitoCheck": ["check.key"], "IncognitoLan": ["lan.key"]}
+    for name, (_, _, mine, _) in SERVICES.items():
+        out = S / mine / "test.json"
+        out.unlink(missing_ok=True)
+        service(name, "start", "test")
+        if not wait(name, 1, 60) or not out.is_file():
+            raise Stop(f"The service {name} could not be tested. {last_words(name)}")
+        got = json.loads(out.read_text(encoding="utf-8"))
+        out.unlink()
+        if got["internet"] and name != "IncognitoCheck":
+            bad.append(f"{TITLES[name][0]} can reach the internet")
+        if online and not got["internet"] and name == "IncognitoCheck":
+            print("   Note: the online checks cannot reach the internet now. A firewall of another program may block them.")
+        bad += [f"{TITLES[name][0]} can open the folder {x}" for x in ("data", "check", "lan") if got[x] and x != mine]
+        if not got[mine] or got["keys"] != may[name]:
+            bad.append(f"{TITLES[name][0]} has the wrong keys or cannot open its own folder")
+    return bad
+
+
+def last_words(name):
+    try:
+        return (S / SERVICES[name][2] / "service.log").read_text(encoding="utf-8", errors="replace")[-1500:]
+    except OSError:
+        return ""
+
+
+# ---------- your details and the password
+
+def bring_from(source):
+    """Copies the data of the try-out version (start.py). It keeps everything it has."""
+    old = Path(source)
+    old = old if (old / "auth.json").is_file() else old / "data"
+    if not (old / "auth.json").is_file():
+        return False
+    shutil.copytree(old, S / "data", dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.log", ".tmp-*"))
+    return True
+
+
+def details():
+    if (S / "data/auth.json").is_file():
+        return
+    if (S / "data/me").is_dir():  # only the password was removed, because it was forgotten: never copy older details over these
+        return password()
+    if (SOURCE / "data/auth.json").is_file() and input("   Copy your details and password from the try-out version in this folder? (Y/n) ").strip().lower() in ("", "y", "yes"):
+        if bring_from(SOURCE):
+            print("   Copied.")
+            return
+    while True:
+        old = input("   If you used the try-out version in another folder, drag that folder here. Otherwise just press Enter: ").strip().strip('"')
+        if not old:
+            break
+        if bring_from(old):
+            print("   Copied, with its password.")
+            return
+        print("   There are no details of Incognito in that folder.")
+    password()
+
+
+def password():
+    os.environ["INCOGNITO_DATA"] = str(S / "data")
+    from app import auth
+    while True:
+        first = getpass.getpass("   Choose a password for Incognito (10 or more characters; it does not show while you type): ")
+        if first != getpass.getpass("   Type it again: "):
+            print("   The passwords do not match.")
+            continue
+        try:
+            return auth.set_password(first)
+        except ValueError as e:
+            print(f"   {e}")
+
+
+def key(name, *who):
+    f = S / "keys" / name
+    if not f.is_file() or len(f.read_text().strip()) < 32:
+        f.write_text(secrets.token_hex(32))
+    seal(f, *((x, READ) for x in who))
+
+
+# ---------- all of it
+
+def install(person):
+    try:
+        _install(person)
+    except BaseException:
+        try:
+            off()
+        except (Stop, OSError, subprocess.SubprocessError):
+            pass
+        raise
+
+
+def _install(person):
+    if not re.fullmatch(r"S-1-5-21-[\d-]+|S-1-12-1-[\d-]+", person):
+        raise Stop("Start the installer from your normal account.")
+    base = sys.executable
+    print("2. Installing the program and the scan tools. This takes some minutes")
+    halt()
+    D.mkdir(exist_ok=True)
+    program(D, base)
+    print("3. Creating the services")
+    services(base)
+    print("4. Your data and the password")
+    if S.exists() and not ours(S):
+        raise Stop(f"The folder {S} was not made by this installer. Look what is in it, move it away, and try again.")
+    S.mkdir(exist_ok=True)
+    run(SYS / "icacls.exe", S, "/setowner", "*S-1-5-32-544", "/Q")
+    seal(S)
+    for name, (_, _, mine, _) in SERVICES.items():
+        folder(S / mine, (sid(name), CHANGE))
+    (S / "keys").mkdir(exist_ok=True)
+    seal(S / "keys")
+    key("check.key", sid("Incognito"), sid("IncognitoCheck"))
+    key("lan.key", sid("Incognito"), sid("IncognitoLan"))
+    key("notify.key", sid("Incognito"), person)
+    details()
+    folder(S / "data", (sid("Incognito"), CHANGE))  # what was copied takes over the rules too
+    print("5. Closing off your details")
+    firewall()
+    if bad := walls():
+        raise Stop("The walls do not work on this computer, so Incognito stays off:\n   " + "\n   ".join(bad) + "\n   Is the Windows firewall switched off, or replaced by another program?")
+    print("   Good: the page cannot reach the internet, and the helpers cannot see your details.")
+    print("6. Starting")
+    for name in SERVICES:
+        service(name, "config", "start=", "auto")
+        service(name, "start")
+    for name in SERVICES:
+        if not wait(name, 4, 60):
+            raise Stop(f"{name} did not start. Send this output:\n{last_words(name)}")
+    at_sign_in(person, base)
+    menu()
+    shell("Get-ScheduledTask -TaskPath '\\Incognito\\' | Start-ScheduledTask")
+    print("\nDone. Open http://localhost:8091 on this computer, or Incognito in the Start menu.\nYou can delete the folder you installed from, but it still holds the details of the try-out version if you used that.")
+
+
+def uninstall(_):
+    if input("Remove Incognito from this computer? (y/N) ").strip().lower() not in ("y", "yes"):
+        print("Nothing was changed.")
+        return
+    halt()
+    for name in SERVICES:
+        if there(name):
+            service(name, "delete")
+    shell("""Get-NetFirewallRule -Group 'Incognito' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+      Get-ScheduledTask -TaskPath '\\Incognito\\' -ErrorAction SilentlyContinue | Unregister-ScheduledTask -Confirm:$false
+      Remove-Item -Recurse -ErrorAction SilentlyContinue 'HKLM:\\SOFTWARE\\Classes\\AppUserModelId\\Incognito', 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Incognito'; exit 0""")
+    (Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "Microsoft/Windows/Start Menu/Programs/Incognito.url").unlink(missing_ok=True)
+    os.chdir(SYS)
+    shutil.rmtree(D, ignore_errors=True)
+    print("The program is removed." if not D.exists() else f"The program is removed, except some files in use in {D}. Delete that folder after a restart.")
+    if S.exists() and input(f"Type DELETE to also delete your details, results and vault in {S}. This cannot be undone. Otherwise press Enter: ").strip() == "DELETE":
+        shutil.rmtree(S, ignore_errors=True)
+        print("Your details are deleted." if not S.exists() else f"Some files could not be deleted. Delete {S} yourself.")
+    else:
+        print(f"Your details stay in {S}, for when you install Incognito again.")
+
+
+if __name__ == "__main__":
+    try:
+        {"install": install, "uninstall": uninstall}[sys.argv[1]](sys.argv[2])
+    except (Stop, OSError, subprocess.SubprocessError) as e:
+        sys.exit(f"\nIt did not work: {e}\nNothing of Incognito runs now. Your details are untouched. You can start the installer again.")
+    except KeyboardInterrupt:
+        sys.exit("\nStopped. Run the installer again to finish.")

@@ -520,16 +520,20 @@ def start(chosen, browser=False, depth=""):
     threading.Thread(target=_all, args=(parts_, browser, pid, depth), daemon=True).start()
 
 
-_awake = {"proc": None}  # a systemd-inhibit process that stops the computer sleeping in the middle of a scan the person left running
+_awake = {"proc": None}  # a systemd-inhibit process, or its like on Windows, that stops the computer sleeping in the middle of a scan the person left running
 
 
 def _hold_awake():
-    """Best effort: keep the computer awake while a scan runs, so an unattended deep scan is not frozen by sleep. No-op off Linux."""
+    """Best effort: keep the computer awake while a scan runs, so an unattended deep scan is not frozen by sleep."""
     p = _awake["proc"]
     if p is not None and p.poll() is None:
         return
     try:
         import subprocess
+        if os.name == "nt":
+            from app import win
+            _awake["proc"] = win.Awake()
+            return
         _awake["proc"] = subprocess.Popen(
             ["systemd-inhibit", "--what=sleep:idle", "--who=Incognito", "--why=A scan is running", "--mode=block", "sleep", "infinity"],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

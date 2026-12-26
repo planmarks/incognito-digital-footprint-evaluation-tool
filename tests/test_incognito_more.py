@@ -406,6 +406,7 @@ def helper(monkeypatch, tmp_path):
     monkeypatch.delenv("CREDENTIALS_DIRECTORY", raising=False)
     monkeypatch.setenv("INCOGNITO_CHECK_KEY", KEY)
     monkeypatch.setattr(check, "OSINT", tmp_path / "osint")
+    monkeypatch.setattr(check, "WIN", False)
     monkeypatch.setattr(check.time, "sleep", lambda s: None)
     for n, f in (("user-scanner", "bin/user-scanner"), ("theHarvester", "bin/theHarvester"), ("spiderfoot", "venv/bin/python"), ("spiderfoot", "app/sf.py")):
         (tmp_path / "osint" / n / f).parent.mkdir(parents=True, exist_ok=True)

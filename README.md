@@ -38,7 +38,7 @@ Everything runs **on your own computer**. Your name, emails, passwords and resul
 | 🗂️ Data brokers | 30 or more companies that sell personal data, depending on your country, with removal links and letters |
 | 📨 Old mailboxes | Sites you once signed up for, found in a copy of your email |
 | 📰 Newsletters | Every sender you can unsubscribe from, in one place, and a way to block those that will not let you go |
-| 🏠 Home network | Devices, open ports and Wi-Fi safety on your own network (Linux) |
+| 🏠 Home network | Devices, open ports and Wi-Fi safety on your own network (full install) |
 
 You review each result and mark it **Correct**, **False** or **Removed**. What you confirm builds a personal **dossier** — a map of everything tied to you and a printable, prioritised to-do list.
 
@@ -83,23 +83,46 @@ venv/bin/python start.py
 
 **4. Open [http://localhost:8091](http://localhost:8091)** in your browser and choose a password. That's it.
 
-Your data is saved in a `data` folder here (Git ignores it). This mode is great for trying Incognito, but the deep-scan tools, the home-network check and the walls between the parts of the app aren't included — for the full experience, use Option B.
+Your data is saved in a `data` folder here (Git ignores it). This mode is great for trying Incognito, but the deep-scan tools, the home-network check and the walls between the parts of the app aren't included — for the full experience on Windows or Linux, use Option B.
 
-### Option B — Full install (Linux, all features)
+### Option B — Full install (Windows and Linux, all features)
 
-On **Ubuntu, Debian or Linux Mint**, from inside the project folder:
+It asks you to choose a password, sets everything up to run in the background, also after a restart, and walls the parts off from each other.
+
+#### Windows 10 and 11
+
+**1.** Download the ZIP as in Option A and **unzip the whole folder** (right-click → *Extract All*). You don't need to install Python.
+
+**2.** Double-click **`install-windows.cmd`** and allow it to make changes. The installer is not signed, so Windows may first say that it protected your PC: click *More info* → *Run anyway*. It needs administrator rights once, for the services and the firewall rules that keep your data in.
+
+**3.** Follow the window. If you tried Incognito with Option A before, it offers to copy your details over. If that version is still open, close it first.
+
+Then open **[http://localhost:8091](http://localhost:8091)**, or **Incognito** in the Start menu. To update, download the new ZIP and run `install-windows.cmd` again. To remove it, use Windows' *Installed apps*: your details stay unless you type DELETE.
+
+It uses the firewall that is built into Windows. If another program replaces it, the installer checks whether the walls still hold, and leaves Incognito off if they don't.
+
+#### Ubuntu, Debian or Linux Mint
+
+From inside the project folder:
 
 ```bash
 sudo bash install.sh
 ```
 
-It asks you to choose a password, sets everything up as background services, and walls the parts off from each other. Then open **[http://localhost:8091](http://localhost:8091)**. Run the same command again any time to update.
+Then open **[http://localhost:8091](http://localhost:8091)**. Run the same command again any time to update.
 
 Already use **Local AI**? Copy your existing Incognito data across once with:
 
 ```bash
 sudo bash install.sh --from-local-ai
 ```
+
+#### GHunt sign-in (optional)
+
+GHunt shows what a Google account makes public. It needs a Google sign-in of its own; use a spare account, not your main one.
+
+- **Windows** — right-click the Start button → *Terminal (Admin)*, and run `& "C:\Program Files\Incognito\ghunt-login.cmd"`
+- **Linux** — `sudo -u incognito-check HOME=/var/lib/incognito-check /opt/incognito/osint/ghunt/bin/ghunt login`
 
 ---
 
@@ -209,11 +232,12 @@ Passwords live in an optional **vault**, encrypted with its own password (scrypt
 
 | Problem | Fix |
 |---|---|
-| Restart it (full install) | `sudo systemctl restart incognito incognito-check incognito-lan` |
-| Incognito says the helper for Claude is not running | `systemctl --user restart incognito-claude` |
-| See errors | **Settings → System**, or `journalctl -u incognito -n 50` if the page does not open |
-| Forgot your password (full install) | `sudo rm /var/lib/incognito/auth.json`, then run the installer again. Your data stays |
-| A file won't open or save | Run the installer again |
+| Restart it | **Windows:** restart the computer, or in *Terminal (Admin)*: `Restart-Service Incognito, IncognitoCheck, IncognitoLan`<br>**Linux:** `sudo systemctl restart incognito incognito-check incognito-lan` |
+| Incognito says the helper for Claude is not running | **Windows:** sign out of Windows and in again<br>**Linux:** `systemctl --user restart incognito-claude` |
+| See errors | **Settings → System**. If the page does not open:<br>**Windows**, in *Terminal (Admin)*: `Get-Content C:\ProgramData\Incognito\data\service.log -Tail 50`<br>**Linux:** `journalctl -u incognito -n 50` |
+| Forgot your password | Delete one file, then run the installer again. Your data stays.<br>**Windows**, in *Terminal (Admin)*: `Remove-Item C:\ProgramData\Incognito\data\auth.json`<br>**Linux:** `sudo rm /var/lib/incognito/auth.json` |
+| The home network check says nothing about your Wi-Fi (Windows) | Turn on *Settings → Privacy & security → Location*. Windows hides Wi-Fi names from programs without it |
+| Something is missing or won't open | Run the installer again |
 
 ---
 

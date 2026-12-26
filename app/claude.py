@@ -6,6 +6,7 @@ the few tools of Incognito that belong to the job (app/mcp.py). Only Python's ow
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -16,13 +17,13 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-KEY = Path(os.environ.get("INCOGNITO_NOTIFY_KEY_FILE", "/etc/incognito-notify/incognito.key"))
 PORT = os.environ.get("INCOGNITO_PORT") or "8091"
 PAGE = f"http://127.0.0.1:{PORT}"
 EVERY = 3  # seconds
 MOST = 900  # seconds for one round
 CHECK = 600  # seconds between looks at the sign-in, once it is fine
 WIN = os.name == "nt"
+KEY = Path(os.environ.get("INCOGNITO_NOTIFY_KEY_FILE") or (Path(os.environ.get("ProgramData", "C:/ProgramData"), "Incognito/keys/notify.key") if WIN else "/etc/incognito-notify/incognito.key"))
 QUIET = {"creationflags": 0x08000000} if WIN else {"start_new_session": True}  # no black window; or a group of its own, to stop all of it
 _open = urllib.request.build_opener(urllib.request.ProxyHandler({})).open  # never through a proxy
 
@@ -74,7 +75,7 @@ def look():
 
 def command(exe, job, folder):
     """Claude Code for one round: it answers once and ends, keeps no copy of the talk, and has only the tools of this job."""
-    link = {"mcpServers": {"incognito": {"command": sys.executable, "args": ["-I", str(Path(__file__).resolve().with_name("mcp.py"))],
+    link = {"mcpServers": {"incognito": {"command": re.sub(r"pythonw(?=\.exe$)", "python", sys.executable), "args": ["-I", str(Path(__file__).resolve().with_name("mcp.py"))],
                                          "env": {"INCOGNITO_KEY": job["key"], "INCOGNITO_PORT": PORT}}}}
     f = Path(folder) / "tools.json"  # in a folder that only you can open, and gone after the round
     f.write_text(json.dumps(link), encoding="utf-8")

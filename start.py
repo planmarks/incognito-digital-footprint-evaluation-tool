@@ -1,8 +1,8 @@
 """Starts Incognito without installing it, for trying it out and for development:  python start.py
 
 Three programs start, only on this computer: the page (8091), the online helper (8092) and the home network check (8095).
-Your data goes to the folder "data" next to this file. The walls between the programs that the installer sets up on Ubuntu
-are missing here, and Sherlock, Maigret, GHunt and the others are only there after an installation. Ctrl+C stops everything."""
+Your data goes to the folder "data" next to this file. The walls between the programs that the installers set up on Ubuntu
+and Windows are missing here, and Sherlock, Maigret, GHunt and the others are only there after an installation. Ctrl+C stops everything."""
 import getpass
 import os
 import secrets

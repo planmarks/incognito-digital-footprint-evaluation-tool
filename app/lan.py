@@ -24,9 +24,13 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+WIN = os.name == "nt"
+if WIN:
+    from . import win
+
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 NET, SYS = Path("/proc/net"), Path("/sys/class/net")
-OUI = Path("/usr/share/ieee-data/oui.txt")  # who made a network card, from Ubuntu's package ieee-data
+OUI = Path(os.environ.get("INCOGNITO_OUI", "/usr/share/ieee-data/oui.txt"))  # who made a network card, from Ubuntu's package ieee-data
 HOME = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
 PORTS = [21, 22, 23, 53, 80, 81, 139, 443, 445, 515, 548, 554, 631, 1400, 1433, 1883, 2049, 2323, 2375, 3000, 3306, 3389, 5000, 5432, 5555, 5900,
          6379, 6668, 7000, 7547, 8000, 8008, 8009, 8080, 8081, 8123, 8291, 8443, 8554, 8883, 9000, 9100, 9200, 11434, 27017, 32400, 49152, 62078]
@@ -66,6 +70,11 @@ def _hex(h):  # /proc/net/route writes addresses backwards
 
 def network():
     """{card, ip, gateway, range}: the home network of this computer's main connection. A VPN on top is looked past."""
+    if WIN:
+        for card, ip, gate, n in win.networks():
+            if n.prefixlen < 31 and any(n.subnet_of(h) for h in HOME):
+                return {"card": card, "ip": ip, "gateway": gate, "range": n if n.num_addresses <= MOST else ipaddress.ip_network(f"{ip}/24", strict=False)}
+        raise HTTPException(409, "This computer is not on a home network now.")
     rows = [r.split() for r in _read(NET / "route").splitlines()[1:]]
     rows = [r for r in rows if len(r) >= 8 and _read(SYS / r[0] / "type").strip() == "1" and not re.match(r"docker|veth|virbr|br-|tun|tap|wg", r[0])]
     for r in sorted((r for r in rows if r[1] == "00000000" and r[2] != "00000000"), key=lambda r: int(r[6])):
@@ -89,6 +98,8 @@ def _own(gate):
 
 def neighbours(card):
     """{ip: hardware address} of the devices that answered lately."""
+    if WIN:
+        return win.neighbours(card)
     out = {}
     for r in (x.split() for x in _read(NET / "arp").splitlines()[1:]):
         if len(r) >= 6 and r[5] == card and int(r[2], 16) & 2 and r[3] != "00:00:00:00:00:00":
@@ -118,8 +129,14 @@ def gateway_mac(n):
     raise HTTPException(409, "The router did not answer. Try again.")
 
 
+def own_mac(card):
+    return win.mac(card) if WIN else _read(SYS / card / "address").strip().lower()
+
+
 def wifi():
-    """{name, security, twins} from Ubuntu's NetworkManager; empty on a cable or when it is not there."""
+    """{name, security, twins} from Ubuntu's NetworkManager or from Windows; empty on a cable or when it is not there."""
+    if WIN:
+        return win.wifi()
     try:
         out = subprocess.run(["nmcli", "-t", "-f", "ACTIVE,SSID,SECURITY,BSSID", "device", "wifi", "list", "--rescan", "no"],
                              capture_output=True, text=True, timeout=10, env={"PATH": "/usr/bin:/bin", "LC_ALL": "C.UTF-8"}).stdout
@@ -204,6 +221,8 @@ def _ask(sends, seconds, own=""):
     """Sends packets and collects [(ip, bytes)] of what comes back."""
     got, end = [], time.monotonic() + seconds
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        if WIN:
+            s.bind(("", 0))  # it does not listen before it has a place
         if own:
             s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(own))
         for data, to in sends:
@@ -402,7 +421,7 @@ def scan(b: Scan):
         return ip, {}
     with ThreadPoolExecutor(8) as pool:
         pages = dict(pool.map(title, ips))
-    cards = {i: near[i] for i in ips} | {own: _read(SYS / n["card"] / "address").strip().lower()}
+    cards = {i: near[i] for i in ips} | {own: own_mac(n["card"])}
     made = makers([m for m in cards.values() if m])
     out = []
     for ip in [own, *ips]:

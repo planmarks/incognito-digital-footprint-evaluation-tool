@@ -128,7 +128,7 @@ function hhNet(box, d) {
   if (s) {
     const w = s.wifi, open = s.forwards.length;
     if (w.name) box.append(hhLine(hhWifiGood(w) ? "good" : "bad", `Wi-Fi ${w.name}`, w.security ? "Protection: " + w.security : "No password"));
-    else box.append(hhLine("", "Wi-Fi protection was not checked", "The computer is on a cable, or Ubuntu did not say."));
+    else box.append(hhLine("", "Wi-Fi protection was not checked", "The computer is on a cable, or did not say. On Windows, location must be on in its privacy settings."));
     box.append(s.upnp ? hhLine("bad", "The router opens doors when programs ask (UPnP)", open ? `${hhMany(open, "door")} open now` : "None open now") : hhLine("good", "The router did not offer to open doors (UPnP)", "Doors you opened yourself in the router are not seen from here."));
   }
   if (o) box.append(hhLine(o.ports.length || o.flaws.length ? "bad" : "good", o.ports.length ? `Seen from the internet: port ${o.ports.join(", ")}` : "Shodan lists nothing open at your internet address",

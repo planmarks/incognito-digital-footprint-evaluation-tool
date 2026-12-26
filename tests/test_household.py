@@ -33,6 +33,7 @@ def proc(tmp_path, monkeypatch):
                                         "docker0 000011AC 00000000 0001 0 0 0 0000FFFF 0 0 0\nwlan0 0032A8C0 00000000 0001 0 0 600 00FFFFFF 0 0 0\n")
     (tmp_path / "net/arp").write_text("IP address HW type Flags HW address Mask Device\n"
                                       f"192.168.50.1 0x1 0x2 {ROUTER} * wlan0\n192.168.50.7 0x1 0x2 {CAM.upper()} * wlan0\n192.168.50.9 0x1 0x0 00:00:00:00:00:00 * wlan0\n172.17.0.2 0x1 0x2 {PHONE} * docker0\n")
+    monkeypatch.setattr(lan, "WIN", False)
     monkeypatch.setattr(lan, "NET", tmp_path / "net")
     monkeypatch.setattr(lan, "SYS", tmp_path / "sys")
     monkeypatch.setattr(lan, "_own", lambda g: "192.168.50.20")
@@ -53,6 +54,7 @@ def test_finds_the_home_network(proc):
 
 
 def test_wifi(monkeypatch):
+    monkeypatch.setattr(lan, "WIN", False)
     out = "no:Home:WPA2:AA\\:BB\\:CC\\:DD\\:EE\\:01\nyes:Home:WPA2 WPA3:AA\\:BB\\:CC\\:DD\\:EE\\:02\nno:Home::AA\\:BB\\:CC\\:DD\\:EE\\:03\nno:Ca\\:fe::AA\\:BB\\:CC\\:DD\\:EE\\:04\n"
     monkeypatch.setattr(lan.subprocess, "run", lambda *a, **k: type("R", (), {"stdout": out}))
     assert lan.wifi() == {"name": "Home", "security": "WPA2 WPA3", "bssid": "aa:bb:cc:dd:ee:02", "twins": ["aa:bb:cc:dd:ee:03"]}

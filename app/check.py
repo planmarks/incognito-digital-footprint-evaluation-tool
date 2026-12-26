@@ -22,7 +22,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from . import watch
+from . import watch, win
 from .netguard import FetchError, fetch
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -383,6 +383,7 @@ def page_text(b: Read):
 # given to them, after "--", so nothing can look like an option.
 
 OSINT = Path(os.environ.get("INCOGNITO_OSINT", "/opt/incognito/osint"))
+WIN = os.name == "nt"  # installed by install-windows.cmd
 SAFE_NAME = r"^[A-Za-z0-9_][A-Za-z0-9._-]{1,59}$"
 
 
@@ -392,8 +393,26 @@ def _home():
 
 
 def _bin(tool):
-    p = OSINT / tool / "bin" / tool
+    p = OSINT / tool / "Scripts" / (tool + ".exe") if WIN else OSINT / tool / "bin" / tool
     return p if p.is_file() else None
+
+
+def _python(exe):
+    """The Python that a program was installed with."""
+    return exe.with_name("python.exe" if WIN else "python")
+
+
+def _env(home, **more):
+    base = win.surroundings(home) if WIN else {"HOME": str(home), "PATH": "/usr/bin:/bin"}
+    return {**base, "LANG": "C.UTF-8", "PYTHONIOENCODING": "utf-8", "TERM": "dumb", **more}
+
+
+def _kill(p):
+    """On Windows a program is often started by a small one before it, and both must go."""
+    if WIN:
+        win.end(p)
+    else:
+        p.kill()
 
 
 def _ghunt_signed_in():
@@ -410,14 +429,13 @@ def _run(cmd, out_dir, seconds, done=None):
     """(exit code, last lines of output). The program gets a clean environment and an empty folder. done(what it said): tells if it did its
     work, for a program whose exit code does not."""
     import subprocess
-    env = {"HOME": str(_home()), "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "PYTHONIOENCODING": "utf-8", "NO_COLOR": "1", "TERM": "dumb"}
     began, name = time.time(), _name(cmd)
-    p = subprocess.Popen([str(c) for c in cmd], cwd=out_dir, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL)
+    p = subprocess.Popen([str(c) for c in cmd], cwd=out_dir, env=_env(_home(), NO_COLOR="1"), stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, creationflags=win.QUIET if WIN else 0)
     _scans.add(p)
     try:
         out, err = p.communicate(timeout=seconds)
     except subprocess.TimeoutExpired:
-        p.kill()
+        _kill(p)
         p.wait()
         watch.program(name, began, p.returncode, late=True)
         raise HTTPException(504, "It took too long and was stopped.")
@@ -446,10 +464,9 @@ def _run_all(cmd, cwd, seconds, env):
     import signal
     import subprocess
     import tempfile
-    base = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1", "TERM": "dumb"}
     began = time.time()
     with tempfile.TemporaryFile() as out:
-        p = subprocess.Popen([str(c) for c in cmd], cwd=cwd, env={**base, **env}, stdout=out, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, start_new_session=True)
+        p = subprocess.Popen([str(c) for c in cmd], cwd=cwd, env=_env(cwd, PYTHONUNBUFFERED="1", **env), stdout=out, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, start_new_session=True, creationflags=win.QUIET if WIN else 0)
         late = False
         try:
             p.wait(seconds)
@@ -462,7 +479,7 @@ def _run_all(cmd, cwd, seconds, env):
             except (ProcessLookupError, PermissionError):
                 pass
         else:
-            p.kill()
+            _kill(p)
         p.wait()
         out.seek(0)
         said = out.read(30_000_000).decode("utf-8", "replace")
@@ -487,7 +504,7 @@ def stop(_: Nothing):
     now = list(_scans)
     for p in now:
         _ended.add(p)
-        p.kill()
+        _kill(p)
     return {"stopped": len(now)}
 
 
@@ -601,7 +618,7 @@ def ghunt(b: GEmail):
         raise HTTPException(409, "GHunt is not signed in to Google yet. See the README, “GHunt sign-in”.")
     with tempfile.TemporaryDirectory() as d:
         nobody = lambda said: "wasn't found" in said or "does not match a public Google Account" in said  # noqa: E731 - then it ends with code 1
-        _, log = _run([exe.with_name("python"), "-I", Path(__file__).with_name("ghuntfix.py"), "email", "--json", "out.json", "--", b.email.lower()], d, 300, done=nobody)
+        _, log = _run([_python(exe), "-I", Path(__file__).with_name("ghuntfix.py"), "email", "--json", "out.json", "--", b.email.lower()], d, 300, done=nobody)
         f = Path(d) / "out.json"
         if not f.is_file():
             if nobody(log):
@@ -635,7 +652,7 @@ def user_scanner(b: GEmail):
     import tempfile
     exe = _need("user-scanner")
     with tempfile.TemporaryDirectory() as d:
-        _, log = _run([exe.with_name("python"), "-I", Path(__file__).with_name("emailscan.py"), b.email.lower(), Path(d) / "out.json"], d, 600)
+        _, log = _run([_python(exe), "-I", Path(__file__).with_name("emailscan.py"), b.email.lower(), Path(d) / "out.json"], d, 600)
         f = Path(d) / "out.json"
         if not f.is_file():
             raise HTTPException(502, "user-scanner did not finish." + (" " + log.strip().splitlines()[-1][:200] if log.strip() else ""))
@@ -743,7 +760,7 @@ def harvester(b: Domain):
 
 
 def _spiderfoot():
-    p, sf = OSINT / "spiderfoot/venv/bin/python", OSINT / "spiderfoot/app/sf.py"
+    p, sf = OSINT / ("spiderfoot/venv/Scripts/python.exe" if WIN else "spiderfoot/venv/bin/python"), OSINT / "spiderfoot/app/sf.py"
     return (p, sf) if p.is_file() and sf.is_file() else None
 
 
@@ -766,7 +783,7 @@ def spiderfoot(b: Domain):
     if not exe:
         raise HTTPException(409, "SpiderFoot is not installed. Run the installer again.")
     with tempfile.TemporaryDirectory() as d:
-        env = {"HOME": d, "SPIDERFOOT_DATA": d, "SPIDERFOOT_CACHE": d + "/cache", "SPIDERFOOT_LOGS": d + "/logs"}
+        env = {"HOME": d, "USERPROFILE": d, "SPIDERFOOT_DATA": d, "SPIDERFOOT_CACHE": d + "/cache", "SPIDERFOOT_LOGS": d + "/logs"}
         text, late = _run_all([*exe, "-s", b.domain, "-m", FEET, "-o", "json", "-q"], exe[1].parent, 1200, env)
     got = {}
     for x in _objects(text):

@@ -1,6 +1,6 @@
-"""The desktop notifier: shows normal Ubuntu notifications for Incognito, also when the browser is closed.
+"""The desktop notifier: shows normal Ubuntu or Windows notifications for Incognito, also when the browser is closed.
 
-It runs in your own desktop session (system/incognito-notify.service) with the system's Python and nothing else. It only
+It runs in your own desktop session (system/incognito-notify.service, on Windows a task at sign-in) and needs only Python itself. It only
 asks this computer's Incognito, with a key that only you and Incognito can read, and learns titles, never what is in them."""
 import html
 import json
@@ -12,8 +12,9 @@ import time
 import urllib.request
 from pathlib import Path
 
-KEY = Path(os.environ.get("INCOGNITO_NOTIFY_KEY_FILE", "/etc/incognito-notify/incognito.key"))
-STATE = Path(os.environ.get("STATE_DIRECTORY") or Path.home() / ".local" / "state" / "incognito-notify")
+WIN = os.name == "nt"
+KEY = Path(os.environ.get("INCOGNITO_NOTIFY_KEY_FILE") or (Path(os.environ.get("ProgramData", "C:/ProgramData"), "Incognito/keys/notify.key") if WIN else "/etc/incognito-notify/incognito.key"))
+STATE = Path(os.environ.get("STATE_DIRECTORY") or (Path(os.environ.get("LOCALAPPDATA", Path.home()), "Incognito") if WIN else Path.home() / ".local" / "state" / "incognito-notify"))
 PAGE = os.environ.get("INCOGNITO_PAGE", "http://127.0.0.1:8091")
 EVERY = 30  # seconds
 MANY = 3  # more at once become one notification
@@ -30,8 +31,31 @@ def ask(base, path, key):
         return None
 
 
+TOAST = """$ErrorActionPreference = 'Stop'
+[void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+[void][Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom, ContentType = WindowsRuntime]
+$x = New-Object Windows.Data.Xml.Dom.XmlDocument
+$x.LoadXml($env:INCOGNITO_TOAST)
+[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($env:INCOGNITO_NAME).Show((New-Object Windows.UI.Notifications.ToastNotification $x))"""
+
+
+def toast(title, text, url, name="Incognito"):
+    """The same on Windows, which opens the page itself on a click. name: as the installer told Windows. -> did it work"""
+    e = lambda s, n: html.escape("".join(c for c in str(s)[:n] if c.isprintable()))  # noqa: E731
+    xml = f'<toast activationType="protocol" launch="{e(url, 200)}"><visual><binding template="ToastGeneric"><text>{e(title, 200)}</text><text>{e(text, 300)}</text></binding></visual></toast>'
+    shell = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), r"System32\WindowsPowerShell\v1.0\powershell.exe")
+    try:  # the words travel beside the command, never in it
+        return subprocess.run([shell, "-NoProfile", "-NonInteractive", "-Command", TOAST], env={**os.environ, "INCOGNITO_TOAST": xml, "INCOGNITO_NAME": name},
+                              capture_output=True, timeout=60, creationflags=0x08000000).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def show(title, text, url):
     """One notification. A click opens the page."""
+    if WIN:
+        toast(title, text, url)
+        return
     cmd = ["notify-send", "--app-name=Incognito", "--icon=dialog-information", "--action=default=Open", "--",
            str(title)[:200], html.escape(str(text)[:300])]
 

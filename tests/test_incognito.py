@@ -273,6 +273,7 @@ def test_tool_programs(monkeypatch, tmp_path):
     monkeypatch.setenv("INCOGNITO_CHECK_KEY", KEY)
     monkeypatch.setenv("STATE_DIRECTORY", str(tmp_path))
     monkeypatch.setattr(check, "OSINT", tmp_path / "osint")
+    monkeypatch.setattr(check, "WIN", False)
     t, h = TestClient(check.app), {"x-check-key": KEY}
     assert t.post("/tools", json={}, headers=h).json() == {"sherlock": False, "maigret": False, "ghunt": False, "userscanner": False, "holehe": False, "harvester": False, "spiderfoot": False, "ghunt_signed_in": False}
     assert t.post("/sherlock", json={"username": "kim"}, headers=h).status_code == 409
