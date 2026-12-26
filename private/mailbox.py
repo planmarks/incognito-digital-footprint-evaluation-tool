@@ -2,6 +2,7 @@
 (website, dates, how many, and what kind of mail), and the text of a few mails about each account, so you can read what they say.
 Passwords and the secret parts of links are taken out before anything is saved. Nothing leaves this computer.
 """
+import hashlib
 import json
 import re
 import time
@@ -149,7 +150,7 @@ def add(rows, total, name="", size=0, owner=""):
             if o:
                 x.update(first=min(o["first"], x["first"]), last=max(o["last"], x["last"]), n=max(o["n"], x["n"]), name=x["name"] or o["name"],
                          why=[w for w in WHY if w in {*x["why"], *o["why"]}], emails=list(dict.fromkeys([*o["emails"], *x["emails"]]))[:10])
-                x.update({k: o[k] for k in ("users", "sent", "kept") if o.get(k)})
+                x.update({k: o[k] for k in ("users", "sent", "kept", "ai", "ai_read") if o.get(k)})
             x["sure"] = bool(SURE & set(x["why"]))
             old[host] = x
         items = sorted(old.values(), key=lambda x: (not x["sure"], x["last"]))[:3000]
@@ -198,6 +199,41 @@ def read(host):
     if not rows:
         raise files.Bad("There are no saved mails of this website. Read the mailbox again.")
     return rows
+
+
+# ---------- usernames that your Claude finds in the same mails (claude.py)
+
+def _sign(mails):
+    return hashlib.sha256(json.dumps(mails, sort_keys=True).encode()).hexdigest()[:12]
+
+
+def unread():
+    """[(website, its mails)] that Claude has not read yet, or that got other mails since."""
+    all_ = biz._load(_file(), {})
+    return [(x, all_[x["host"]]) for x in (inc.load()["results"].get("mailbox") or {}).get("items", []) if x["sure"] and all_.get(x["host"]) and x.get("ai_read") != _sign(all_[x["host"]])]
+
+
+def found(host, names):
+    """What Claude found at one website. Only what really stands in its mails counts. -> the ones that were taken"""
+    with files._lock:
+        d, mails = inc.load(), biz._load(_file(), {}).get(host) or []
+        x = next((x for x in (d["results"].get("mailbox") or {}).get("items", []) if x["host"] == host), None)
+        if not x or not mails:
+            raise files.Bad("There are no saved mails of that website.")
+        text, known, good = "\n".join(m["subject"] + "\n" + m["text"] for m in mails), {u.lower() for u in inc.targets()["usernames"]}, []
+        for n in names:
+            m = re.search(rf"(?<![\w@.-]){re.escape(n)}(?![\w@-]|\.\w)", text, re.I) if re.fullmatch(r"[^\s@/<>\"]{2,40}", n) else None
+            if m and n.lower() not in known and n.lower() not in NOT_NAMES and n.lower() not in {u.lower() for u in good}:
+                good.append(m[0])
+        users = {u.lower(): u for u in [*x.get("users", []), *good]}
+        new = [u for u in good if u.lower() not in {v.lower() for v in x.get("users", [])}]
+        if users:
+            x["users"] = list(users.values())[:8]
+        if new:
+            x["ai"] = list(dict.fromkeys([*x.get("ai", []), *new]))[:8]
+        x["ai_read"] = _sign(mails)
+        inc._save(d)
+    return new
 
 
 def clear():

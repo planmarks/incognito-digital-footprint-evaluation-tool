@@ -149,7 +149,8 @@ function nwsDraw() {
     list.replaceChildren(...some.slice(0, nws.more).map((x) => nwsRow(x, count)));
     if (!some.length) list.append(el("p", nws.q || nws.to || nws.step ? "No sender fits." : nws.show ? "None here." : "Every sender has a tag."));
     if (some.length > nws.more) list.append(incSmall(`Show more (${incNum(some.length - nws.more)} left)`, () => { nws.more += 100; fill(); }));
-    each.replaceChildren(...(nws.show === "stuck" && some.length ? nwsOut(some) : []));
+    const wrote = some.filter((x) => x.wrote);
+    each.replaceChildren(...(nws.show === "stuck" && some.length ? [...(wrote.length ? [incSmall(`Read and send ${incNum(wrote.length)} ${wrote.length === 1 ? "mail" : "mails"}`, () => cldSend(wrote), "main")] : []), ...nwsOut(some, wrote.length)] : []));
     if (some.length > 1 && !nws.show) for (const [k, name] of [["keep", "Keep"], ["unwanted", "Unwanted"]]) each.append(incSmall(`Tag all ${incNum(some.length)} ${name}`, async () => {
       if (!await question({ title: `Tag ${incNum(some.length)} senders ${name}?`, text: `${nws.q || nws.to ? `All without a tag${nws.to ? ` that write to ${nws.to}` : ""}${nws.q ? ` and fit “${nws.q}”` : ""}.` : "All senders without a tag."} This only sets the tag.`, ok: "Tag them" })) return;
       try { await post(incUrl("/subs/tag"), { ids: some.map((x) => x.id), tag: k }); await nwsLoad(); } catch (e) { await question({ title: "Not saved", text: e.message, ok: "OK" }); }
@@ -175,6 +176,7 @@ function nwsDraw() {
   if (nws.show === "unwanted") box.append(el("p", "Senders marked “automatic” are left with the button above. The others open their page or send a mail: do that, then press “I did it”. A mail unsubscribe works once you send it — any link inside it is only a backup. If a page is dead or will not load, or a mail bounces, press “Didn’t work”: it moves to Couldn’t, with the next thing to try.", "hint inc-src"));
   if (!nws.show) box.append(el("p", "Do not unsubscribe from senders you never dealt with: it tells them that somebody reads your address. Mark those as spam in your mail program.", "hint inc-src"));
   if (nws.show === "stuck" && all.some((x) => nwsIn(x) === "stuck")) box.append(el("p", "Each one shows the next way to try. The quickest for all of them is to block them in your mail program. Reading a new copy of your mailbox also helps: links stop working with time, and it brings newer ones.", "hint inc-src"));
+  if (nws.show === "stuck") box.append(cldBar("write"));
   if (nws.show === "closed") box.append(el("p", "Nothing is left to do here: you blocked these, or they did not work but have not written for more than a year before your newest mail. If a silent one writes again, a newer mailbox file brings it back.", "hint inc-src"));
   if (nws.show === "done") box.append(el("p", "They have 10 days to stop. If you read a newer mailbox file and they still write, they are back under Unwanted.", "hint inc-src"));
   box.append(tools, list, foot); fill();
@@ -213,6 +215,7 @@ function nwsRow(x, count) {
     if (at === "done") { t.append(el("small", `Unsubscribed ${NWS_WAY[x.how] || ""} on ${dosDay(x.done)}`.replace("automatic", "automatically"))); acts.append(act("", "Undo")); return; }
     if (at === "closed") { if (x.done) { t.append(el("small", `Blocked in your mail program on ${dosDay(x.done)}`)); acts.append(act("", "Undo")); } else t.append(el("small", "It did not work, but they stopped writing")); return; }
     if (x.tag === "keep") return;
+    if (x.wrote) acts.append(incSmall("Read and send", () => cldSend([x]), "main"));
     if (x.way === "block") { acts.append(act("blocked", "I blocked it"), act("done", "I did it"), act("", "Try again")); return; }
     if (x.way === "auto") { const b = incSmall("Unsubscribe", () => nwsLeave([x])); b.title = `Automatic: asks ${x.goes} to stop`; b.disabled = nws.busy; acts.append(b); return; }
     const a = incLink(x.way === "page" ? "Unsubscribe on their page" : "Write the mail", x.way === "page" ? x.link : x.mail);
@@ -231,6 +234,7 @@ function nwsRow(x, count) {
   }
   if (at === "unwanted") t.append(el("small", `Unsubscribe: ${NWS_WAY[x.way]}${x.way === "page" ? `, opens ${x.goes}` : ""}`));
   if (at === "stuck") t.append(el("small", "Next: " + { page: `open their page at ${x.goes}`, mail: "send a mail, which does not need their website", block: "block them in your mail program, no other way is left" }[x.way], "nws-next"));
+  if (x.wrote) t.append(el("small", `Claude wrote a mail to them: “${x.wrote.subject}”`, "ast-says"));
   draw(); row.dataset.tag = at; row.dataset.sub = x.id; row.append(t, tags, acts);
   return row;
 }
@@ -251,11 +255,11 @@ async function nwsBlock(some) {
   if (!await question({ title: "Is it added?", text: how + " Press the button when that is done. Cancel leaves them in this list.", ok: `Mark ${n} as blocked` })) return;
   try { await post(incUrl("/subs/done", who), { ids: some.map((x) => x.id), outcome: "blocked" }); if (who === incPerson) await nwsLoad(); } catch (e) { await question({ title: "Not saved", text: e.message, ok: "OK" }); }
 }
-function nwsOut(some) {  // what can be done with all that are shown
+function nwsOut(some, wrote = 0) {  // what can be done with all that are shown
   const help = incSmall("Export for help", async () => {
     if (await question({ title: `Export ${incNum(some.length)} for help?`, text: "The file says who the senders are, what did not work and what kind of links they have. Your addresses, the subjects and the codes in the links are left out. It still shows which newsletters you get, so give it only to somebody you trust.", ok: "Save the file" })) await nwsSave(some, "help");
   });
-  return [incSmall(`Block ${some.length > 1 ? "all " : ""}${incNum(some.length)}`, () => nwsBlock(some), "main"), help];
+  return [incSmall(`Block ${some.length > 1 ? "all " : ""}${incNum(some.length)}`, () => nwsBlock(some), wrote ? "" : "main"), help];
 }
 async function nwsLeaveAll() {
   const all = nws.d.items.filter((x) => nwsIn(x) === "unwanted"), auto = all.filter((x) => x.way === "auto"), hand = all.length - auto.length;

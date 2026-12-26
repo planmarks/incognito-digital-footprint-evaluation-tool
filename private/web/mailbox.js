@@ -188,7 +188,7 @@ function mbxUsers(d, r) {  // new usernames from the mails: only a correct one g
   if (!all.size) return [];
   const rows = [...all].sort((a, b) => b[1][1].length - a[1][1].length || (a[0] < b[0] ? -1 : 1)).map(([k, [u, from]]) => {
     const row = el("div", undefined, "item inc-row"), t = el("span", u), names = from.map((x) => x.name || x.host);
-    t.append(el("small", "in mails from " + names.slice(0, 4).join(", ") + (names.length > 4 ? ` and ${names.length - 4} more` : "")));
+    t.append(el("small", "in mails from " + names.slice(0, 4).join(", ") + (names.length > 4 ? ` and ${names.length - 4} more` : "") + (from.some((x) => x.ai?.some((a) => a.toLowerCase() === k)) ? " · found by Claude" : "")));
     const add = incSmall("Add username", async () => {
       add.disabled = true;
       try { await incAddUsername(u); add.textContent = "Added \u2713"; add.classList.add("ok"); }
@@ -269,6 +269,7 @@ function mbxPanel(d) {
     try { await post(incUrl("/mailbox/clear"), {}); mbx.note = ""; await dosFresh(); $("inc-mailbox")?.replaceWith(mbxPanel(dos.d)); } catch (e) { await question({ title: "Not cleared", text: e.message, ok: "OK" }); }
   }));
   p.append(vwHead("Usernames in mailboxes", about, el("span", r ? incWhen(r.time) : "Not read yet", "hint when")), mbxStatus(), ...mbxBoxes(r), mbxHow(!r));
+  if (r) p.append(cldBar("mail"));
   mbxSenders(p, d, r);
   p.append(bar); bar.classList.add("foot");
   return vwFold(p, !!r && r.items.some((x) => x.sure && !d.marks["account/https://" + x.host]));

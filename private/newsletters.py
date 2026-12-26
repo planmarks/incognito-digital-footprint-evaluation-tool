@@ -75,7 +75,7 @@ def add(rows):
                 if o["last"] > x["last"]:
                     x.update({f: o[f] for f in ("last", "name", "subject")})
                 x.update(n=max(o["n"], x["n"]), first=min(o["first"], x["first"]))
-                x.update({f: o[f] for f in ("tag", "done", "how", "helper") if o.get(f)})
+                x.update({f: o[f] for f in ("tag", "done", "how", "helper", "wrote", "asked") if o.get(f)})
                 x["alt"] = x["alt"] or o.get("alt", "")
                 tried = _tried(o)
                 if tried:
@@ -160,7 +160,7 @@ def state():
         (way, url), again = _way(x), _again(x)
         out.append({"id": k, **{f: x[f] for f in ("sender", "to", "name", "subject", "n", "first", "last", "forged")}, "tag": x.get("tag", ""), "way": way, "link": url if way == "page" else "", "mail": x["mail"],
                     "goes": (urlsplit(url).hostname or "").removeprefix("www.") if way in ("auto", "page") else "", "done": 0 if again else x.get("done", 0), "how": x.get("how", ""), "again": again, "fail": x.get("fail", ""),
-                    "helper": x["helper"]["why"] if _was_helped(x) else "", "quiet": _quiet(x, newest)})
+                    "helper": x["helper"]["why"] if _was_helped(x) else "", "wrote": x.get("wrote") if _place(x, newest) == "stuck" else None, "quiet": _quiet(x, newest)})
     return {"items": sorted(out, key=lambda x: (-x["n"], x["sender"], x["to"]))}
 
 
@@ -196,12 +196,17 @@ def tag(ids, value):
 
 
 def done(ids, outcome):
-    """You unsubscribed (done), tried it and it did not work (failed), blocked the sender in your mail program (blocked), or take the last one back ("")."""
-    if outcome not in ("", "done", "failed", "blocked"):
+    """You unsubscribed (done), tried it and it did not work (failed), blocked the sender in your mail program (blocked), sent
+    the mail that Claude wrote (sent), or take the last one back ("")."""
+    if outcome not in ("", "done", "failed", "blocked", "sent"):
         raise files.Bad("Choose an outcome.")
 
     def one(x):
         kind, url = _way(x)
+        if outcome == "sent":
+            if x.pop("wrote", None):
+                x.update(tag="unwanted", done=time.time(), how="mail", asked=time.time())
+            return
         if outcome == "failed":
             if url:
                 x["tried"] = [*_tried(x), _key(kind, url)]
@@ -251,6 +256,42 @@ def helped(k, ok, why):
             x.update(done=time.time(), how="assistant")
         else:
             x["helper"] = {"key": _key(way, url), "why": biz.line(why, 200), "time": time.time()}
+    _change([k], one)
+
+
+# ---------- mails that your Claude writes, for you to send (claude.py)
+
+NOBODY = re.compile(r"no[-_.]?(?:t[-_.]?)?repl(?:y|ies)|bounce|mailer|noresponse|no[-_.]?response|unattended|postmaster|ne-?pas-?repondre|nicht-?antworten|ei-?vasta|automat", re.I)
+
+
+def to_write():
+    """Senders where nothing worked and that have an address somebody may read. One that may be forged gets no answer: it would only learn
+    that your address is in use. A sender that takes a mail with a fixed text is not here either: that mail is ready already."""
+    all_ = biz._load(_file(), {})
+    newest = _newest(all_)
+    rows = [(k, x) for k, x in all_.items() if _place(x, newest) == "stuck" and _way(x)[0] in ("page", "block") and x["to"] and not x["forged"]
+            and not x.get("wrote") and not x.get("asked") and not NOBODY.search(x["sender"].partition("@")[0])]
+    return sorted(rows, key=lambda r: -r[1]["n"])
+
+
+def wrote(rows):
+    """[(id, subject, text with [address] in it)]: kept with the sender until you sent it or threw it away."""
+    open_ = {k for k, _ in to_write()}
+    if odd := [k for k, *_ in rows if k not in open_]:
+        raise files.Bad(f"Not in the list of senders to write to: {', '.join(odd[:5])}")
+    text = {k: (s, t) for k, s, t in rows}
+    with files._lock:
+        all_ = biz._load(_file(), {})
+        for k, (s, t) in text.items():
+            if k in all_:
+                all_[k]["wrote"] = {"subject": biz.line(s, 150), "text": t.replace("[address]", all_[k]["to"]), "time": time.time()}
+        biz._write(_file(), json.dumps(all_, ensure_ascii=False))
+
+
+def unwrite(k):
+    def one(x):
+        x.pop("wrote", None)
+        x["asked"] = time.time()  # you did not want it, so it is not written again
     _change([k], one)
 
 

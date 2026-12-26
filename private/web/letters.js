@@ -131,7 +131,7 @@ function ltrPanel(d) {
     else acts.append(incSmall(b.late && b.next === "complain" ? "Complain" : b.late ? "Send a reminder" : "Letters", () => ltrWrite(b.next || "remind", b), b.late ? "main" : ""), incSmall("They did it", () => settle(b, "done")));
     x.append(t, acts); return x;
   };
-  p.append(...astDrafts(d));
+  p.append(cldBar("letters"), ...astDrafts(d));
   p.append(...open.sort((a, b) => b.late - a.late || (a.due || 9e12) - (b.due || 9e12)).map(line));
   if (done.length) { const x = el("details"); x.append(el("summary", `Closed (${done.length})`), ...done.map(line)); p.append(x); }
   return vwFold(p, open.length > 0 || !!d.drafts?.length);

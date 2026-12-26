@@ -2,7 +2,7 @@
 // ---------- the bell in the header: a finished scan, home check or mailbox read, and how much new it found
 (() => {
   const root = document.getElementById("bell-root");
-  const JOBS = { pages: ["scan", "inc-mentions"], letters: ["tools", "inc-letters"], newsletters: ["scan", "inc-subs"] };  // what your assistant did, and where it shows
+  const JOBS = { pages: ["scan", "inc-mentions"], letters: ["tools", "inc-letters"], newsletters: ["scan", "inc-subs"], mail: ["scan", "inc-mailbox"], write: ["scan", "inc-subs"] };  // what your assistant did, and where it shows
   let items = [], open = false, timer = 0, ring = false, shown = new Set();
   try { shown = new Set(JSON.parse(sessionStorage.getItem("bell-shown") || "[]")); } catch { /* none yet */ }
   const key = () => { try { return sessionStorage.getItem("space") || ""; } catch { return ""; } };

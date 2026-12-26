@@ -1,0 +1,13 @@
+# Runs in your own session (a user service), because your Claude is signed in there. It does nothing until you switch Claude on in
+# Incognito: New Scan, Advanced.
+[Unit]
+Description=Incognito: starts your own Claude when you press a button
+
+[Service]
+ExecStart=/usr/bin/python3 -I /opt/incognito/app/claude.py
+Restart=on-failure
+RestartSec=30
+MemoryMax=3G
+
+[Install]
+WantedBy=default.target

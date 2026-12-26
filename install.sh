@@ -110,10 +110,10 @@ systemctl daemon-reload
 systemctl enable -q incognito incognito-check incognito-lan
 systemctl restart incognito incognito-check incognito-lan
 install -d -m 0755 /etc/systemd/user
-install -m 0644 system/incognito-notify.service /etc/systemd/user/
-systemctl --global enable -q incognito-notify
-systemctl --user -M "$PERSON@" daemon-reload 2>/dev/null && systemctl --user -M "$PERSON@" restart incognito-notify 2>/dev/null \
-  || echo "Desktop notifications start the next time you sign in."
+install -m 0644 system/incognito-notify.service system/incognito-claude.service /etc/systemd/user/
+systemctl --global enable -q incognito-notify incognito-claude
+systemctl --user -M "$PERSON@" daemon-reload 2>/dev/null && systemctl --user -M "$PERSON@" restart incognito-notify incognito-claude 2>/dev/null \
+  || echo "Desktop notifications and the helper for Claude start the next time you sign in."
 
 for s in incognito:8091 incognito-check:8092 incognito-lan:8095; do
   OK=

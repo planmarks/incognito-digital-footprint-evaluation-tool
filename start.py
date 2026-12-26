@@ -17,7 +17,7 @@ PROGRAMS = (("private.main:app", 8091), ("app.check:app", 8092), ("app.lan:app",
 
 def main():
     os.environ.setdefault("INCOGNITO_DATA", str(HERE / "data"))
-    os.environ.update(INCOGNITO_CHECK_KEY=secrets.token_hex(32), INCOGNITO_LAN_KEY=secrets.token_hex(32), PYTHONDONTWRITEBYTECODE="1")
+    os.environ.update(INCOGNITO_CHECK_KEY=secrets.token_hex(32), INCOGNITO_LAN_KEY=secrets.token_hex(32), INCOGNITO_NOTIFY_KEY=secrets.token_hex(32), PYTHONDONTWRITEBYTECODE="1")
     from app import auth, config
     if not (config.STATE / "auth.json").exists():
         first = getpass.getpass("Choose a password for Incognito (10 or more characters; it does not show while you type): ")
@@ -29,6 +29,7 @@ def main():
             sys.exit(str(e))
     running = [subprocess.Popen([sys.executable, "-m", "uvicorn", app, "--host", "127.0.0.1", "--port", str(port), "--no-server-header", "--log-level", "warning"], cwd=HERE)
                for app, port in PROGRAMS]
+    running.append(subprocess.Popen([sys.executable, str(HERE / "app" / "claude.py")], cwd=HERE))  # starts your own Claude, if you switch that on
     print("Open http://localhost:8091 in your browser. Ctrl+C here stops Incognito.", flush=True)
     try:
         while all(p.poll() is None for p in running):

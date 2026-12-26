@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from . import business as biz
-from . import assistant, company, delist, dossier, household, leaks, letters, mailbox, newsletters, score, vault
+from . import assistant, claude, company, delist, dossier, household, leaks, letters, mailbox, newsletters, score, vault
 from . import incognito as inc
 
 async def whose(person: str = ""):
@@ -102,7 +102,7 @@ def incognito():
             "marks": d["marks"], "state": d["state"], "copies": [x["url"] for x in inc.old_copies(d)], "back": {k: x["time"] for k, x in d["back"].items()}, "plan": len(inc.searches(t, d["settings"]["pages"], d)),
             "browser": list(dict.fromkeys(q for q, _ in inc.searches(t, d["settings"]["pages"], d))),
             "installed": inc.installed(), "summary": inc.summary(d["results"], d["marks"]), "leaked": leaks.leaked(d["results"], d["marks"], t), "unchecked": leaks.unchecked(d["results"], t), "score": score.score(d, t), "history": d["history"][-12:],
-            "brokers": letters.brokers(), "asks": letters.asks(), "advice": d["advice"], "drafts": assistant.drafts(d), "assistant": live, "delist": {"names": delist.names(), "reasons": {k: v[0] for k, v in delist.REASONS.items()}}, "statuses": inc.STATUS, "vault": vault.state(), "given": inc.given(t), "given_all": inc.given_all()}
+            "brokers": letters.brokers(), "asks": letters.asks(), "advice": d["advice"], "drafts": assistant.drafts(d), "assistant": live, "claude": claude.state(), "delist": {"names": delist.names(), "reasons": {k: v[0] for k, v in delist.REASONS.items()}}, "statuses": inc.STATUS, "vault": vault.state(), "given": inc.given(t), "given_all": inc.given_all()}
 
 
 class Run(BaseModel):
@@ -511,7 +511,7 @@ class SubTag(BaseModel):
 
 class SubDone(BaseModel):
     ids: SubIds
-    outcome: Literal["", "done", "failed", "blocked"]
+    outcome: Literal["", "done", "failed", "blocked", "sent"]
 
 
 class SubFile(BaseModel):
@@ -542,6 +542,16 @@ def subs_tag(b: SubTag):
 @api.post("/incognito/subs/done")
 def subs_done(b: SubDone):
     newsletters.done(b.ids, b.outcome)
+    return {"ok": True}
+
+
+class SubOne(BaseModel):
+    id: str = Field(max_length=16)
+
+
+@api.post("/incognito/subs/unwrite")
+def subs_unwrite(b: SubOne):
+    newsletters.unwrite(b.id)
     return {"ok": True}
 
 

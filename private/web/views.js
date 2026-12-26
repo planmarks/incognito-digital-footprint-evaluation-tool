@@ -125,6 +125,7 @@ async function vwAdvanced() {  // mailboxes, read in this browser
   const done = await openForm("Advanced", "Done", (box) => {
     box.append(el("h3", "Mailboxes"), el("p", incYou("Old mail knows which websites you have an account at, which usernames you had, and which newsletters you are in. Choose one or more mailbox files. They are read here, in this browser."), "hint"));
     const bar = el("div", undefined, "inc-bar"); bar.append(...mbxPick("Upload mailboxes")); box.append(bar, mbxStatus(), ...mbxBoxes(dos.d.results.mailbox), mbxHow(!dos.d.results.mailbox));
+    if (!incPerson && dos.d.claude) cldSetup(box);
     box.append(el("h3", "How the scans work"), el("p", "Which tools are used, the words that tell pages about you from pages about others, and your own keys are in Settings.", "hint"), btn("Open the scan settings", () => { $("form").close(); openSettings("checks"); }, "small"));
     return () => null;
   }, async () => true);

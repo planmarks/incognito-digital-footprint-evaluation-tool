@@ -16,7 +16,7 @@ from . import files
 
 DESKTOP = ("titles", "plain", "off")  # what the desktop notifier may show
 PLAIN = {"scan": "🔍 A scan finished", "home": "🏠 A home check finished", "mailbox": "✉️ A mailbox was read",
-         **dict.fromkeys(("pages", "letters", "newsletters"), "🤖 Your assistant did something")}
+         **dict.fromkeys(("pages", "letters", "newsletters", "mail", "write"), "🤖 Your assistant did something")}
 MORNING = time(9, 0)  # when "Tomorrow" comes
 KEEP = 300
 _lock = threading.Lock()

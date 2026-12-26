@@ -139,6 +139,19 @@ The pages are simple:
 
 You can export both logs to send to somebody who helps you. Names, emails, phone numbers, usernames and other details from Settings are replaced before anything is saved, and passwords and keys are never noted. An export does name websites where something was found, so read it before you send it.
 
+### Claude buttons inside Incognito
+
+Optional, and off until you switch it on in **New Scan → Advanced**. Four cards then get a button that starts your own Claude:
+
+| Button | Claude | You still |
+|---|---|---|
+| **Find usernames with Claude** | Reads the saved mails about your accounts and lists the usernames in them | Mark each one Correct or False |
+| **Judge these pages with Claude** | Suggests which found pages are about you, and why | Accept or refuse each suggestion |
+| **Prepare letters with Claude** | Picks the right removal letter and fills it in | Read it and send it yourself |
+| **Write mails with Claude** | Writes to newsletters where unsubscribing did not work, in their language | Read each mail and send it from your own mail app |
+
+You need [Claude Code](https://code.claude.com/docs/en/setup) on the same computer; the Claude app alone is not enough. Install it, type `claude` in a terminal once, and sign in with your own account. Incognito starts that program unchanged and never sees your sign-in. Use counts towards your Claude plan. For these jobs Claude gets no files, no commands and no web, only the few tools of Incognito that the job needs.
+
 ### Connecting your AI assistant
 
 This is off until you turn it on, and Incognito works fully without it. In **Settings → Assistant**, tick what it may help with and press **Connect**. Then copy the text shown into your assistant's MCP settings and restart it. The assistant must run on the same computer as Incognito.
@@ -182,6 +195,7 @@ The full install (Option B) enforces these walls. With `start.py` the parts are 
 | Home network | Maker and model of the devices you enter. For the view from outside, your public IP address | NVD, CISA, ipify and Shodan |
 | Company domains | The domain | Public sources, through theHarvester and SpiderFoot |
 | Your AI assistant, if you connect one | Your name, the words about you, the pages found and their text, and the letters it prepares. For newsletters also the senders, their links and the email address each one writes to | The company that runs your assistant |
+| The Claude buttons, if you switch them on | The same as for an assistant, and also the saved mails about your accounts. Your emails, phone numbers, usernames and address in them are replaced, and so are other email addresses. Passwords that were recognised are hidden, but other private things in a mail can stay | Anthropic, the company that makes Claude |
 | Newsletters | The unsubscribe request, when you press the button | The sender of the newsletter |
 | Data brokers, letters, mailboxes | Nothing. You send the letters yourself, and mailbox files are read on your computer | — |
 
@@ -196,6 +210,7 @@ Passwords live in an optional **vault**, encrypted with its own password (scrypt
 | Problem | Fix |
 |---|---|
 | Restart it (full install) | `sudo systemctl restart incognito incognito-check incognito-lan` |
+| Incognito says the helper for Claude is not running | `systemctl --user restart incognito-claude` |
 | See errors | **Settings → System**, or `journalctl -u incognito -n 50` if the page does not open |
 | Forgot your password (full install) | `sudo rm /var/lib/incognito/auth.json`, then run the installer again. Your data stays |
 | A file won't open or save | Run the installer again |

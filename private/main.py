@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from app import auth
 
 from . import business as biz
-from . import assistant, files, household, incognito, log, notify, vault
+from . import assistant, claude, files, household, incognito, log, notify, vault
 from .incognito_api import api
 
 auth.AGE = 12 * 3600
@@ -53,6 +53,9 @@ async def guard(req: Request, call_next):
     if path.startswith("/api/"):
         # the key travels in a header, not a cookie, so no other program on this computer can ever receive it
         if path == "/api/desktop":  # the desktop notifier, with its own key: titles, nothing else
+            if not notify.allowed(req.headers.get("x-notify-key", "")):
+                return JSONResponse({"detail": "Not allowed"}, 403)
+        elif path in ("/api/claude/next", "/api/claude/done"):  # the helper in your desktop session that starts your Claude
             if not notify.allowed(req.headers.get("x-notify-key", "")):
                 return JSONResponse({"detail": "Not allowed"}, 403)
         elif path in ("/api/assistant", "/api/assistant/tools"):  # your AI assistant, with its own key, which opens nothing else
@@ -219,15 +222,16 @@ class Use(BaseModel):
 
 
 @app.get("/api/assistant/tools")
-def assistant_tools():
-    return assistant.tools()
+def assistant_tools(req: Request):
+    return assistant.tools(req.headers.get("x-assistant-key", ""))
 
 
 @app.post("/api/assistant")
-def assistant_use(b: Use):
-    if b.tool not in assistant.TOOLS or not assistant.settings()["can"][assistant.TOOLS[b.tool]["can"]]:
+def assistant_use(b: Use, req: Request):
+    key = req.headers.get("x-assistant-key", "")
+    if b.tool not in assistant.may(key):
         raise HTTPException(404, f"Unknown tool: {b.tool}")
-    return {"result": assistant.use(b.tool, b.args)}
+    return {"result": assistant.use(b.tool, b.args, key)}
 
 
 class Can(BaseModel):
@@ -254,6 +258,67 @@ def assistant_connect():
 @app.post("/api/assistant/disconnect")
 def assistant_disconnect():
     return assistant.disconnect()
+
+
+# ---------- your own Claude, started from the page
+
+class On(BaseModel):
+    on: bool
+
+
+class Kind(BaseModel):
+    kind: Literal["mail", "pages", "letters", "write"]
+
+
+class Heard(BaseModel):
+    found: bool
+    signed_in: bool
+    version: str = Field("", max_length=100)
+    running: str = Field("", max_length=20)
+
+
+class Over(BaseModel):
+    id: str = Field(max_length=20)
+    ok: bool
+    said: str = Field("", max_length=1000)
+
+
+@app.get("/api/claude")
+def claude_state():
+    return claude.state()
+
+
+@app.post("/api/claude/settings")
+def claude_switch(b: On):
+    return claude.switch(b.on)
+
+
+@app.post("/api/claude/look")
+def claude_look(_: Nothing):
+    claude.look()
+    return {"ok": True}
+
+
+@app.post("/api/claude/start")
+def claude_start(b: Kind):
+    return claude.start(b.kind)
+
+
+@app.post("/api/claude/stop")
+def claude_stop(_: Nothing):
+    claude.stop()
+    return claude.state()
+
+
+@app.post("/api/claude/next")
+def claude_next(b: Heard):
+    return claude.hear(b.found, b.signed_in, b.version, b.running)
+
+
+@app.post("/api/claude/done")
+def claude_done(b: Over):
+    claude.finished(b.id, b.ok, b.said)
+    return {"ok": True}
 
 
 # ---------- the logs in Settings

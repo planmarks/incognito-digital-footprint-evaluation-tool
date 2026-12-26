@@ -70,6 +70,11 @@ async function astLive(now) {  // now: when it last changed something of each ki
   const fresh = (k) => now[k] && now[k] !== ast.seen[k];
   ast.busy = true;
   try {
+    await cldLive(now.claude);
+    if (fresh("mail") && !cldBusy(now.claude) && !mbx.busy) {  // once at the end, so the list does not move while you read it
+      await dosFresh(); ast.seen.mail = now.mail;
+      if (!incPerson) $("inc-mailbox")?.replaceWith(mbxPanel(dos.d));
+    }
     if (fresh("pages") || fresh("letters")) {
       const x = await get("/api/incognito/assistant");
       if (incPerson || tab === "settings") return;
@@ -78,7 +83,7 @@ async function astLive(now) {  // now: when it last changed something of each ki
       if (fresh("letters")) astLetters();
       ast.seen.pages = now.pages; ast.seen.letters = now.letters;
     }
-    if (fresh("newsletters") && await nwsNews()) ast.seen.newsletters = now.newsletters;
+    if ((fresh("newsletters") || fresh("write")) && await nwsNews()) Object.assign(ast.seen, { newsletters: now.newsletters, write: now.write });
   } catch { /* the next question tries again */ } finally { ast.busy = false; }
 }
 function astLetters() {

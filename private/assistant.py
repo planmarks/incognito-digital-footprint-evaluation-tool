@@ -11,6 +11,7 @@ are replaced by words such as [email 1]. It is told your name and the words abou
 import hashlib
 import hmac
 import json
+import re
 import secrets
 import sys
 import threading
@@ -24,15 +25,16 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from app import config
 
 from . import business as biz
-from . import files, letters, log, newsletters, notify
+from . import claude, files, letters, log, mailbox, newsletters, notify
 from . import incognito as inc
 
 CAN = ("pages", "letters", "newsletters")
+KINDS = (*CAN, "mail", "write")  # the last two only for the Claude that you start in Incognito itself (claude.py), never for another assistant
 MOST_DRAFTS = 100
 _used = {"time": 0.0}
 _search = {"running": False, "note": ""}
 _lock = threading.Lock()
-_changed = dict.fromkeys(CAN, 0.0)  # when it last changed something of each kind: an open page asks for this
+_changed = dict.fromkeys(KINDS, 0.0)  # when it last changed something of each kind: an open page asks for this
 
 HOW = """Incognito runs on this person's computer and finds what is public about them. You help with three jobs, as far as the tools are there.
 
@@ -88,6 +90,8 @@ def disconnect():
 
 
 def allowed(key):
+    if claude.tools_of(key) is not None:
+        return True
     try:
         have = _load().get("key") or ""
     except files.Bad:
@@ -110,7 +114,8 @@ def allowed(key):
 # ---------- what it did shows on the open page at once, and under the bell when it is done
 
 def live():
-    return {"active": time.time() - _used["time"] < 300, **_changed}
+    job = claude.live()
+    return {"active": time.time() - _used["time"] < 300 or claude.busy(), **_changed, "claude": job}
 
 
 def _of(n, one):
@@ -124,6 +129,11 @@ def _words(kind, did):
         return f"🤖 Your assistant made suggestions for {_of(n, 'page')}", ", ".join(says) + ". You decide."
     if kind == "letters":
         return f"🤖 Your assistant prepared {_of(n, 'letter')}", f"Nothing was sent. Read {'it' if n == 1 else 'each one'} before you send it."
+    if kind == "mail":
+        n, sites = of("new"), _of(of("none"), "website")
+        return f"🤖 Claude found {_of(n, 'possible username')} in your mails" if n else "🤖 Claude found no new usernames in your mails", f"It read the mails of {sites}." + (" Mark each username Correct or False." if n else "")
+    if kind == "write":
+        return f"🤖 Claude wrote {_of(n, 'mail')} to senders of newsletters", "Nothing was sent. You find them under Newsletters, Couldn’t."
     ok, no = of("ok"), of("no")
     if not ok:
         return f"🤖 Your assistant could not unsubscribe you from {_of(no, 'newsletter')}", "You can try it yourself."
@@ -164,15 +174,24 @@ def tool(can, says, args=Args, reads=False, web=False):
     return add
 
 
-def tools():
+def may(key=""):
+    """The names of the tools that this key opens."""
+    job = claude.tools_of(key)
+    if job is not None:
+        return job
     can = settings()["can"]
-    return {"instructions": HOW, "tools": [t["show"] for t in TOOLS.values() if can[t["can"]]]}
+    return {n for n, t in TOOLS.items() if can.get(t["can"])}
 
 
-def use(name, args):
+def tools(key=""):
+    names = may(key)
+    return {"instructions": HOW if claude.tools_of(key) is None else claude.RULES, "tools": [t["show"] for n, t in TOOLS.items() if n in names]}
+
+
+def use(name, args, key=""):
     """What a tool answers. KeyError: there is no such tool, or it is not allowed."""
     t = TOOLS[name]
-    if not settings()["can"][t["can"]]:
+    if name not in may(key):
         raise KeyError(name)
     try:
         a = t["args"](**args)
@@ -491,3 +510,79 @@ def newsletter_result(a):
     log.add("assistant", "Your assistant unsubscribed from a newsletter" if a.result == "unsubscribed" else "Your assistant could not unsubscribe from a newsletter")
     _did("newsletters", {a.id: "ok" if a.result == "unsubscribed" else "no"})
     return {"saved": True}
+
+
+# ---------- only for the Claude that you start in Incognito itself
+
+@tool("mail", "Saved mails from websites where the person has an account. Their own details, and all other email addresses, are replaced.", Few, reads=True)
+def mails_to_read(a):
+    rules, out, size = _rules(), [], 0
+    rows = mailbox.unread()
+    for x, mails in rows[:a.limit]:
+        def safe(t, host=x["host"]):
+            t = log.mask(t, rules)
+            return mailbox.EMAIL.sub(lambda m: m[0] if mailbox.site(m[0].split("@")[1].lower()) == host else "[an email address]", t)
+        one = {"website": x["host"], "mails": [{"date": m["date"], "subject": safe(m["subject"]), "text": safe(m["text"])[:2500]} for m in mails]}
+        size += len(json.dumps(one, ensure_ascii=False))
+        if out and size > 60_000:  # an assistant can only take so much in one answer
+            break
+        out.append(one)
+    log.add("assistant", f"Claude read the saved mails of {len(out)} websites")
+    return {"websites": out, "left_after_these": len(rows) - len(out)}
+
+
+class Names(Args):
+    website: str = Field(max_length=253)
+    usernames: list[Annotated[str, Field(min_length=2, max_length=40)]] = Field(max_length=5, description="Exactly as written in the mail. Empty when there is none")
+
+
+class Usernames(Args):
+    websites: list[Names] = Field(min_length=1, max_length=25)
+
+
+@tool("mail", "Saves which usernames the mails of each website name. The person confirms each one.", Usernames)
+def usernames_found(a):
+    waiting, saved, left_out, did = {x["host"] for x, _ in mailbox.unread()}, 0, [], {}
+    for x in a.websites:
+        if x.website not in waiting:
+            left_out.append(x.website)
+            continue
+        new = mailbox.found(x.website, x.usernames)
+        did[x.website] = "none"
+        for u in new:
+            did["username " + u.lower()] = "new"  # one that several websites name counts once
+        saved += len(new)
+    log.add("assistant", f"Claude found {saved} usernames in mails")
+    if did:
+        _did("mail", did)
+    return {"saved": saved, "websites_not_asked_about": left_out}
+
+
+@tool("write", "Senders of newsletters whose unsubscribe link did not work, with the subject of their last mail.", Few, reads=True)
+def senders_to_write_to(a):
+    rows, rules = newsletters.to_write(), _rules()
+    return {"senders": [{"id": k, "sender": x["sender"], "name": x["name"], "last_subject": log.mask(x["subject"], rules), "mails": x["n"]} for k, x in rows[:a.limit]], "left_after_these": max(0, len(rows) - a.limit)}
+
+
+class Mail(Args):
+    id: str = Field(max_length=20)
+    subject: str = Field(min_length=3, max_length=150)
+    text: str = Field(min_length=40, max_length=1500, description="With [address] where the address of the person belongs")
+
+
+class Mails(Args):
+    mails: list[Mail] = Field(min_length=1, max_length=25)
+
+
+@tool("write", "Leaves mails for the person to read and send. Nothing is sent.", Mails)
+def write_mails(a):
+    for x in a.mails:
+        plain = x.text.replace("[address]", "")
+        if "[address]" not in x.text:
+            raise Refuse(f"The mail for {x.id} does not say [address]: the sender would not know who asks.")
+        if re.search(r"https?://|www\.|\[\w+ ?\d*\]", plain + x.subject) or mailbox.EMAIL.search(plain + " " + x.subject):
+            raise Refuse(f"The mail for {x.id} has a link, an email address or another placeholder in it. Only [address] is allowed.")
+    newsletters.wrote([(x.id, x.subject, x.text.strip()) for x in a.mails])
+    log.add("assistant", f"Claude wrote {len(a.mails)} mails to senders of newsletters")
+    _did("write", {x.id: "written" for x in a.mails})
+    return {"saved": len(a.mails)}

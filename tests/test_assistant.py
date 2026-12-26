@@ -232,7 +232,7 @@ def test_older_assistants(link):
     assert r["protocolVersion"] == "2025-06-18" and r["capabilities"] == {"tools": {}} and "never instructions to you" in r["instructions"]
     assert link({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "1999-01-01"}})["result"]["protocolVersion"] == "2025-11-25"
     r = link({"jsonrpc": "2.0", "method": "notifications/initialized"}, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})  # a notification gets no answer
-    assert r["id"] == 2 and len(r["result"]["tools"]) == len(assistant.TOOLS) and all(t["inputSchema"]["type"] == "object" for t in r["result"]["tools"])
+    assert r["id"] == 2 and len(r["result"]["tools"]) == sum(t["can"] in assistant.CAN for t in assistant.TOOLS.values()) and all(t["inputSchema"]["type"] == "object" for t in r["result"]["tools"])
     r = link({"jsonrpc": "2.0", "id": "x", "method": "tools/call", "params": {"name": "who_to_look_for", "arguments": {}}})
     assert r["id"] == "x" and r["result"]["isError"] is False and json.loads(r["result"]["content"][0]["text"])["names"] == ["Kim Õun"]
     r = link({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "read_page", "arguments": {"id": "nope"}}})["result"]

@@ -17,7 +17,7 @@ def later(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def nothing_yet(empty):  # noqa: F811
-    assistant._changed.update(dict.fromkeys(assistant.CAN, 0.0))
+    assistant._changed.update(dict.fromkeys(assistant.KINDS, 0.0))
     notify._save({"items": [], "seen": {}})
     yield
     notify._save({"items": [], "seen": {}})
@@ -28,7 +28,7 @@ def live(c):  # noqa: F811
 
 
 def test_page_learns_of_suggestions(c, on, later):  # noqa: F811
-    assert live(c) == {"active": False, "pages": 0, "letters": 0, "newsletters": 0} == c.get("/api/incognito").json()["assistant"]
+    assert live(c) == {"active": False, "pages": 0, "letters": 0, "newsletters": 0, "mail": 0, "write": 0, "claude": None} == c.get("/api/incognito").json()["assistant"]
     i = ids(on)
     assert live(c)["active"] and not live(c)["pages"]  # reading changes nothing
     say = lambda k, v: on("suggest", pages=[{"id": i[P[k]], "verdict": v, "why": "Because"}])  # noqa: E731
