@@ -245,15 +245,17 @@ def test_removed(full):
         inc._save(d)
     r = get()
     tasks = {a["key"]: a for a in r["report"]["tasks"]}
-    assert set(r["back"]) == {"account/https://github.com/kimo", "https://news.ee/1"} and r["marks"]["https://news.ee/1"] == "me" and r["report"]["removed"] == []
-    assert tasks["back/" + hub]["level"] == 1 and not tasks[hub]["done"]  # the old tick is gone
+    assert set(r["back"]) == {"account/https://github.com/kimo", "https://news.ee/1"} and r["marks"]["https://news.ee/1"] == "gone" and len(r["report"]["removed"]) == 2  # a scan says so, and leaves the mark to you
+    assert tasks["back/" + hub]["level"] == 1 and hub not in tasks
+    say(full, [hub])
+    assert hub not in get()["back"] and get()["marks"][hub] == "me"  # you looked, and said it is there
     say(full, [hub], "gone")
     with files._lock:  # the account really disappears: the record stays, and can be undone
         d = inc.load()
         d["results"]["usernames"] = {"time": now, "items": []}
         inc._save(d)
-    assert [x["key"] for x in get()["report"]["removed"]] == [hub] and "account/https://github.com/kimo" not in get()["back"]
-    assert say(full, [hub], "").status_code == 200 and get()["report"]["removed"] == []
+    assert {x["key"] for x in get()["report"]["removed"]} == {hub, page} and "account/https://github.com/kimo" not in get()["back"]
+    assert say(full, [hub, page], "").status_code == 200 and get()["report"]["removed"] == []
 
 
 def test_built_in_check_alone_does_not_resurrect_a_removed_account(full):
@@ -265,9 +267,9 @@ def test_built_in_check_alone_does_not_resurrect_a_removed_account(full):
         site = {"items": [{"username": "kimo", "sites": [{"site": "Last.fm", "url": "https://last.fm/user/kimo", "found": True, "by": ["Built-in check"]}]}]}
         inc._again(d, "usernames", site, time.time())  # a quick scan's built-in hit is a false positive and must not override your "Removed"
         assert not d["back"] and d["marks"][key] == "gone"
-        site["items"][0]["sites"][0]["by"] = ["Built-in check", "Sherlock"]  # but when a real tool finds it again, it does come back
+        site["items"][0]["sites"][0]["by"] = ["Built-in check", "Sherlock"]  # but when a real tool finds it again, you are told
         inc._again(d, "usernames", site, time.time())
-        assert d["back"].get(key) and d["marks"][key] == "me"
+        assert d["back"].get(key) and d["marks"][key] == "gone"
 
 
 def test_removed_page_is_read_again(full, monkeypatch):

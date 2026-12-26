@@ -269,8 +269,11 @@ def mark(keys, value):
         known = set(what) | {_key("page", u) for u in pages} | {x["key"] for x in d["removed"].values()} | {k for x in (d["results"].get("mailbox") or {}).get("items", []) for k in ["account/https://" + x["host"]]} | {x["key"] for x in new(d, inc.targets())}
         if not keys or not set(keys) <= known:
             raise files.Bad("That finding is not in the list any more.")
+        users = inc.targets()["usernames"]
         for key in keys:
             k = key.removeprefix("page/")  # pages were marked before the others, by their address alone
+            for o in inc.others(d, k, users):
+                inc.forget(d, o)  # the newest word counts
             d["marks"].pop(k, None)
             d["back"].pop(k, None)
             if value != "me":
@@ -466,8 +469,12 @@ def report(d, t=None):
         if where not in rows:
             rows.append(where)
     for k, x in d["back"].items():
+        if k.startswith("password/"):
+            task("back/" + k, 1, f"{x['title']}: look at this password again", f"You marked it False when a leak only might have held it. On {_day(x['time'])} the password itself was found in the lists of leaked passwords.",
+                 ["Change the password, or mark it Correct so that it counts.", "Mark it False again if you no longer use it."])
+            continue
         task("back/" + x["key"], 1, f"{x['title']}: it is back", f"You marked it as removed on {_day(x['removed'])}, but the check on {_day(x['time'])} found it again.",
-             ["Open it and look. Some sites need a few days to delete.", "If it is still there, ask again, or mark it Removed again when it is gone."], x["url"])
+             ["Open it and look. Some sites need a few days to delete.", "If it is still there, mark it Correct and ask again. If it is gone, tick this off: it stays marked as removed."], x["url"])
     for f in good:
         name = f["title"]
         for x in f.get("data", []):

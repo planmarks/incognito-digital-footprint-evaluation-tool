@@ -57,7 +57,7 @@ function dosButtons(key, opts = {}) {
     return b;
   };
   const yes = make("me", "Correct", "Correct: it is yours. Keep it in the dossier and on the map"), no = make("not", "False", "False: it is not yours. Hide it and leave it out");
-  const at = key.replace(/^page\//, ""), back = dos.d.back[at] && incBadge("note", "Found again " + dosDay(dos.d.back[at]));
+  const at = key.replace(/^page\//, ""), back = dos.d.back[at] && incBadge("note", (key.startsWith("password/") ? "Confirmed in a leak " : "Found again ") + dosDay(dos.d.back[at]));
   const gone = /^(account|google|page)\//.test(key) && make("gone", "Removed", "Removed: it was yours and has been taken down. Keep it on record, off the active list");  // what leaked cannot be taken back
   // active / old: once an account is marked correct, say whether you can still reach it (green) or it is gone or locked (orange)
   let life = null;

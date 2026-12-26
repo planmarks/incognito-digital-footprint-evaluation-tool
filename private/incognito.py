@@ -13,7 +13,7 @@ import time
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 import httpx
 
@@ -96,7 +96,10 @@ def load():
     d.setdefault("marks", {})  # page: "me", "not" or "gone" (it was about you and was taken down), as you said
     d.setdefault("state", {})  # an account you marked correct: "active" or "old" (still reachable, or not), as you said
     d.setdefault("removed", {})  # {what is marked "gone": when, and what it was}
-    d.setdefault("back", {})  # {what was marked "gone" and found again later: when}
+    d.setdefault("back", {})  # {what a scan found again although you marked it "gone": when}. Your mark stays; you decide
+    for k, x in d["back"].items():  # scans before 2026-12-27 changed "gone" to "me" by themselves. What you did not touch since is put back
+        if d["marks"].get(k) == "me" and k not in d["state"] and k not in d["removed"] and x.get("removed"):
+            d["marks"][k], d["removed"][k] = "gone", {**{a: b for a, b in x.items() if a != "removed"}, "time": x["removed"]}
     d.setdefault("added", [])  # pages you added yourself
     d.setdefault("results", {})
     d.setdefault("seen", {})
@@ -669,12 +672,17 @@ def _all(parts, browser=False, pid="", depth=""):
                     for x in _rows(got):
                         x["new"] = x["url"] not in before and bool(before)  # the first check has nothing to compare with
                         d["seen"].setdefault(x["url"], now)
-                if p == "passwords":  # you said False when it was only a guess from a leak: now that the password itself is known, it counts again
+                if p == "passwords":  # you said False when it was only a guess from a leak: now the password itself is known, so you are told
                     was = {x["where"]: x["count"] for x in (d["results"].get(p) or {}).get("items", [])}
                     for x in got["items"]:
                         if x["count"] and was.get(x["where"]) == 0 and d["marks"].get("password/" + x["where"]) == "not":
-                            del d["marks"]["password/" + x["where"]]
+                            k = "password/" + x["where"]
+                            d["back"][k] = {"key": k, "title": x["where"], "url": "", "time": time.time()}
                 d["results"][p] = {"time": time.time(), **got}
+                if p == "usernames":
+                    for (_, u), urls in _same(d["marks"], t["usernames"]).items():
+                        for url in urls[:-1] if u else []:
+                            forget(d, "account/" + url)  # an older mark of the same account, under another address
                 _again(d, p, got, began)
                 _save(d)
             _part(p, "done")
@@ -704,7 +712,7 @@ def _all(parts, browser=False, pid="", depth=""):
 
 
 def _again(d, p, got, began):
-    """What you marked as removed but this check really found again counts as correct again, and says so."""
+    """Says so when this check really found what you marked as removed. The mark itself is yours: a scan never changes it."""
     left = got.get("left", [])
     got = {"items": [x for x in got["items"] if x.get("email", x.get("username")) not in left or p == "mentions"]}  # only what was looked at now
     if p == "usernames":  # only a dedicated tool resurrects a removed account: the quick built-in check has false hits, and must not override your "Removed"
@@ -721,10 +729,9 @@ def _again(d, p, got, began):
     for k in found:
         was = d["removed"].get(k)
         if d["marks"].get(k) == "gone" and was and was["time"] < began:
-            del d["removed"][k]
-            d["marks"][k], d["back"][k] = "me", {**was, "removed": was["time"], "time": time.time()}
-            d["done"] = {a: t for a, t in (d.get("done") or {}).items() if not (a == was["key"] or a.startswith(was["key"] + "/"))}  # its tasks start anew
-            _say(f"Found again, though you marked it as removed: {was['title']}")
+            if k not in d["back"]:
+                _say(f"Found again, though you marked it as removed: {was['title']}")
+            d["back"][k] = {**was, "removed": was["time"], "time": time.time()}
 
 
 def _rows(r):
@@ -903,12 +910,24 @@ def _accounts(emails):
     rows, emails = [], _due("accounts", emails)
     before = {x["email"]: x for x in (load()["results"].get("accounts") or {}).get("items", [])}  # every scan keeps what the ones before found
     marks = load()["marks"]
+    marked = {_site_key(k.removeprefix("account/")): k.removeprefix("account/") for k in marks if k.startswith("account/")}
+    known = {}
+
+    def same(rows_):  # as in _usernames: a site keeps the address that you know it by
+        return [{**a, "url": known.get(_site_key(a["url"]), a["url"])} for a in rows_]
+
+    def there(rows_, fresh, key):  # what an earlier scan found and this one found too is not only from earlier
+        now = {key(a["url"]) for a in fresh}
+        for a in rows_:
+            if a.get("old") and a.get("found") is True and key(a["url"]) in now:
+                del a["old"]
     for e in emails:
+        known = {**{_site_key(a["url"]): a["url"] for a in before.get(e, {}).get("accounts", [])}, **marked}
         if _run["stop"]:
             break
         _step(f"Looking where {e} shows")
         try:
-            row = {"email": e, "accounts": call("/email-accounts", {"email": e})["accounts"], "checked": "", "error": ""}
+            row = {"email": e, "accounts": same(call("/email-accounts", {"email": e})["accounts"]), "checked": "", "error": ""}
         except Late:
             break
         if e in before:  # keep what earlier scans found, and anything you judged, so nothing you confirmed is lost
@@ -923,7 +942,8 @@ def _accounts(emails):
             try:
                 r = call("/user-scanner", {"email": e}, 660)
                 have = {_site_key(a["url"]) for a in row["accounts"] if a.get("found") is True}
-                row["accounts"] += [{**a, "url": a["url"].rstrip("/"), "by": "user-scanner"} for a in r["sites"] if _site_key(a["url"]) not in have]
+                row["accounts"] += [{**a, "url": a["url"].rstrip("/"), "by": "user-scanner"} for a in same(r["sites"]) if _site_key(a["url"]) not in have]
+                there(row["accounts"], r["sites"], _site_key)
                 checks.append(f"user-scanner: {r['checked']} sites answered, {r['unsure']} did not")
             except files.Bad as x:
                 row["error"] = f"user-scanner: {x}"
@@ -932,7 +952,8 @@ def _accounts(emails):
             try:
                 r = call("/holehe", {"email": e}, 660)
                 have = {_host_key(a["url"]) for a in row["accounts"]}  # one platform per host: a Holehe trace adds nothing if that site is already here
-                row["accounts"] += [{**a, "url": a["url"].rstrip("/"), "by": "Holehe"} for a in r["sites"] if _host_key(a["url"]) not in have]
+                row["accounts"] += [{**a, "url": a["url"].rstrip("/"), "by": "Holehe"} for a in same(r["sites"]) if _host_key(a["url"]) not in have]
+                there(row["accounts"], r["sites"], _host_key)
                 checks.append(f"Holehe: {r['checked']} sites")
             except files.Bad as x:
                 row["error"] = (row["error"] + " · " if row["error"] else "") + f"Holehe: {x}"
@@ -968,6 +989,37 @@ def _host_key(url):
     return urlsplit(url.lower()).netloc.removeprefix("www.") or _site_key(url)
 
 
+def _names(url, u):
+    """Is this the address of the account u? The name must stand alone in it: kim is not in /kimberly."""
+    s = urlsplit(url)
+    host = s.netloc.lower().removeprefix("www.").split(".")
+    return (len(host) > 2 and host[0] == u.lower()) or bool(re.search(rf"(?<![\w.-]){re.escape(u)}(?![\w.-])", unquote(s.path + "?" + s.query), re.I))
+
+
+def _same(marks, users):
+    """{(platform, username): [the addresses you marked, the newest mark last]}. Tools write one account in different ways, such as
+    www.site.com/profile/kim and site.com/u/kim. Username "" when the address does not say whose it is."""
+    out = {}
+    for k in marks:
+        if k.startswith("account/"):
+            url = k.removeprefix("account/")
+            out.setdefault((_host_key(url), next((u.lower() for u in users if _names(url, u)), "")), []).append(url)
+    return out
+
+
+def forget(d, k):
+    for x in ("marks", "state", "removed", "back"):
+        d[x].pop(k, None)
+
+
+def others(d, k, users):
+    """The other addresses under which you marked this same account."""
+    if not k.startswith("account/"):
+        return []
+    url = k.removeprefix("account/")
+    return ["account/" + x for (_, u), urls in _same(d["marks"], users).items() if u and url in urls for x in urls if x != url]
+
+
 def _usernames(users):
     from concurrent.futures import ThreadPoolExecutor
     from contextvars import copy_context
@@ -975,6 +1027,7 @@ def _usernames(users):
     use, have = _tools(), {} if quick else installed() or {}
     before = {x["username"]: x for x in (load()["results"].get("usernames") or {}).get("items", [])}  # every scan keeps what the ones before found
     marks = load()["marks"]
+    mine = _same(marks, targets()["usernames"])
 
     def one(u):
         if _run["stop"]:
@@ -984,13 +1037,18 @@ def _usernames(users):
             got = call("/username", {"username": u})
         except Late:
             return None
-        told, ran = set(), set()
+        told, ran, hidden = set(), set(), dict(before.get(u, {}).get("hidden") or {})
+        # an account keeps the address you know it by, whatever this scan's tools write: your marks belong to that address
+        known = {**hidden, **{_host_key(s["url"]): s["url"] for s in before.get(u, {}).get("sites", []) if s.get("found") is True}, **{h: urls[-1] for (h, who), urls in mine.items() if who == u.lower()}}
         sites, checked, errors = {}, {"Built-in check": f"{len(got['sites'])} sites"}, []
 
         def add(rows_, by):
             for s in rows_:
                 k = _host_key(s["url"])  # one entry per platform, however many tools (or paths) report it
+                s = {**s, "url": known.get(k, s["url"])}
                 mk = marks.get("account/" + s["url"], "")  # your own judgement on this exact account
+                if mk == "not":
+                    hidden[k] = s["url"]
                 if s["found"] is True and (mk == "not" or (mk == "gone" and by == "Built-in check")):
                     continue  # you marked it False (not yours) or Removed: a fresh hit must not raise it again. The built-in check in particular keeps re-finding real accounts that are not yours (common usernames on PyPI, Last.fm); only a dedicated tool may bring a Removed one back, through _again
                 x = sites.setdefault(k, {"site": s["site"], "url": s["url"], "found": s["found"], "by": [], "info": {}})
@@ -998,6 +1056,7 @@ def _usernames(users):
                     if x["found"] is not True:  # the first tool to confirm the account gives it its name and address
                         x["site"], x["url"] = s["site"], s["url"]
                     x["found"] = True
+                    x.pop("old", None)  # it is there now, not only in an earlier scan
                     if by not in x["by"]:
                         x["by"].append(by)
                     if k not in told:
@@ -1008,7 +1067,11 @@ def _usernames(users):
                     x["tags"] = s["tags"]
         add(got["sites"], "Built-in check")
         for s in before.get(u, {}).get("sites", []):  # keep what earlier scans found, and anything you judged, so nothing you confirmed is lost
-            k, mk = _host_key(s["url"]), marks.get("account/" + s["url"], "")
+            k = _host_key(s["url"])
+            s = {**s, "url": known.get(k, s["url"])}
+            mk = marks.get("account/" + s["url"], "")
+            if mk == "not":
+                hidden[k] = s["url"]
             x = sites.get(k)
             if (x is not None and x["found"] is True) or mk == "not":
                 continue  # found fresh this scan, or you said it is not yours
@@ -1042,8 +1105,8 @@ def _usernames(users):
                 errors.append(f"Maigret: {e}")
         _step("", 1)
         if _run["stop"] and not quick and any(use.get(t) and have.get(t) and t not in ran for t in ("sherlock", "maigret")):  # you stopped it before every tool was done
-            return {"username": u, "sites": list(sites.values()), "by_hand": got["by_hand"], "checked": checked, "errors": [], "cut": True}
-        return {"username": u, "sites": list(sites.values()), "by_hand": got["by_hand"], "checked": checked, "errors": errors}
+            return {"username": u, "sites": list(sites.values()), "by_hand": got["by_hand"], "checked": checked, "errors": [], "hidden": hidden, "cut": True}
+        return {"username": u, "sites": list(sites.values()), "by_hand": got["by_hand"], "checked": checked, "errors": errors, "hidden": hidden}
     if quick:  # three at a time
         with ThreadPoolExecutor(3) as pool:
             rows = list(pool.map(lambda job: job[0].run(one, job[1]), [(copy_context(), u) for u in users]))

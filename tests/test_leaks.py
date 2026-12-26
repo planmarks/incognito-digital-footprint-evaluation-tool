@@ -91,8 +91,12 @@ def test_scan(c, clean, monkeypatch):  # noqa: F811
     g = inc.progress()
     assert g["live"]["passwords"] == 2 and [e["title"][:8] for e in g["events"] if e.get("what") == "Leaked password"] == ["big.com,", "kim@x.ee"]
     assert "big.com" not in str(calls) and "something" not in str(calls)  # nothing from the vault goes online
-    # False was said about a guess; when the password itself turns up in the lists, it counts again
+    # False was said about a guess; when the password itself turns up in the lists, you are told, and the mark stays yours
     say(c, ["password/kim@x.ee"], "not")
     c.post("/api/vault/save", json={"entries": [{"where": "kim@x.ee", "password": "Secret-Hunter-77"}]})
     inc._all(["passwords"])
-    assert "password/kim@x.ee" not in inc.load()["marks"] and c.get("/api/incognito").json()["leaked"]["kim@x.ee"]["count"] == 42
+    r = c.get("/api/incognito").json()
+    assert r["marks"]["password/kim@x.ee"] == "not" and "password/kim@x.ee" in r["back"] and "back/password/kim@x.ee" in [t["key"] for t in r["report"]["tasks"]]
+    say(c, ["password/kim@x.ee"], "me")
+    assert "password/kim@x.ee" not in c.get("/api/incognito").json()["back"]
+    assert c.get("/api/incognito").json()["leaked"]["kim@x.ee"]["count"] == 42
