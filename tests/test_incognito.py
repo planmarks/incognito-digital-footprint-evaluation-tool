@@ -123,6 +123,40 @@ def fake(calls, page="a", signed_in=True):
     return call
 
 
+def test_marks_lower_the_tiles(c, clean, monkeypatch):  # noqa: F811
+    me(c, emails=["kim@x.ee"], social={})
+    good, state = fake([]), {"ghunt": True}
+
+    def call(path, body, seconds=180):
+        if path == "/stealers":
+            return {"computers": [{"date": "2024-01-01", "computer": "PC-1", "virus": "Lumma", "system": "Windows 11", "sites": 3, "work": 0}] if body["email"] == "kim@x.ee" else []}
+        if path == "/ghunt" and not state["ghunt"]:
+            raise files.Bad("The sign-in has run out")
+        return good(path, body, seconds)
+    monkeypatch.setattr(inc, "call", call)
+    monkeypatch.setattr(inc, "GAP", 0)
+    now = lambda: [c.get("/api/incognito").json()["summary"][k] for k in ("breaches", "stealers", "google")]  # noqa: E731
+
+    def scan():
+        inc._run["live"] = {}  # as start() does
+        inc._all(["breaches", "stealers", "google"])
+    scan()
+    assert now() == [1, 1, 1] == [inc.progress()["live"][k] for k in ("breaches", "stealers", "google")]
+    state["ghunt"] = False  # no answer: what was found before stays, and says so
+    scan()
+    x, = [x for x in inc.load()["results"]["google"]["items"] if x["email"] == "kim@x.ee"]
+    assert now() == [1, 1, 1] and x["found"] and x["name"] == "Kim" and "run out" in x["error"]
+    assert c.post("/api/incognito/mark", json={"keys": ["leak/Big", "stealer/kim@x.ee|2024-01-01|PC-1|Lumma"], "value": "not"}).status_code == 200
+    assert c.post("/api/incognito/mark", json={"keys": ["google/kim@x.ee"], "value": "gone"}).status_code == 200
+    assert now() == [0, 0, 0]
+    scan()
+    assert "google/kim@x.ee" not in inc.load()["back"]  # not found again: nobody looked
+    state["ghunt"] = True
+    scan()
+    assert now() == [0, 0, 0] == [inc.progress()["live"][k] for k in ("breaches", "stealers", "google")]  # a new scan does not count them either
+    assert "google/kim@x.ee" in inc.load()["back"] and "error" not in inc.load()["results"]["google"]["items"][0]
+
+
 def test_pages_you_marked():
     rows = [{"url": u, "on": "yes"} for u in ("https://vk.com/kim", "https://www.vk.ru/kim/", "https://x.ee/1", "https://x.ee/2")]
     def of(marks):  # noqa: E306

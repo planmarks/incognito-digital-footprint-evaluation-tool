@@ -282,13 +282,12 @@ function incTiles(d, page) {
   const acctSub = page === "scan" ? "found in this scan" : "you marked correct";
   const count = (st) => b.filter((x) => x.status === st).length;
   const box = el("div", undefined, "inc-tiles"); box.dataset.page = page || "";  // a refresh re-renders with the same page meaning
-  const tile = (k, label, v, sub, { done = true, bad = false, hot = false, badge = null, trend = [], quiet = false, open, graph = null, peak = null, tip = null }) => {
+  const tile = (k, label, v, sub, { done = true, bad = false, hot = false, badge = null, trend = [], quiet = false, open, graph = null, tip = null }) => {
     const t = el("button", undefined, "inc-tile"), head = el("span", undefined, "lab"), change = trend.length > 1 ? trend[trend.length - 1] - trend[trend.length - 2] : 0;
     t.type = "button"; t.dataset.k = k; t.onclick = open;
     head.append(incYou(label), ...(badge ? [badge] : []));
     t.append(head, el("span", done ? incNum(v) : "–", "val" + (done && hot && v ? " hot" : "")), el("span", done ? incYou(String(sub)) : "Not checked yet", "sub"));
-    if (peak !== null) t.title = `The most found so far. The last scan found ${incNum(peak)}.`;
-    else if (change) t.title = `${Math.abs(change)} ${change > 0 ? "more" : "fewer"} than in the check before`;
+    if (change) t.title = `${Math.abs(change)} ${change > 0 ? "more" : "fewer"} than in the check before`;
     t.append(graph || incSpark(trend, quiet ? "quiet" : bad && change > 0 ? "hot" : ""));
     if (!tip) { box.append(t); return; }
     const wrap = el("div", undefined, "inc-tile-tip"); wrap.append(t, tip); box.append(wrap);  // a button of its own, so it cannot be inside the tile
@@ -303,9 +302,9 @@ function incTiles(d, page) {
   ]) {
     if (/^(passwords|stealers)$/.test(k) && !d.parts[k]) continue;
     const at = k === "usernames" && !r.usernames ? "accounts" : k, done = !!r[at], key = k === "usernames" ? "accounts" : k;
-    const exact = /^(usernames|passwords|mentions)$/.test(k);  // an exact count, not the running peak: accounts (this scan, or your correct ones), pages (your correct ones), and passwords, which go down when you change them
-    const trend = !done ? [] : k === "mentions" ? [...h.map((x) => x.pages_sure).filter((n) => n !== undefined), v] : h.map((x) => x[key] ?? 0), top = !exact && done ? Math.max(v || 0, ...trend) : v;  // the most ever found, so a flaky re-scan never lowers it
-    tile(k, label, top, sub, { done, bad, hot: /^(passwords|stealers)$/.test(k), badge: bad && done ? incBadge(top ? "bad" : "good", top ? "Take action" : "Clear") : null, trend, peak: !exact && top > (v || 0) ? v || 0 : null, quiet: k === "mentions" && !s.pages_open, tip: k === "passwords" && v ? secTip() : null, open: () => incOpen(at) });
+    const was = k === "mentions" ? h.map((x) => x.pages_sure).filter((n) => n !== undefined) : h.map((x) => x[key] ?? 0);
+    const trend = !done ? [] : k === "usernames" ? was : [...was.slice(0, -1), v || 0];  // what you marked since the last scan counts too, so the line ends at the number shown
+    tile(k, label, v, sub, { done, bad, hot: /^(passwords|stealers)$/.test(k), badge: bad && done ? incBadge(v ? "bad" : "good", v ? "Take action" : "Clear") : null, trend, quiet: k === "mentions" && !s.pages_open, tip: k === "passwords" && v ? secTip() : null, open: () => incOpen(at) });
   }
   // brokers are tracked by hand, so they have no trend over time: a proportion bar instead of a line
   const open = count("found") + count("asked");
@@ -597,9 +596,9 @@ function incPartBody(p, k, r, d) {
     }
   }
   if (k === "google") for (const x of items) {
-    if (x.error) { p.append(row(x.email, x.error)); continue; }
+    if (x.error && !x.found) { p.append(row(x.email, x.error)); continue; }
     if (!x.found) { p.append(row(x.email, "No public Google account found.")); continue; }
-    const facts = [x.name && `Name shown: ${x.name}`, x.own_photo ? "Has its own profile picture" : "Default profile picture",
+    const facts = [x.error && `From an earlier scan, the last one did not work: ${x.error.replace(/\.$/, "")}`, x.name && `Name shown: ${x.name}`, x.own_photo ? "Has its own profile picture" : "Default profile picture",
       x.last_edit && `Profile last changed: ${x.last_edit}`, `Maps: ${x.maps_reviews} reviews, ${x.maps_photos} photos`,
       x.calendar ? "Calendar is PUBLIC" : "Calendar not public", x.games ? "Has a Play Games profile" : "",
       x.services?.length ? "Services: " + x.services.join(", ") : ""].filter(Boolean).join(" · ");

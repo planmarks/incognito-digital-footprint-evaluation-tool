@@ -402,7 +402,12 @@ def _found(key, what, title, text="", bad=False, url="", again=False):
     an earlier scan and not looked at now, so it is only counted."""
     with _lock:
         part = next((p["id"] for p in _run["parts"] if p["state"] == "now"), "")
-        _run["live"].setdefault(TILE.get(part, part), set()).add(key)
+    mark = {"breaches": "leak", "stealers": "stealer", "google": "google"}.get(part)  # what you marked false or removed is not in these numbers
+    out = bool(mark) and f"{mark}/{key}".lower() in {k.lower() for k, v in load()["marks"].items() if v in ("not", "gone")}
+    with _lock:
+        live = _run["live"].setdefault(TILE.get(part, part), set())
+        if not out:
+            live.add(key)
         if again:
             return
         _event("found", str(text or "")[:300], what=what, title=str(title)[:200], bad=bad, url=url if url.startswith("http") else "")
@@ -727,7 +732,7 @@ def _again(d, p, got, began):
     elif p == "accounts":
         found = {"account/" + a["url"] for x in got["items"] for a in x.get("accounts", []) if a.get("found") is True and not a.get("old") and a.get("by")}
     elif p == "google":
-        found = {"google/" + x["email"] for x in got["items"] if x.get("found")}
+        found = {"google/" + x["email"] for x in got["items"] if x.get("found") and not x.get("error")}
     elif p == "mentions":  # only a page that was opened after you said so: search results show pages long after they are gone
         found = {r["url"] for r in _rows(got) if r.get("on") == "yes" and not r.get("gone") and r.get("where") != "search"
                  and r.get("read", 0) > (d["removed"].get(r["url"]) or {}).get("time", 0)}
@@ -1150,7 +1155,7 @@ def _google(emails):
         raise files.Bad("GHunt is not installed. Run the installer again.")
     if not have.get("ghunt_signed_in"):
         raise files.Bad("GHunt is not signed in to Google yet. See the README, “GHunt sign-in”.")
-    rows = []
+    rows, was = [], {x["email"]: x for x in (load()["results"].get("google") or {}).get("items", []) if x.get("found")}
     for e in emails:
         if _run["stop"]:
             break
@@ -1164,7 +1169,7 @@ def _google(emails):
         except files.Bad as x:
             if _run["stop"]:
                 break  # this one is for the next scan
-            rows.append({"email": e, "found": None, "error": str(x)})
+            rows.append({"email": e, "found": None, **was.get(e, {}), "error": str(x)})  # no answer does not mean that the account is gone
         _step("", 1)
     return _rest("google", "email", emails, rows)
 
