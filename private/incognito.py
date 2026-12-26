@@ -991,6 +991,23 @@ def _site_key(url):
     return (s.netloc.removeprefix("www.") + s.path).rstrip("/")
 
 
+TRACKING = re.compile(r"utm_|mtm_|(?:fbclid|gclid|gclsrc|dclid|msclkid|yclid|igshid|igsh|mc_cid|mc_eid|_ga|_gl|srsltid|ref_src)(?:=|$)", re.I)  # says where a visitor came from, not which page
+
+
+def spelling(key):
+    """The same for every way to write one address: with or without www, https, a last slash and tracking words. key: "account/…", or
+    "page/…" or a page's address alone. In the address of a page capital letters can matter."""
+    kind, _, url = key.partition("/") if key.startswith(("account/", "page/")) else ("page", "", key)
+    try:
+        s = urlsplit(url)
+    except ValueError:
+        return kind, url
+    words = "&".join(w for w in s.query.split("&") if w and not TRACKING.match(w))
+    place = s.fragment if kind == "account" or s.fragment.startswith(("/", "!")) else ""  # a place in the page, not another page
+    said = unquote(s.path).rstrip("/") + (f"?{words}" if words else "") + (f"#{place}" if place else "")
+    return kind, s.netloc.lower().removeprefix("www.") + (said.lower() if kind == "account" else said)
+
+
 def _host_key(url):
     """One platform, by its host alone: the same site from several tools, or under different paths, counts once."""
     return urlsplit(url.lower()).netloc.removeprefix("www.") or _site_key(url)

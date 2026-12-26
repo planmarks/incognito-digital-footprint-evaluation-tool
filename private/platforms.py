@@ -60,7 +60,8 @@ def breakdown(finds, site_of):
         x = at.setdefault(SITES[site][0] if site in SITES else site, {"name": name, "type": kind, "finds": []})
         if x["type"] == OTHER:  # found by two programs, and only one of them knows what it is
             x["type"] = kind
-        x["finds"].append({"key": f["key"], "url": f["url"], "with": [b.split(":", 1)[1] for b in f["by"] if not b.startswith("name:")], "mark": f["mark"]})
+        x["finds"].append({"key": f["key"], "url": f["url"], "with": [b.split(":", 1)[1] for b in f["by"] if not b.startswith("name:")], "mark": f["mark"],
+                           "profile": any(b.startswith("user:") for b in f["by"]) and not f.get("mail")})  # found by its username, so also kim.example.com is one
     types = {}
     for x in at.values():
         types.setdefault(x.pop("type"), []).append(x)

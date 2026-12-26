@@ -211,15 +211,45 @@ def findings(d, t):
             add("page", y["url"], by, title=y.get("page_title") or y.get("title") or y["url"], sub=y.get("quote") or "", url=y["url"],
                 host=_host(y["url"]), date=y.get("date") or "", shows=y.get("shows") or [])
     kept = ["name:" + t["name"]] if t["name"] else (["user:" + u for u in t["usernames"][:1]] or ["email:" + e for e in t["emails"][:1]])
-    norm = lambda u: re.sub(r"^https?://(www\.)?", "", u.lower()).rstrip("/")
-    seen = {norm(f["url"]) for f in out.values() if f["kind"] == "account" and f.get("url")}
+    seen = {inc.spelling(k) for k in out if k.startswith("account/")}
     for key, mk in marks.items():  # an account you marked correct stays, even if a later scan no longer turns it up
         if mk == "me" and key.startswith("account/"):
             url = key.split("/", 1)[1]
-            if norm(url) not in seen:  # the same account under http/https/www/a trailing slash is not a second node
-                seen.add(norm(url))
-                add("account", url, list(kept), title=_host(url) or url, url=url, host=_host(url), info={})
-    return list(out.values())
+            add("account", url, [] if inc.spelling(key) in seen else list(kept), title=_host(url) or url, url=url, host=_host(url), info={})
+            seen.add(inc.spelling(key))
+    return _once(out, marks, d.get("state") or {})
+
+
+def _once(out, marks, state):
+    """An account or page that was found under several spellings of its address counts once. It goes by the spelling that you marked, and
+    keeps the others in "also"."""
+    groups, order, now = {}, {k: i for i, k in enumerate(marks)}, {}
+    for f in out.values():
+        groups.setdefault(inc.spelling(f["key"]) if f["kind"] in ("account", "page") else f["key"], []).append(f)
+    rows = []
+    for fs in groups.values():
+        x = fs[0]
+        if len(fs) > 1:
+            at = lambda f: order.get(f["key"].removeprefix("page/"), -1)  # noqa: E731
+            say = max(fs, key=at)["mark"]  # your newest word counts
+            pick = min((f for f in fs if f["mark"] == say), key=lambda f: (f["key"] not in state, at(f)))
+            x = {**x, "key": pick["key"], "url": pick["url"], "mark": say, "also": [f["key"] for f in fs if f is not pick]}
+            for f in fs:
+                now[f["key"]] = pick["key"]
+                x["by"] = x["by"] + [b for b in f["by"] if b not in x["by"]]
+                for k in ("sub", "date", "last", "mail"):
+                    if f.get(k) and not x.get(k):
+                        x[k] = f[k]
+                for k in ("shows", "tags", "named"):
+                    if f.get(k):
+                        x[k] = list(dict.fromkeys([*(x.get(k) or []), *f[k]]))
+                if f.get("info"):
+                    x["info"] = {**f["info"], **(x.get("info") or {})}
+        rows.append(x)
+    for x in rows:
+        if x.get("links"):
+            x["links"] = [[now.get(k, k), *more] for k, *more in x["links"]]
+    return rows
 
 
 def on_platforms(fs):
@@ -265,7 +295,9 @@ def mark(keys, value):
     with files._lock:
         d = inc.load()
         pages = {x["url"] for x in inc._rows(d["results"].get("mentions"))}
-        what = {f["key"]: f for f in findings(d, inc.targets())}
+        what = {}
+        for f in findings(d, inc.targets()):
+            what.update({k: {**f, "url": k.split("/", 1)[1]} for k in f.get("also", [])}, **{f["key"]: f})
         known = set(what) | {_key("page", u) for u in pages} | {x["key"] for x in d["removed"].values()} | {k for x in (d["results"].get("mailbox") or {}).get("items", []) for k in ["account/https://" + x["host"]]} | {x["key"] for x in new(d, inc.targets())}
         if not keys or not set(keys) <= known:
             raise files.Bad("That finding is not in the list any more.")
@@ -274,6 +306,8 @@ def mark(keys, value):
             k = key.removeprefix("page/")  # pages were marked before the others, by their address alone
             for o in inc.others(d, k, users):
                 inc.forget(d, o)  # the newest word counts
+            for o in [o for o in d["marks"] if o != k and d["marks"][o] != value and key.startswith(("account/", "page/")) and inc.spelling(o) == inc.spelling(key)]:
+                inc.forget(d, o)  # the same address, written in another way
             d["marks"].pop(k, None)
             d["back"].pop(k, None)
             if value != "me":

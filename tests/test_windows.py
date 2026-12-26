@@ -137,10 +137,10 @@ def test_sealed_folders(tmp_path):
     d = tmp_path / "data"
     (d / "me").mkdir(parents=True)
     (d / "me/x").write_text("x")
-    windows.folder(d, (me, windows.CHANGE), (windows.sid("Incognito"), windows.READ))
+    windows.folder(d, (me, windows.CHANGE), (windows.sid("IncognitoNotThere"), windows.READ))
     for p in (d, d / "me/x"):
         said = subprocess.run(["icacls", str(p)], capture_output=True, text=True).stdout
-        assert len(re.findall(r":(?:\([A-Z]+\))+", said)) == 4 and windows.sid("Incognito") in said  # the system, administrators and the two named, nobody else
+        assert len(re.findall(r":(?:\([A-Z]+\))+", said)) == 4 and windows.sid("IncognitoNotThere") in said  # the system, administrators and the two named, nobody else
     (d / "me/x").write_text("y")
 
 

@@ -1,7 +1,7 @@
 "use strict";
 // Incognito's dossier: a map of how a person's details, accounts, leaks and pages hang together, the report of what to do,
 // and the buttons that say if a finding is correct. Loaded after incognito.js and uses its helpers. Names start with dos.
-const dos = { view: "map", sure: false, off: new Set(), pick: "", at: new Map(), who: null, d: null, box: null, types: new Set() };
+const dos = { view: "map", sure: false, off: new Set(), pick: "", at: new Map(), who: null, d: null, box: null, types: new Set(), sites: new Set() };
 const DOS_KINDS = { name: "Names", email: "Emails", user: "Usernames", phone: "Phones", domain: "Domains", plate: "Number plates", stealer: "Infected computers", password: "Leaked passwords", google: "Google", leak: "Leaks", username: "Usernames found", address: "Emails found", account: "Accounts", sender: "Mail senders", page: "Pages", home: "Home network", device: "Device", broker: "Data broker" };
 const DOS_ICON = { me: "M12 8m-4 0a4 4 0 1 0 8 0a4 4 0 1 0-8 0M4 21c0-4 4-6.500 8-6.500s8 2.500 8 6.500", name: "M4 5h16v14H4zM8 10h8M8 14h5", email: "M3 6h18v12H3zM3 7l9 6 9-6", phone: "M7 3h10v18H7zM11 18h2",
   domain: "M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0-18 0M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18", plate: "M2 7h20v10H2zM6 10v4M10 10v4M14 10v4M18 10v4", leak: "M12 4 21 20H3zM12 10v4M12 17v.1", google: "M19 8a8 8 0 1 0 1 4h-7", page: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6",
@@ -320,28 +320,33 @@ function dosWhere(box, w) {
     s.append(el("span", k.name, "name"), track, el("span", incNum(k.rows.length), "num"), el("small", names.slice(0, 8).join(", ") + (names.length > 8 ? ` and ${names.length - 8} more` : "")));
     x.append(s);
     let drawn = false;
-    const draw = () => {  // real profiles (a username/path in the address) first, then email traces (a bare host the platform saw your email on)
-      if (drawn) return; drawn = true;
-      for (const y of k.rows) {
-        const profiles = y.finds.filter((f) => dosHasPath(f.url)), traces = y.finds.filter((f) => !dosHasPath(f.url));
-        for (const f of profiles) x.append(dosFind(y, f));
-        for (const f of traces) x.append(dosTrace(y, f));
-      }
-    };
+    const draw = () => { if (drawn) return; drawn = true; x.append(...k.rows.map(dosSite)); };
     x.open = dos.types.has(k.name); if (x.open) draw();
     x.ontoggle = () => { if (x.open) { dos.types.add(k.name); draw(); } else dos.types.delete(k.name); };
     box.append(x);
   }
 }
+function dosSite(x) {  // one row for each platform. With several accounts it opens to show them
+  const real = (f) => f.profile || dosHasPath(f.url), profiles = x.finds.filter(real), traces = x.finds.filter((f) => !real(f));  // an account of its own, or only a sign that your email is known there
+  const alone = x.finds.length === 1, rows = [...profiles.map((f) => dosFind(x, f, alone)), ...traces.map((f) => dosTrace(x, f, alone))];
+  if (alone) return rows[0];
+  const box = el("details", undefined, "dos-site"), s = el("summary", undefined, "item inc-row"), t = el("span", x.name), sure = x.finds.filter((f) => f.mark === "me").length;
+  const many = (n, one, more) => n && `${n} ${n === 1 ? one : more}`;
+  t.append(el("small", [many(profiles.length, "account", "accounts"), many(traces.length, "email trace", "email traces"), sure && `${sure} correct`].filter(Boolean).join(" · ")));
+  s.append(t); box.append(s, ...rows);
+  box.open = dos.sites.has(x.name);
+  box.ontoggle = () => { if (box.open) dos.sites.add(x.name); else dos.sites.delete(x.name); };
+  return box;
+}
 function dosHasPath(url) { try { return new URL(url).pathname.replace(/\/+$/, "").length > 0; } catch { return /^https?:\/\/[^/]+\/[^/]/.test(url); } }
-function dosFind(x, f) {  // a real profile: shown by its own address
-  const row = el("div", undefined, "item inc-row"), t = el("span", x.name);
-  t.append(el("small", f.url.replace(/^https?:\/\/(www\.)?/, "").slice(0, 80)));
+function dosFind(x, f, named) {  // a real profile: shown by its own address. named: with the name of the platform
+  const at = f.url.replace(/^https?:\/\/(www\.)?/, "").slice(0, 80), row = el("div", undefined, "item inc-row"), t = el("span", named || !at ? x.name : at);
+  if (named) t.append(el("small", at));
   row.append(t, dosButtons(f.key, { life: true })); if (f.url) row.append(incLink("Open", f.url));
   return dosRow(row, f.key);
 }
-function dosTrace(x, f) {  // an email trace: the platform merely showed your email, with a dropdown of exactly which addresses
-  const row = el("div", undefined, "item inc-row"), t = el("span", x.name), host = f.url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/+$/, "").slice(0, 80);
+function dosTrace(x, f, named) {  // an email trace: the platform merely showed your email, with a dropdown of exactly which addresses
+  const row = el("div", undefined, "item inc-row"), t = el("span", named ? x.name : ""), host = f.url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/+$/, "").slice(0, 80);
   const drop = el("details", undefined, "dos-trace");
   drop.append(el("summary", ["email trace", f.with.length ? `${f.with.length} ${f.with.length === 1 ? "address" : "addresses"}` : "", host].filter(Boolean).join(" · ")), el("div", f.with.join(", ") || "—", "hint"));
   t.append(drop);

@@ -310,6 +310,65 @@ def test_platforms(full):
     assert dossier.on_platforms([]) == {"count": 0, "types": []}
 
 
+def test_spelling():
+    s = inc.spelling
+    assert s("page/https://www.News.ee/a/?utm_source=x&fbclid=1#comments") == s("http://news.ee/a") == s("page/https://news.ee/a/")
+    assert s("https://news.ee/%C3%B5un") == s("https://news.ee/õun")
+    for a, b in (("https://news.ee/a?id=1", "https://news.ee/a?id=2"), ("https://v.ee/watch?v=aB", "https://v.ee/watch?v=ab"), ("https://m.news.ee/a", "https://news.ee/a"),
+                 ("https://app.ee/#/user/kim", "https://app.ee/#/user/tom"), ("account/https://a.ee/kim", "page/https://a.ee/kim"), ("https://news.ee/a", "https://news.ee/b")):
+        assert s(a) != s(b)
+    assert s("account/https://A.ee/Kim/") == s("account/http://www.a.ee/kim")
+
+
+def test_one_address_in_two_spellings_counts_once(full):
+    site = lambda u: {"site": "Adobe", "url": u, "found": True}  # noqa: E731
+    with files._lock:
+        d = inc.load()
+        d["results"]["accounts"]["items"] = [{"email": "kim@x.ee", "accounts": [site("https://adobe.com")]}, {"email": "two@y.com", "accounts": [site("https://www.adobe.com/")]}]
+        d["results"]["mentions"]["items"].append({"query": '"kimo"', "results": [{"url": "https://www.news.ee/1/?utm_source=x", "title": "News", "on": "yes", "shows": ["address"]}]})
+        inc._save(d)
+    one, two, page, again = "account/https://adobe.com", "account/https://www.adobe.com/", "page/https://news.ee/1", "page/https://www.news.ee/1/?utm_source=x"
+
+    def now():
+        r = full.get("/api/incognito").json()
+        nodes = {n["id"]: n for n in r["dossier"]["nodes"]}
+        finds = [f for k in r["platforms"]["types"] for p in k["platforms"] if p["name"] == "Adobe" for f in p["finds"]]
+        assert len({one, two} & set(nodes)) == len(finds) <= 1 and len({page, again} & set(nodes)) <= 1
+        return nodes, finds, r
+    nodes, finds, r = now()
+    assert finds[0]["key"] == one and finds[0]["with"] == ["kim@x.ee", "two@y.com"] and nodes[page]["shows"] == ["date of birth", "address"]
+    assert {(e["a"], e["b"]) for e in r["dossier"]["edges"]} >= {("email:kim@x.ee", one), ("email:two@y.com", one), ("user:kimo", page)}  # both details lead to it
+    # New Scan still lists both, and each can be marked: the newest word counts for the address
+    assert say(full, [two]).status_code == 200 and now()[1][0]["key"] == two and now()[1][0]["mark"] == "me"
+    assert say(full, [one], "not").status_code == 200 and now()[1] == [] and two not in inc.load()["marks"]
+    assert say(full, [two]).status_code == 200 and now()[1][0]["mark"] == "me" and one not in inc.load()["marks"]
+    # both correct: it stays the one you marked first, with what you said about it
+    assert full.post("/api/incognito/state", json={"keys": [two], "value": "old"}).status_code == 200
+    assert say(full, [one]).status_code == 200
+    nodes, finds, _ = now()
+    assert finds[0]["key"] == two and nodes[two]["state"] == "old" and inc.load()["marks"][one] == inc.load()["marks"][two] == "me"
+    assert say(full, [two], "").status_code == 200 and now()[1][0]["mark"] == "" and not {one, two} & set(inc.load()["marks"])
+    assert say(full, [again], "gone").status_code == 200 and inc.load()["removed"]["https://www.news.ee/1/?utm_source=x"]["url"] == "https://www.news.ee/1/?utm_source=x"
+    assert not {page, again} & set(now()[0])
+
+
+def test_connections_follow_a_merged_account():
+    f = lambda k, **m: {"key": k, "kind": k.split("/")[0], "url": k.split("/", 1)[1], "sub": "", "by": ["email:a@b.ee"], "mark": "", **m}  # noqa: E731
+    a, b = "account/https://a.ee", "account/https://www.a.ee/"
+    rows = dossier._once({a: f(a), b: f(b, mark="me", mail=True), "username/kim": f("username/kim", links=[[a, "A", "its mail names it"]])}, {b: "me"}, {})
+    assert [x["key"] for x in rows] == [b, "username/kim"] and rows[0]["also"] == [a] and rows[0]["mail"] and rows[1]["links"] == [[b, "A", "its mail names it"]]
+
+
+def test_a_profile_without_a_path(full):  # kim.example.com is an account, not only a sign of your email
+    with files._lock:
+        d = inc.load()
+        d["results"]["usernames"]["items"][0]["sites"].append({"site": "Board", "url": "https://kimo.board.example", "found": True})
+        d["results"]["accounts"]["items"][0]["accounts"].append({"site": "Board", "url": "https://board.example", "found": True})
+        inc._save(d)
+    [finds] = [p["finds"] for k in full.get("/api/incognito").json()["platforms"]["types"] for p in k["platforms"] if p["name"] == "Board"]
+    assert {f["url"]: f["profile"] for f in finds} == {"https://kimo.board.example": True, "https://board.example": False}
+
+
 def test_platform_list_is_sound():
     from private import platforms as p
     hosts = [h for text in p.KNOWN.values() for x in text.split(";") for h in x.split("=")[1].split()]
