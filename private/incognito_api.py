@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from . import business as biz
-from . import assistant, claude, company, delist, dossier, household, leaks, letters, mailbox, newsletters, score, vault
+from . import assistant, claude, company, delist, dossier, firms, household, leaks, letters, mailbox, newsletters, score, vault
 from . import incognito as inc
 
 async def whose(person: str = ""):
@@ -312,8 +312,30 @@ def incognito_broker(b: Broker):
     return {"ok": True}
 
 
+class Decide(BaseModel):
+    id: str = Field(max_length=40)
+    what: Literal["found", "none", "removed", "refused", "more", "undo", "drop"]
+
+
+@api.post("/incognito/firm/decide")
+def incognito_firm_decide(b: Decide):
+    firms.decide(b.id, b.what)
+    return {"ok": True}
+
+
+class Drafted(BaseModel):
+    ids: list[Annotated[str, Field(max_length=40)]] = Field(min_length=1, max_length=200)
+
+
+@api.post("/incognito/firm/sent")
+def incognito_firm_sent(b: Drafted):
+    for i in b.ids:
+        firms.was_sent(i)
+    return {"ok": True}
+
+
 class Letter(BaseModel):
-    kind: Literal["erase", "access", "remind", "complain"] = "erase"
+    kind: Literal["erase", "access", "both", "remind", "complain"] = "erase"
     id: str = Field("", max_length=40)  # the company; empty: a letter for any website
     lang: Literal["", "en", "et"] = ""
     show: list[Annotated[str, Field(max_length=500)]] | None = Field(None, max_length=300)  # which of your details go in; None: the usual ones

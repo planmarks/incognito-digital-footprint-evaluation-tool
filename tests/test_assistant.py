@@ -34,7 +34,7 @@ def on(c, empty):  # noqa: F811
         {"url": P["a"], "title": "News", "text": "", "on": "yes", "quote": "Kim Õun, kim.private@mail.ee, tel 5123 4567, of Acme Rockets", "also": ["kim.private@mail.ee", "Acme Rockets"], "shows": ["email"]},
         {"url": P["b"], "title": "Results", "text": "Kim Oun 3:59", "on": "yes"}, {"url": P["c"], "title": "Other", "text": "", "on": "no"}, {"url": P["d"], "title": "Closed", "text": "Kim", "on": "unknown"}]}]}
     inc._save(d)
-    c.post("/api/assistant/settings", json={"pages": True, "letters": True, "newsletters": True, "mails": True})
+    c.post("/api/assistant/settings", json={"pages": True, "letters": True, "newsletters": True, "mails": True, "brokers": True})
     key = json.loads(c.post("/api/assistant/connect", json={}).json()["config"])["mcpServers"]["incognito"]["env"]["INCOGNITO_KEY"]
 
     def ask(tool, status=200, **args):
@@ -226,6 +226,116 @@ def test_mails_to_senders(on, c, monkeypatch):  # noqa: F811
 def test_mails_need_their_own_switch(on, c):  # noqa: F811
     c.post("/api/assistant/settings", json={"pages": True, "letters": True, "newsletters": True})
     assert not {"senders_to_mail", "mail_result"} & assistant.may(on.key) and on("senders_to_mail", 404, mailbox="kim@x.example")
+
+
+def firm(c, i):  # noqa: F811
+    d = c.get("/api/incognito").json()
+    return next(b for b in [*d["brokers"], *d["asks"]] if b["id"] == i)
+
+
+def test_brokers_need_their_own_switch(on, c):  # noqa: F811
+    mine = {n for n, t in assistant.TOOLS.items() if t["can"] == "brokers"}
+    assert mine == {"brokers_to_look_up", "broker_looked_up", "broker_letters", "broker_letters_result", "requests_waiting", "request_answered"} and mine <= assistant.may(on.key)
+    c.post("/api/assistant/settings", json={"pages": True, "letters": True, "newsletters": True, "mails": True})
+    assert not mine & assistant.may(on.key) and on("broker_letters", 404, mailbox=ME["email"])
+
+
+def test_looking_you_up_at_brokers(on, c):  # noqa: F811
+    got = on("brokers_to_look_up", limit=25)
+    assert got["search_for"] == ME["name"] and "kim.private" not in json.dumps(got) and "5123" not in json.dumps(got)
+    all_ = {x["id"]: x for x in got["companies"]}
+    assert {"spokeo", "teatmik"} <= set(all_) and not {"lusha", "pipl", "pimeyes", "creditinfo"} & set(all_) and "Kim" in all_["spokeo"]["search"]
+    say = lambda status=200, **k: on("broker_looked_up", status, companies=[{"why": "Same town and work", **k}])  # noqa: E731
+    say(400, id="spokeo", result="listed")  # without the page nobody can check it
+    say(400, id="spokeo", result="listed", address="https://evil.example/spokeo.com")
+    say(400, id="lusha", result="absent")
+    on("broker_looked_up", 400, companies=[{"id": "radaris", "result": "absent", "why": "Not there"}, {"id": "nobody", "result": "absent", "why": "Not there"}])
+    assert not firm(c, "radaris").get("advice")  # all or nothing
+    page = "https://www.spokeo.com/Kim-Oun/x1"
+    on("broker_looked_up", companies=[{"id": "spokeo", "result": "listed", "address": page, "why": "Same town"}, {"id": "radaris", "result": "absent", "why": "No such name"}, {"id": "nuwber", "result": "unsure", "why": "A human check"},
+                                      {"id": "intelius", "result": "listed", "address": "https://www.intelius.com/k", "why": "Same name"}])
+    b = firm(c, "spokeo")
+    assert b["status"] == "" and b["advice"]["value"] == "listed" and b["advice"]["url"] == page  # only a suggestion
+    assert not {"spokeo", "radaris", "nuwber"} & {x["id"] for x in on("brokers_to_look_up", limit=25)["companies"]}
+    decide = lambda i, what: c.post("/api/incognito/firm/decide", json={"id": i, "what": what}).status_code  # noqa: E731
+    assert decide("radaris", "found") == 400 and decide("nuwber", "none") == 400 and decide("lusha", "found") == 400
+    assert decide("spokeo", "found") == decide("radaris", "none") == decide("intelius", "drop") == 200
+    b = firm(c, "spokeo")
+    assert b["status"] == "found" and "advice" not in b and firm(c, "radaris")["status"] == "none" and firm(c, "intelius")["status"] == ""
+    assert "intelius" not in {x["id"] for x in on("brokers_to_look_up", limit=25)["companies"]}  # you put it away
+    assert page in c.post("/api/incognito/letter", json={"kind": "erase", "id": "spokeo", "found": b["found"]}).json()["body"]
+    c.post("/api/incognito/broker", json={"id": "nuwber", "status": "none"})
+    assert "advice" not in firm(c, "nuwber")  # your own word counts
+
+
+def test_letters_in_your_mailbox(on, c):  # noqa: F811
+    me = ME["email"]
+    c.post("/api/me", json={**ME, "other_emails": ["kim@work.example"]})
+    assert "Settings, About me" in on("broker_letters", 400, mailbox="someone@else.example")
+    c.post("/api/incognito/broker", json={"id": "spokeo", "status": "found"})
+    c.post("/api/incognito/broker", json={"id": "cognism", "status": "none"})
+    got = on("broker_letters", mailbox=me, limit=25)
+    by = {x["id"]: x for x in got["letters"]}
+    assert {"spokeo", "lusha", "apollo", "pipl", "liveramp"} <= set(by) and not {"cognism", "pimeyes", "creditinfo", "teatmik", "radaris", "experian"} & set(by)
+    assert got["letters"][0]["id"] == "spokeo" and by["spokeo"]["kind"] == "erase" and by["lusha"]["kind"] == "both" and by["lusha"]["to"] == "privacy@lusha.com"
+    assert me in by["lusha"]["text"] and "work.example" not in json.dumps(got) and "5123" not in json.dumps(got)  # the company learns no more than it must
+    assert "work.example" in on("broker_letters", mailbox=me, all_emails=True)["letters"][0]["text"]
+    assert {"ZoomInfo", "Acxiom"} <= {x["company"] for x in got["only_by_their_form"]}
+    did = lambda status=200, box=me, **k: on("broker_letters_result", status, mailbox=box, letters=[{"id": i, **({"result": v} if isinstance(v, str) else v)} for i, v in k.items()])  # noqa: E731
+    did(400, lusha="sent", teatmik="sent")
+    assert firm(c, "lusha")["status"] == ""
+    did(lusha="draft", apollo="sent", hunter={"result": "could_not", "why": "Address not found"}, spokeo="draft")
+    b = firm(c, "lusha")
+    assert b["status"] == "" and b["draft"]["kind"] == "both" and firm(c, "hunter")["nomail"] == "Address not found"
+    b = firm(c, "apollo")
+    assert b["status"] == "asked" and b["letters"][0]["kind"] == "both" and b["letters"][0]["to"] == "privacy@apollo.io" and b["due"]
+    got = on("broker_letters", mailbox=me, limit=25)
+    assert not {"lusha", "apollo", "hunter", "spokeo"} & {x["id"] for x in got["letters"]} and {x["id"] for x in got["drafts_not_sent_yet"]} == {"lusha", "spokeo"}
+    assert c.post("/api/incognito/firm/sent", json={"ids": ["lusha"]}).status_code == 200 and c.post("/api/incognito/firm/sent", json={"ids": ["lusha"]}).status_code == 400
+    did(spokeo="sent")  # the assistant saw it in the sent mails
+    assert firm(c, "lusha")["status"] == firm(c, "spokeo")["status"] == "asked" and "draft" not in firm(c, "lusha") and firm(c, "lusha")["letters"][0]["kind"] == "both"
+    d = inc.load()
+    d["brokers"]["lusha"]["letters"][0]["time"] -= 40 * 86400
+    inc._save(d)
+    x = on("broker_letters", mailbox=me)["letters"][0]
+    assert x["id"] == "lusha" and x["kind"] == "remind" and "has no answer" in x["subject"]
+    got = on("broker_letters", mailbox="kim@work.example", limit=25)
+    assert got["reminders_for_another_mailbox"] == 1 and "lusha" not in {x["id"] for x in got["letters"]}
+    did(lusha="sent")
+    assert firm(c, "lusha")["next"] == "complain" and not firm(c, "lusha")["late"]
+
+
+def test_what_they_answered(on, c):  # noqa: F811
+    for i in ("lusha", "apollo", "spokeo", "hunter", "pipl", "kaspr", "cognism"):
+        c.post("/api/incognito/letter/sent", json={"id": i, "kind": "both"})
+    w = c.post("/api/incognito/letter/sent", json={"kind": "erase", "name": "example.com", "found": "https://example.com/kim", "to": "dpo@example.com"}).json()["id"]
+    got = on("requests_waiting", limit=25)
+    by = {x["id"]: x for x in got["requests"]}
+    assert len(by) == 8 and by[w]["written_to"] == "dpo@example.com" and by["lusha"]["website"] == "lusha.com" and "Request to see and delete my personal data" in got["subjects_of_the_letters"]
+    said = {"lusha": "removed", "apollo": "nothing", "spokeo": "partly", "hunter": "more_time", "pipl": "needs_more", "kaspr": "refused", "cognism": "bounced", w: "removed"}
+    on("request_answered", 400, answers=[{"id": "teatmik", "answer": "removed", "why": "It is gone"}])
+    on("request_answered", 400, answers=[{"id": "lusha", "answer": "deleted everything", "why": "It is gone"}])
+    on("request_answered", answers=[{"id": i, "answer": v, "why": "They wrote so on 20/12/2026"} for i, v in said.items()])
+    assert all(firm(c, i)["status"] == "asked" and firm(c, i)["answer"]["value"] == v for i, v in said.items()) and on("requests_waiting")["requests"] == []
+    decide = lambda i, what: c.post("/api/incognito/firm/decide", json={"id": i, "what": what}).status_code  # noqa: E731
+    assert decide("lusha", "none") == 400 and decide("lusha", "removed") == decide("apollo", "none") == decide("spokeo", "refused") == decide("hunter", "more") == decide("pipl", "drop") == decide("kaspr", "refused") == decide("cognism", "undo") == decide(w, "removed") == 200
+    assert [firm(c, i)["status"] for i in ("lusha", "apollo", w, "cognism")] == ["removed", "none", "done", ""] and firm(c, "cognism")["nomail"]
+    assert firm(c, "hunter")["more"] and firm(c, "kaspr")["next"] == "complain" and not any(firm(c, i).get("answer") for i in said)
+    r = c.post("/api/incognito/letter", json={"kind": "complain", "id": "kaspr"}).json()["body"]
+    assert "- Ettevõte keeldus" in r and "otsingumootor" not in r and "artikleid 15 ja 17" in r
+    task = next(x for x in c.get("/api/incognito").json()["report"]["tasks"] if x["key"] == "broker/kaspr/complain")
+    assert "refused" in json.dumps(task) and "pages for your name" not in json.dumps(task)
+    assert {x["id"] for x in on("requests_waiting")["requests"]} == {"spokeo", "hunter", "pipl", "kaspr"}  # still open
+    c.post("/api/incognito/letter/sent", json={"id": "kaspr", "kind": "erase"})
+    assert firm(c, "kaspr")["next"] == "remind"  # a new request begins anew
+
+
+def test_the_bell_says_what_it_did(on, c):  # noqa: F811
+    t, text = assistant._words("brokers", {"look/a": "listed", "look/b": "absent", "mail/c": "draft", "mail/d": "could_not", "read/e": "removed"})
+    assert "data brokers" in t and "2 companies" in text and "listed at 1" in text and "1 letter waits as a draft" in text and "1 letter did not work" in text and "answers of 1 company" in text
+    assert "removal requests" in assistant._words("brokers", {"read/e": "removed"})[0]
+    on("broker_looked_up", companies=[{"id": "radaris", "result": "absent", "why": "No such name"}])
+    assert c.get("/api/incognito/progress").json()["assistant"]["brokers"] > time.time() - 60
 
 
 def test_page_text(monkeypatch):

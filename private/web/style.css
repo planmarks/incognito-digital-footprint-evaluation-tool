@@ -401,6 +401,9 @@ dialog h2 { font-size:24px; } #ask { max-width:480px; } dialog summary, .dos sum
 
 /* ---------- your AI assistant */
 .ast-can { display:flex; gap:12px; align-items:flex-start; padding:13px 0; border-top:1px solid var(--line); cursor:pointer; } .ast-can input { flex:none; margin-top:5px; } .ast-can small { display:block; margin-top:3px; font-size:15px; color:var(--soft); }
+.item:has(> .ltr-said) { flex-wrap:wrap; }
+.ltr-said { flex:1 0 100%; display:flex; flex-wrap:wrap; align-items:center; gap:8px 10px; padding:9px 0 3px; font-size:15px; } .ltr-said > span { flex:1 1 340px; } .ltr-said small { display:block; color:var(--soft); }
+.ltr-help { margin:6px 0 16px; }
 .ast-code { width:100%; margin:10px 0; font:14px/1.45 ui-monospace,Consolas,monospace; } .ast-says { color:var(--ink) !important; } .ast-bar { margin:12px 0; }
 [data-mark]:not([data-mark=""]) .ast-says { display:none; } .ast-drafts { margin:14px 0 20px; }
 .cld { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; margin:12px 0; } .cld[hidden] { display:none; } .cld .hint, .cld .error { flex:1 1 280px; margin:0; } .cld progress { flex:1 1 140px; max-width:280px; }

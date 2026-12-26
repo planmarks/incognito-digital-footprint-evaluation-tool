@@ -1582,6 +1582,8 @@ def set_broker(bid, status, note):
         b["note"] = biz.line(note, 300)
         if status != b["status"]:  # a changed note does not move the day the answer is counted from
             if status == "asked":
-                b.update(letters=[*b.get("letters", []), {"kind": "erase", "time": time.time(), "to": ""}][-30:], more=False)
+                b.update(letters=[*b.get("letters", []), {"kind": (b.get("draft") or {}).get("kind", "erase"), "time": time.time(), "to": ""}][-30:], more=False, was=b["status"])
             b.update(status=status, time=time.time())
+            for k in ("advice", "draft", "nomail", "answer", "refused"):  # your word counts, see firms.py
+                b.pop(k, None)
         _save(d)

@@ -62,6 +62,32 @@ def test_letter_text(kim):
     assert write(kim, kind="erase", show=[]).json()["body"].count("@") == 0
 
 
+def test_ask_and_delete_in_one_letter(kim):
+    r = write(kim, kind="both", id="lusha").json()
+    assert "Article 15" in r["body"] and "Article 17" in r["body"] and "where you got it" in r["body"] and r["subject"] == "Request to see and delete my personal data"
+    et = write(kim, kind="both", id="lusha", lang="et").json()
+    assert "artikli 15" in et["body"] and "artikli 17" in et["body"] and et["subject"].startswith("Taotlus isikuandmetega")
+    sent(kim, "lusha", "both", ago=40)
+    b = firm(kim, "lusha")
+    assert b["late"] and b["next"] == "remind"
+    assert "see and delete the personal data you hold about me (Articles 15 and 17" in write(kim, kind="remind", id="lusha").json()["body"]
+    assert "artiklid 15 ja 17" in write(kim, kind="remind", id="lusha", lang="et").json()["body"]
+    body = write(kim, kind="complain", id="lusha").json()["body"]
+    assert "artikleid 15 ja 17." in body and "tutvumiseks ja nende kustutamiseks" in body and "kustutaks need" in body
+
+
+def test_how_to_begin(kim):
+    now = lambda: {b["id"]: b for b in kim.get("/api/incognito").json()["brokers"]}  # noqa: E731
+    b = now()
+    assert {b[k]["way"] for k in ("zoominfo", "lusha", "hunter", "acxiom", "liveramp", "pipl")} == {"write"} and b["lusha"]["first"] == "both"
+    assert {b[k]["way"] for k in ("spokeo", "teatmik", "1182")} == {"look"} and b["spokeo"]["first"] == "erase"
+    assert b["pimeyes"]["way"] == "photo" and b["creditinfo"]["way"] == b["experian"]["way"] == "ask" and b["creditinfo"]["first"] == "access"
+    kim.post("/api/incognito/broker", json={"id": "creditinfo", "status": "found"})
+    kim.post("/api/incognito/settings", json={"pages": {"region": "uk-en"}})
+    b = now()
+    assert b["creditinfo"]["first"] == "erase" and b["experian"]["way"] == "write" and len([x for x in b.values() if x["way"] == "write"]) > 50
+
+
 def test_removal_request_remembers_the_finding(kim):  # a "Request removal" from a page or account keeps the finding key, so the dashboard can close it later
     r = kim.post("/api/incognito/letter/sent", json={"kind": "erase", "name": "example.com", "found": "https://example.com/kim", "about": "page/https://example.com/kim"})
     assert r.status_code == 200
@@ -83,7 +109,7 @@ def test_deadlines(kim):
     kim.post("/api/incognito/broker", json={"id": "spokeo", "status": "asked", "note": "wrote again"})
     assert firm(kim, "spokeo")["due"] == b["due"] and len(firm(kim, "spokeo")["letters"]) == 1  # a note does not restart the clock
     kim.post("/api/incognito/letter/undo", json={"id": "spokeo"})
-    assert firm(kim, "spokeo")["status"] == "found"
+    assert firm(kim, "spokeo")["status"] == ""  # as it was before
     sent(kim, "spokeo", ago=40)
     assert firm(kim, "spokeo")["late"]
     kim.post("/api/incognito/letter/more", json={"id": "spokeo"})

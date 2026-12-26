@@ -5,6 +5,7 @@ const AST_CAN = [
   ["letters", "Removal letters", "Picks the right letter and fills it in. You read it and send it yourself.", "Sees the pages you marked Correct, which data brokers have your data, and which of them did not answer."],
   ["newsletters", "Newsletters", "Unsubscribes on the sender’s page when the automatic request did not work, before you have to. Only from senders you tagged Unwanted. Your assistant needs a browser of its own for this.", "Sees those senders, their unsubscribe links, and which of your email addresses each one writes to."],
   ["mails", "Mails to newsletters", "Writes to senders you tagged Unwanted and asks them to stop, also where unsubscribing did not work. It does this in your own mailbox, so connect that in your assistant first, for example with Gmail in Claude. It leaves drafts, and sends only if you tell it to.", "Sees those senders, the subject of their last mail, and which of your email addresses each one writes to. Incognito cannot see your mailbox or what your assistant does there."],
+  ["brokers", "Data brokers", "Looks you up at data brokers in its own browser, writes the letters in your own mailbox, and reads there what they answered. For the letters and answers, connect your mailbox in your assistant first. It leaves drafts, and sends only if you tell it to. You decide what each finding and answer means.", "Sees your name, the words about you, your status at each company, the open requests, and the letters with your name and the email address of that mailbox. In your mailbox it reads the answers. It types your name into the search of these companies."],
 ];
 
 function astPanel(d) {
@@ -85,6 +86,11 @@ async function astLive(now) {  // now: when it last changed something of each ki
       ast.seen.pages = now.pages; ast.seen.letters = now.letters;
     }
     if ((fresh("newsletters") || fresh("write") || fresh("mails")) && await nwsNews()) Object.assign(ast.seen, { newsletters: now.newsletters, write: now.write, mails: now.mails });
+    const at = document.activeElement;
+    if (fresh("brokers") && !document.querySelector("dialog[open]") && !(at?.matches("input, select, textarea") && at.closest("#inc-brokers, #inc-letters"))) {  // not while you type a note there
+      await dosFresh(); ast.seen.brokers = now.brokers;
+      if (!incPerson) $("inc-brokers")?.replaceWith(incBrokers(dos.d));
+    }
   } catch { /* the next question tries again */ } finally { ast.busy = false; }
 }
 function astLetters() {

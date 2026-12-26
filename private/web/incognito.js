@@ -459,7 +459,7 @@ function incRemovalTile(b) {
   const days = b.due ? Math.max(0, Math.ceil((b.due - Date.now() / 1000) / 86400)) : 0;
   tile.append(el("div", String(days), "inc-removal-num" + (b.late ? " hot" : "")), el("small", "Days until legal action", "hint"));
   const take = btn("Take action", () => ltrWrite(b.next || "remind", b), "small");
-  take.disabled = !b.late; take.title = b.late ? "They have not answered in time. Send the next step." : "Clickable once the month they have to answer has passed.";
+  take.disabled = !b.late && !b.refused; take.title = b.refused ? "They refused. Send the complaint." : b.late ? "They have not answered in time. Send the next step." : "Clickable once the month they have to answer has passed.";
   const acts = el("div", undefined, "inc-bar"); acts.append(take, incRemovalRemoved(b, isBroker));
   tile.append(acts);
   return tile;
@@ -791,16 +791,23 @@ function incAddPage() {  // a page you know of
 function incBrokers(d) {
   const p = el("section", undefined, "panel inc-part");
   p.id = "inc-brokers";
-  const about = el("p", incPerson ? `Search, and if ${incFirst()} is there, send the letter. It is written in ${incFirst()}'s name. The time they have to answer is counted here.` : "Search, and if you are there, send the letter. The time they have to answer is counted here.", "hint");
+  const about = el("p", incPerson ? `Companies that collect and sell details. The letters are written in ${incFirst()}'s name, and the time they have to answer is counted here.` : "Companies that collect and sell details about people. The time they have to answer your letter is counted here.", "hint");
   const acts = el("div", undefined, "inc-bar"), mine = d.brokers.filter((b) => b.status === "found"), late = d.brokers.filter((b) => b.late);
-  if (mine.length > 1) acts.append(incSmall(`Write to all ${mine.length}`, () => ltrAll(mine), "main"));
+  const drafts = d.brokers.filter((b) => b.draft), gone = d.brokers.filter((b) => b.advice?.value === "absent"), blind = d.brokers.filter((b) => b.way === "write" && !b.status && !b.draft).sort((a, c) => !!c.to - !!a.to);  // those with an address first
+  if (drafts.length > 1) acts.append(incSmall(`I sent all ${drafts.length} drafts`, () => ltrSentDrafts(drafts), "main"));
+  if (mine.length > 1) acts.append(incSmall(`Write to all ${mine.length} that have your data`, () => ltrAll(mine), "main"));
+  if (gone.length > 1) acts.append(incSmall(`Mark ${gone.length} as nothing found`, async () => { try { for (const b of gone) await post(incUrl("/broker"), { id: b.id, status: "none", note: b.note }); } catch (e) { await question({ title: "Not saved", text: e.message, ok: "OK" }); } await ltrFresh(); }));
+  if (blind.length) acts.append(incSmall(`Write to ${blind.length} without looking`, async () => {
+    if (await question({ title: `Write to ${blind.length} companies?`, ok: "Start", text: `Nobody outside can see whether these have ${incPerson ? `details of ${incFirst()}` : "your details"}. One letter asks what they have and tells them to delete it. A company that has nothing learns the name and emails in the letter, so untick what it need not know. You read and send each letter yourself. Closing a letter stops, and you can go on later.` })) await ltrAll(blind);
+  }));
   p.append(vwHead("Data brokers", about, acts));
+  if (!incPerson) p.append(ltrHelp());
   if (late.length) p.append(el("p", `${late.length === 1 ? "1 company has" : late.length + " companies have"} not answered in time.`, "error"));
   const order = { found: 0, asked: 1, "": 2, none: 3, removed: 4 };  // what needs you first
-  const rows = [], sorted = [...d.brokers].sort((a, c) => c.late - a.late || order[a.status] - order[c.status] || a.name.localeCompare(c.name));
+  const rows = [], sorted = [...d.brokers].sort((a, c) => c.late - a.late || ltrNeeds(c) - ltrNeeds(a) || order[a.status] - order[c.status] || a.name.localeCompare(c.name));
   for (const b of sorted) {
     const x = el("div", undefined, "item inc-row inc-broker"), t = el("span"), acts = el("div", undefined, "acts");
-    t.append(b.name, el("small", ltrWhen(b) || `${b.kind}, ${b.where}${b.time ? " · " + ltrDay(b.time) : ""}`, b.late ? "hh-bad" : ""));
+    t.append(b.name, el("small", ltrWhen(b) || `${b.kind}, ${b.where}${b.time && b.status ? " · " + ltrDay(b.time) : b.status ? "" : " · " + { write: "write without looking", look: "look first", photo: "look first: leaving needs a photo of you", ask: "ask first: some of it may stay by law" }[b.way]}`, b.late ? "hh-bad" : ""));
     const s = el("select"), note = el("input");
     s.setAttribute("aria-label", "Status at " + b.name);
     for (const [v, n] of Object.entries(d.statuses)) s.append(Object.assign(el("option", n), { value: v }));
@@ -815,15 +822,15 @@ function incBrokers(d) {
     acts.append(incLink(b.search ? "Search" : "Website", b.search || b.site));
     if (b.removal) acts.append(incLink("Removal", b.removal));
     const step = ltrNext(b);
-    if (b.status !== "removed" && b.status !== "none") acts.append(incSmall(step === "erase" ? "Letter" : step === "remind" ? "Send a reminder" : "Complain", () => ltrWrite(b.status === "asked" && step === "erase" ? "remind" : step, b), b.status === "found" || b.late ? "main" : ""));
+    if (b.status !== "removed" && b.status !== "none") acts.append(incSmall(step === "remind" ? "Send a reminder" : step === "complain" ? "Complain" : "Letter", () => ltrWrite(b.status === "asked" && step === b.first ? "remind" : step, b), b.status === "found" || b.late || b.refused ? "main" : ""));
     acts.append(s, note);
-    x.append(t, acts); rows.push(x);
+    x.append(t, acts, ...ltrSaid(b)); rows.push(x);
   }
   // the ones that need you, then a few more; the rest behind a button
-  const first = incShown.has("brokers") ? rows.length : Math.max(6, sorted.filter((b) => b.status === "found" || b.status === "asked").length + 4);
+  const first = incShown.has("brokers") ? rows.length : Math.max(6, sorted.filter((b) => b.status === "found" || b.status === "asked" || ltrNeeds(b)).length + 4);
   rows.slice(0, first).forEach((x) => p.append(x));
   if (rows.length > first) p.append(incSmall(`Show all ${rows.length} companies`, (ev) => { incShown.add("brokers"); ev.currentTarget.replaceWith(...rows.slice(first)); }));
-  return vwFold(p, !!(mine.length || late.length));
+  return vwFold(p, !!(mine.length || late.length || d.brokers.some(ltrNeeds)));
 }
 
 // ---------- how scans are done, a part of Settings
