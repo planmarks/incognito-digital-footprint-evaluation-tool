@@ -123,6 +123,15 @@ def fake(calls, page="a", signed_in=True):
     return call
 
 
+def test_pages_you_marked():
+    rows = [{"url": u, "on": "yes"} for u in ("https://vk.com/kim", "https://www.vk.ru/kim/", "https://x.ee/1", "https://x.ee/2")]
+    def of(marks):  # noqa: E306
+        s = inc.summary({"mentions": {"items": [{"results": rows}]}}, marks)
+        return s["pages_sure"], s["pages_open"]
+    assert of({}) == (0, 3) and of({"https://vk.com/kim": "me"}) == (1, 2)  # one page under two addresses is one
+    assert of({"https://vk.com/kim": "not", "https://x.ee/1": "me", "https://x.ee/2": "gone"}) == (1, 0)
+
+
 def test_checks(c, clean, monkeypatch):  # noqa: F811
     me(c)
     vault.create("vault pass 1")
@@ -144,7 +153,7 @@ def test_checks(c, clean, monkeypatch):  # noqa: F811
     assert s["Keybase"]["info"] == {"fullname": "Kim"} and s["Odd"]["found"] is None
     assert names[0]["checked"] == {"Built-in check": "1 sites", "Sherlock": "400 sites", "Maigret": "500 sites"}
     assert [x["found"] for x in r["results"]["google"]["items"]] == [True, False]
-    assert r["summary"] == {"passwords": 1, "passwords_total": 2, "breaches": 1, "stealers": 0, "accounts": 6, "accounts_now": 6, "accounts_sure": 0, "google": 1, "pages": 1, "pages_new": 0}
+    assert r["summary"] == {"passwords": 1, "passwords_total": 2, "breaches": 1, "stealers": 0, "accounts": 6, "accounts_now": 6, "accounts_sure": 0, "google": 1, "pages": 1, "pages_new": 0, "pages_sure": 0, "pages_open": 1}
     assert r["history"][-1]["accounts"] == 6
     assert all(not x["new"] for row in r["results"]["mentions"]["items"] for x in row["results"])  # the first check has nothing new
     monkeypatch.setattr(inc, "call", fake(calls, "b"))
@@ -407,6 +416,13 @@ def test_mentions_are_opened_and_marked(c, clean, monkeypatch):  # noqa: F811
     assert c.post("/api/incognito/mark", json={"keys": ["page/https://zzz.ee"], "value": "me"}).status_code == 400
     assert c.post("/api/incognito/mark", json={"keys": ["page/https://a.ee/yes"], "value": "bad"}).status_code != 200
     assert c.get("/api/incognito").json()["summary"]["pages"] == 3
+    sure = lambda: [c.get("/api/incognito").json()["summary"][k] for k in ("pages_sure", "pages_open")]  # noqa: E731
+    assert sure() == [0, 3]  # the tile counts only what you marked correct
+    c.post("/api/incognito/mark", json={"keys": ["page/https://a.ee/yes"], "value": "me"})
+    assert sure() == [1, 2]
+    c.post("/api/incognito/mark", json={"keys": ["page/https://a.ee/yes"], "value": "not"})
+    assert sure() == [0, 2]
+    c.post("/api/incognito/mark", json={"keys": ["page/https://a.ee/yes"], "value": ""})
     # one human check: a pause and on; two: stop and say so. The pages found before stay
     state["human"] = 1
     inc._all(["mentions"])

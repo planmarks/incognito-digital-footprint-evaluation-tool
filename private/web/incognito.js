@@ -268,9 +268,9 @@ function incLiveFeed(g, polled) {  // what the server says: draw what is new
 
 function incLiveTiles(g) {  // the numbers below count along
   if (!g.running || g.person !== incPerson) return;
-  const key = { accounts: "usernames", pages: "mentions" };
   for (const [k, n] of Object.entries(g.live || {})) {
-    for (const v of document.querySelectorAll(`.inc-tile[data-k="${key[k] || k}"] .val`)) if (v.textContent !== incNum(n)) { v.textContent = incNum(n); v.classList.remove("bump"); void v.offsetWidth; v.classList.add("bump"); }
+    if (k === "pages") continue;  // this tile counts what you marked correct, which a scan does not change
+    for (const v of document.querySelectorAll(k === "accounts" ? '.inc-tiles[data-page="scan"] .inc-tile[data-k="usernames"] .val' : `.inc-tile[data-k="${k}"] .val`)) if (v.textContent !== incNum(n)) { v.textContent = incNum(n); v.classList.remove("bump"); void v.offsetWidth; v.classList.add("bump"); }
   }
 }
 
@@ -299,13 +299,13 @@ function incTiles(d, page) {
     ["breaches", "Leaked emails", s.breaches, r.breaches && "known data breaches", true],
     ["google", "Public Google accounts", s.google, r.google && "behind your emails", false],
     ["usernames", "Accounts found", acctVal, (r.usernames || r.accounts) && acctSub, false],
-    ["mentions", "Pages about you", s.pages, r.mentions && (s.pages_new ? `${incNum(s.pages_new)} new` : "none new"), false],
+    ["mentions", "Pages about you", s.pages_sure, r.mentions && `you marked correct${s.pages_open ? `, ${incNum(s.pages_open)} to check` : ""}`, false],
   ]) {
     if (/^(passwords|stealers)$/.test(k) && !d.parts[k]) continue;
-    const at = k === "usernames" && !r.usernames ? "accounts" : k, done = !!r[at], key = { usernames: "accounts", mentions: "pages" }[k] || k;
-    const exact = k === "usernames" || k === "passwords";  // an exact count, not the running peak: accounts (this scan, or your correct ones), and passwords, which go down when you change them
-    const trend = done ? h.map((x) => x[key] ?? 0) : [], top = !exact && done ? Math.max(v || 0, ...trend) : v;  // the most ever found, so a flaky re-scan never lowers it
-    tile(k, label, top, sub, { done, bad, hot: /^(passwords|stealers)$/.test(k), badge: bad && done ? incBadge(top ? "bad" : "good", top ? "Take action" : "Clear") : null, trend, peak: !exact && top > (v || 0) ? v || 0 : null, quiet: k === "mentions" && !s.pages_new, tip: k === "passwords" && v ? secTip() : null, open: () => incOpen(at) });
+    const at = k === "usernames" && !r.usernames ? "accounts" : k, done = !!r[at], key = k === "usernames" ? "accounts" : k;
+    const exact = /^(usernames|passwords|mentions)$/.test(k);  // an exact count, not the running peak: accounts (this scan, or your correct ones), pages (your correct ones), and passwords, which go down when you change them
+    const trend = !done ? [] : k === "mentions" ? [...h.map((x) => x.pages_sure).filter((n) => n !== undefined), v] : h.map((x) => x[key] ?? 0), top = !exact && done ? Math.max(v || 0, ...trend) : v;  // the most ever found, so a flaky re-scan never lowers it
+    tile(k, label, top, sub, { done, bad, hot: /^(passwords|stealers)$/.test(k), badge: bad && done ? incBadge(top ? "bad" : "good", top ? "Take action" : "Clear") : null, trend, peak: !exact && top > (v || 0) ? v || 0 : null, quiet: k === "mentions" && !s.pages_open, tip: k === "passwords" && v ? secTip() : null, open: () => incOpen(at) });
   }
   // brokers are tracked by hand, so they have no trend over time: a proportion bar instead of a line
   const open = count("found") + count("asked");

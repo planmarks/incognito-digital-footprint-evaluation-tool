@@ -770,10 +770,11 @@ def summary(res, marks=None):
         return s
     sites = accts()
     pages = {y["url"]: y.get("new") for x in items("mentions") for y in x.get("results", []) if counts(y, marks)}
+    said = {spelling(u) for u in pages if marks.get(u) == "me"}  # one page in two spellings counts once
     return {"passwords": sum(1 for w in match.leaked(res, marks, targets()) if real("password", w)), "passwords_total": len(pw), "breaches": len(leaks), "stealers": len({(x["email"], *stealer_key(y)) for x in items("stealers") for y in x["computers"] if real("stealer", "|".join((x["email"], *stealer_key(y))))}),
             "accounts": len(sites), "accounts_now": len(accts(fresh=True)), "accounts_sure": sum(1 for u in sites if marks.get("account/" + u) == "me"),
             "google": sum(1 for x in items("google") if x.get("found") and real("google", x["email"])),
-            "pages": len(pages), "pages_new": sum(1 for v in pages.values() if v)}
+            "pages": len(pages), "pages_new": sum(1 for v in pages.values() if v), "pages_sure": len(said), "pages_open": len({spelling(u) for u in pages if not marks.get(u)} - {spelling(u) for u, m in marks.items() if m})}
 
 
 def _note_scan(pid, depth, prev, now_sum):
