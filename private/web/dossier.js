@@ -313,7 +313,7 @@ function dosWhere(box, w) {
   const n = types.reduce((s, k) => s + k.rows.length, 0), max = Math.max(1, ...types.map((k) => k.rows.length));
   if (w.count) box.append(bar);
   if (!n) { box.append(el("p", w.count ? "No account is marked correct yet." : "No accounts were found yet. Run the checks of usernames and emails, or upload a mailbox under New Scan, Advanced.")); return; }
-  box.append(el("p", `Accounts on ${incNum(n)} ${n === 1 ? "platform" : "platforms"}. False and removed ones are left out.`, "hint inc-src"));
+  box.append(el("p", `Accounts on ${incNum(n)} ${n === 1 ? "platform" : "platforms"}. Profiles that turned up as pages are here too, posts and articles are not. False and removed ones are left out.`, "hint inc-src"));
   for (const k of types) {
     const x = el("details", undefined, "dos-type"), s = el("summary"), track = el("span", undefined, "track"), fill = el("span", undefined, "fill"), names = k.rows.map((y) => y.name);
     fill.style.width = (k.rows.length / max) * 100 + "%"; track.append(fill);
@@ -341,7 +341,7 @@ function dosSite(x) {  // one row for each platform. With several accounts it op
 function dosHasPath(url) { try { return new URL(url).pathname.replace(/\/+$/, "").length > 0; } catch { return /^https?:\/\/[^/]+\/[^/]/.test(url); } }
 function dosFind(x, f, named) {  // a real profile: shown by its own address. named: with the name of the platform
   const at = f.url.replace(/^https?:\/\/(www\.)?/, "").slice(0, 80), row = el("div", undefined, "item inc-row"), t = el("span", named || !at ? x.name : at);
-  if (named) t.append(el("small", at));
+  if (named || f.page) t.append(el("small", [named && at, f.page && (incPerson ? "found as a page that mentions them" : "found as a page that mentions you")].filter(Boolean).join(" · ")));
   row.append(t, dosButtons(f.key, { life: true })); if (f.url) row.append(incLink("Open", f.url));
   return dosRow(row, f.key);
 }

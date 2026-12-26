@@ -253,8 +253,18 @@ def _once(out, marks, state):
 
 
 def on_platforms(fs):
-    """The platforms your accounts are on, by type. False and removed ones do not count."""
-    return platforms.breakdown([f for f in fs if f["kind"] in ("account", "google") and f["mark"] not in ("not", "gone")], _site)
+    """The platforms your accounts are on, by type. Also profiles that only turned up as pages that mention you, but not posts and articles.
+    False and removed ones do not count, and a profile that was found both ways is there once."""
+    rows, same = [], {}
+    for f in fs:
+        who = platforms.profile(f["url"]) if f["kind"] in ("account", "page") else None
+        if who or f["kind"] in ("account", "google"):
+            same.setdefault(who or f["key"], []).append(f)
+    for found in same.values():
+        found.sort(key=lambda f: (f["mark"] != "me", f["mark"] == "", f["kind"] == "page"))  # what you said about one of them counts for all
+        by = [b for f in found for b in f["by"]]
+        rows.append({**found[0], "by": list(dict.fromkeys(by))})
+    return platforms.breakdown([f for f in rows if f["mark"] not in ("not", "gone")], _site)
 
 
 def _ids(t):

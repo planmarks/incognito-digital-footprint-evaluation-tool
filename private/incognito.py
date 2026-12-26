@@ -18,7 +18,7 @@ from urllib.parse import quote, unquote, urlsplit
 import httpx
 
 from . import business as biz
-from . import files, log, vault
+from . import files, log, platforms, vault
 
 CHECK = os.environ.get("INCOGNITO_CHECK", "http://127.0.0.1:8092")
 PARTS = {"passwords": "Passwords in leaks", "breaches": "Emails in leaks", "stealers": "Infected computers", "accounts": "Where your emails show",
@@ -995,7 +995,7 @@ TRACKING = re.compile(r"utm_|mtm_|(?:fbclid|gclid|gclsrc|dclid|msclkid|yclid|igs
 
 
 def spelling(key):
-    """The same for every way to write one address: with or without www, https, a last slash and tracking words. key: "account/…", or
+    """The same for every way to write one address: with or without www, https, a last slash and tracking words, or at vk.ru for vk.com. key: "account/…", or
     "page/…" or a page's address alone. In the address of a page capital letters can matter."""
     kind, _, url = key.partition("/") if key.startswith(("account/", "page/")) else ("page", "", key)
     try:
@@ -1005,7 +1005,8 @@ def spelling(key):
     words = "&".join(w for w in s.query.split("&") if w and not TRACKING.match(w))
     place = s.fragment if kind == "account" or s.fragment.startswith(("/", "!")) else ""  # a place in the page, not another page
     said = unquote(s.path).rstrip("/") + (f"?{words}" if words else "") + (f"#{place}" if place else "")
-    return kind, s.netloc.lower().removeprefix("www.") + (said.lower() if kind == "account" else said)
+    host = s.netloc.lower().removeprefix("www.")
+    return kind, platforms.TWINS.get(host, host) + (said.lower() if kind == "account" else said)
 
 
 def _host_key(url):

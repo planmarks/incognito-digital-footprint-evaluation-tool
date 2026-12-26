@@ -369,6 +369,46 @@ def test_a_profile_without_a_path(full):  # kim.example.com is an account, not o
     assert {f["url"]: f["profile"] for f in finds} == {"https://kimo.board.example": True, "https://board.example": False}
 
 
+def test_profile_addresses():
+    from private.platforms import ROOT, OWN_HOST, SITES, profile
+    for u, who in {"https://vk.ru/id12345": "id12345", "https://m.vk.com/Kim.Test": "kim.test", "https://ok.ru/profile/57123": "57123", "https://www.facebook.com/profile.php?id=1000": "1000",
+                   "https://facebook.com/people/Kim-Test/10001/": "10001", "https://ee.linkedin.com/in/kim-test-12ab/": "kim-test-12ab", "https://instagram.com/kim/?hl=en": "kim", "https://twitter.com/kim/with_replies": "kim",
+                   "https://tiktok.com/@kim": "kim", "https://youtube.com/@kim/videos": "kim", "https://reddit.com/user/kim/": "kim", "https://kim.tumblr.com": "kim", "https://t.me/kim": "kim"}.items():
+        assert profile(u) and profile(u)[1] == who, u
+    for u in ("https://vk.com/wall-1_2", "https://vk.ru/club123", "https://vk.com/photo1_2", "https://facebook.com/groups/123", "https://facebook.com/kim/posts/123", "https://linkedin.com/company/x", "https://linkedin.com/pulse/x",
+              "https://instagram.com/p/abc", "https://x.com/kim/status/1", "https://x.com/search?q=kim", "https://youtube.com/watch?v=1", "https://youtu.be/abc", "https://reddit.com/r/eesti/comments/1/x", "https://github.com/kim/repo",
+              "https://delfi.ee/kim", "https://news.example/user/kim", "https://kim.tumblr.com/post/1", "https://facebook.com/", "https://tiktok.com/@kim/video/1", "not an address", "https://[bad"):
+        assert profile(u) is None, u
+    assert ROOT | OWN_HOST <= {name for name, _ in SITES.values()}
+
+
+def test_profiles_found_as_pages_are_on_platforms(full):
+    page = lambda u, **k: {"url": u, "title": "Kim Õun | VK", "on": "yes", **k}  # noqa: E731
+    with files._lock:
+        d = inc.load()
+        d["results"]["usernames"]["items"][0]["sites"].append({"site": "VK", "url": "https://vk.com/kimo", "found": True})
+        d["results"]["mentions"]["items"].append({"query": '"Kim Õun" VK', "results": [page("https://vk.ru/id777"), page("https://vk.ru/kimo"), page("https://vk.com/wall-1_2"), page("https://vk.ru/id888", on="unknown")]})
+        inc._save(d)
+
+    def vk():
+        r = full.get("/api/incognito").json()["platforms"]
+        return {f["key"]: f for k in r["types"] for p in k["platforms"] if p["name"] == "VK" for f in p["finds"]}
+    new, both = "page/https://vk.ru/id777", "account/https://vk.com/kimo"
+    was = vk()
+    assert set(was) == {new, both} and was[new]["page"] and was[new]["profile"] and not was[both]["page"]  # found both ways: once. A post, and a page nobody read: not
+    assert set(was[both]["with"]) == {"kimo"}
+    say(full, ["page/https://vk.ru/id888"])  # it could not be opened, but you say that it is yours
+    assert set(vk()) == {new, both, "page/https://vk.ru/id888"}
+    say(full, [new], "not")
+    assert new not in vk()
+    say(full, ["page/https://vk.ru/kimo"], "not")  # the same profile
+    assert both not in vk()
+    say(full, [both])
+    assert vk()[both]["mark"] == "me"
+    assert inc.spelling("https://vk.ru/id777") == inc.spelling("https://vk.com/id777") and inc.spelling("account/https://twitter.com/kim") == inc.spelling("account/https://x.com/Kim")
+    assert dossier.make(inc.load())[:4] == b"%PDF"
+
+
 def test_platform_list_is_sound():
     from private import platforms as p
     hosts = [h for text in p.KNOWN.values() for x in text.split(";") for h in x.split("=")[1].split()]

@@ -1,4 +1,6 @@
 """What type of platform a website is: known ones by address, others by the tags Maigret gives them. Nothing goes online."""
+import re
+from urllib.parse import unquote, urlsplit
 
 OTHER = "Other"
 KNOWN = {
@@ -43,6 +45,56 @@ TAGS = [  # Maigret gives a site several tags: the first line that fits counts, 
 ]
 
 
+# one platform at several addresses, with the same pages behind them
+TWINS = {"vk.ru": "vk.com", "m.vk.com": "vk.com", "m.vk.ru": "vk.com", "twitter.com": "x.com", "mobile.twitter.com": "x.com", "mobile.x.com": "x.com", "threads.com": "threads.net", "fb.com": "facebook.com",
+         "m.facebook.com": "facebook.com", "m.ok.ru": "ok.ru", "m.youtube.com": "youtube.com", "old.reddit.com": "reddit.com", "telegram.me": "t.me"}
+# where the profile of kim is: /kim, or kim.example.com. Everywhere: /@kim, /user/kim and the like
+ROOT = set("Facebook,Instagram,X (Twitter),Snapchat,Pinterest,VK,OK,Myspace,Linktree,Telegram,About.me,Gravatar,Twitch,SoundCloud,Mixcloud,Vimeo,Dailymotion,Letterboxd,Genius,Smule,ReverbNation,Behance,Dribbble,ArtStation,DeviantArt,"
+           "Unsplash,VSCO,GitHub,GitLab,Bitbucket,DEV Community,CodePen,Kaggle,Keybase,Hugging Face,Patreon,Ko-fi,Buy Me a Coffee,PayPal,Product Hunt,Calendly,SlideShare,Issuu,Replit,LeetCode,HackerOne,Orkut".split(","))
+OWN_HOST = set("Tumblr,WordPress,Blogger,LiveJournal,Substack,Medium,Bandcamp,Itch.io,DeviantArt,GitHub,About.me,Wix,Weebly".split(","))
+NOT_PEOPLE = {"News", "Email and cloud", "Shops and adverts", OTHER}
+BEFORE = set("in user users u profile profiles people member members id author channel c".split())  # /user/kim
+TABS = set("about info photos videos reels tagged followers following friends posts likes media with_replies shorts streams playlists community details repositories tracks activity".split())  # /kim/photos
+PAGES = set("about account accounts ads app apps blog business careers contact developer developers directory discover download events explore features feed games group groups hashtag help home i intent jobs join legal live login logout "
+            "marketplace messages music news notifications p pages people photo photos places plugins policies post posts press pricing privacy public reel reels register rules search settings share sharer shop shorts signin signup "
+            "sitemap status stories story support tag tags terms topics tos trending tv video videos watch wiki".split())  # /help is not a person
+POST = re.compile(r"(wall|photo|video|clip|album|albums|topic|market|audio|audios|doc|docs|club|public|event|board|page|app|story|article)s?-?\d+(_\d+.*)?$|.*\.(php|html?|aspx)$")  # as at VK: wall-1_2 is a post, club1 a group
+
+
+def profile(url):
+    """(platform, whose) when an address is the profile of somebody on a known platform, and not a post, a group or an article there."""
+    try:
+        s = urlsplit(url.lower())
+        host = (s.hostname or "").removeprefix("www.")
+    except ValueError:
+        return None
+    host = TWINS.get(host, host)
+    site = next((h for h in (".".join(host.split(".")[i:]) for i in range(host.count("."))) if h in SITES), "")
+    name, kind = SITES.get(site, ("", OTHER))
+    if kind in NOT_PEOPLE:
+        return None
+    sub, parts = host[:-len(site) - 1], [p for p in unquote(s.path).split("/") if p]
+    if sub and name in OWN_HOST and "." not in sub and len(sub) > 2 and sub not in PAGES | {"mobile"}:
+        return (name, sub) if not parts or parts[0] in TABS | {"profile"} else None
+    if sub and len(sub) > 2 and sub != "mobile":  # another part of the site, such as gist.github.com
+        return None
+    if name == "Facebook" and parts[:1] == ["profile.php"]:
+        n = re.search(r"(?:^|&)id=(\d+)", s.query)
+        return (name, n[1]) if n else None
+    if len(parts) > 1 and parts[-1] in TABS and (parts[0] not in BEFORE or len(parts) > 2):
+        parts.pop()
+    if name == "Facebook" and len(parts) == 3 and parts[0] == "people":  # /people/Kim-Test/1000123
+        return name, parts[2]
+    if len(parts) == 2 and parts[0] in BEFORE:
+        who = parts[1]
+    elif len(parts) == 1 and (parts[0].startswith("@") or name in ROOT and parts[0] not in PAGES | BEFORE and not POST.match(parts[0])):
+        who = parts[0]
+    else:
+        return None
+    who = who.lstrip("@")
+    return (name, who) if re.fullmatch(r"[\w.\-~]{2,100}", who) else None
+
+
 def which(site, title, tags=()):
     """(name, type) of a website. site: its main address, such as example.ee."""
     if site in SITES:
@@ -61,7 +113,8 @@ def breakdown(finds, site_of):
         if x["type"] == OTHER:  # found by two programs, and only one of them knows what it is
             x["type"] = kind
         x["finds"].append({"key": f["key"], "url": f["url"], "with": [b.split(":", 1)[1] for b in f["by"] if not b.startswith("name:")], "mark": f["mark"],
-                           "profile": any(b.startswith("user:") for b in f["by"]) and not f.get("mail")})  # found by its username, so also kim.example.com is one
+                           "page": f["kind"] == "page",
+                           "profile": f["kind"] == "page" or any(b.startswith("user:") for b in f["by"]) and not f.get("mail")})  # found by its username, so also kim.example.com is one
     types = {}
     for x in at.values():
         types.setdefault(x.pop("type"), []).append(x)
