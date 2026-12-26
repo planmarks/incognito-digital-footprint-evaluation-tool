@@ -160,7 +160,7 @@ def programs(monkeypatch):
 
 def test_programs_that_are_no_problem(programs, tmp_path):
     (tmp_path / "r.csv").write_text("x")
-    done = lambda: any(tmp_path.glob("*.csv"))  # noqa: E731
+    done = lambda said: any(tmp_path.glob("*.csv"))  # noqa: E731
     check._run([sys.executable, "-c", "exit('All results have been exported')"], tmp_path, 30, done=done)  # Holehe ends like this when all went well
     threading.Timer(1, lambda: check.stop(check.Nothing())).start()
     began = time.time()

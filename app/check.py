@@ -16,7 +16,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import parse_qs, quote, urlsplit
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -251,6 +251,24 @@ class Query(BaseModel):
     key: str = Field("", max_length=200, pattern=r"^[\x21-\x7E]*$")  # any printable key, no spaces or newlines (it goes in a request header)
 
 
+def _real(url):
+    """The page behind one of Google's own links. Such a link is another one each time, so a mark on it would be lost."""
+    own = lambda x: re.fullmatch(r"(www\.)?google\.[a-z.]{2,6}", urlsplit(x).hostname or "")  # noqa: E731
+    try:
+        u = urlsplit(url)
+        if not own(url) or not u.query or u.path.startswith(("/maps", "/search")):
+            return url
+        to = next((v[0] for k in ("q", "url") if (v := parse_qs(u.query).get(k)) and re.match(r"https?://", v[0])), "")
+        if not to:
+            try:
+                to = fetch(url, seconds=10)[1]
+            except FetchError as e:
+                to = e.url  # the page itself may not open, but this is where it is
+        return to if urlsplit(to).hostname and not re.search(r"(^|\.)google\.[a-z.]{2,6}$", urlsplit(to).hostname) else url
+    except ValueError:
+        return url
+
+
 @app.post("/mentions")
 def mentions(b: Query):
     """Pages that a search finds. DuckDuckGo, free; if it asks for a human check we stop and say so. Serper
@@ -269,6 +287,7 @@ def mentions(b: Query):
         raise HTTPException(502, f"{name} did not answer properly.")
     seen, out = set(), []
     for url, title, text in rows:
+        url = _real(url) if url else url
         if url and url.startswith("http") and url not in seen:
             seen.add(url)
             out.append({"url": url[:500], "title": (title or "")[:200], "text": (text or "")[:300]})
@@ -388,8 +407,8 @@ _ended = set()  # programs that /stop ended
 
 
 def _run(cmd, out_dir, seconds, done=None):
-    """(exit code, last lines of output). The program gets a clean environment and an empty folder. done: tells if it did its work, for a
-    program whose exit code does not."""
+    """(exit code, last lines of output). The program gets a clean environment and an empty folder. done(what it said): tells if it did its
+    work, for a program whose exit code does not."""
     import subprocess
     env = {"HOME": str(_home()), "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "PYTHONIOENCODING": "utf-8", "NO_COLOR": "1", "TERM": "dumb"}
     began, name = time.time(), _name(cmd)
@@ -409,7 +428,7 @@ def _run(cmd, out_dir, seconds, done=None):
         watch.program(name, began, p.returncode, stopped=True)
         raise HTTPException(409, "The scan was stopped.")
     said = (out + err).decode("utf-8", "replace")[-2000:]
-    watch.program(name, began, 0 if done and done() else p.returncode, out=said)
+    watch.program(name, began, 0 if done and done(said) else p.returncode, out=said)
     return p.returncode, said
 
 
@@ -581,11 +600,15 @@ def ghunt(b: GEmail):
     if not _ghunt_signed_in():
         raise HTTPException(409, "GHunt is not signed in to Google yet. See the README, “GHunt sign-in”.")
     with tempfile.TemporaryDirectory() as d:
-        _, log = _run([exe, "email", "--json", "out.json", "--", b.email.lower()], d, 300)
+        nobody = lambda said: "wasn't found" in said or "does not match a public Google Account" in said  # noqa: E731 - then it ends with code 1
+        _, log = _run([exe.with_name("python"), "-I", Path(__file__).with_name("ghuntfix.py"), "email", "--json", "out.json", "--", b.email.lower()], d, 300, done=nobody)
         f = Path(d) / "out.json"
         if not f.is_file():
-            if "wasn't found" in log or "does not match a public Google Account" in log:
+            if nobody(log):
                 return {"found": False}
+            last = (log.strip().splitlines() or [""])[-1]
+            if re.match(r"[\w.]*(Error|Exception)\b", last):  # it broke down. Its sign-in may be fine, and it always prints the word session
+                raise HTTPException(502, f"GHunt itself stopped with an error ({last[:120]}). Your Google sign-in is not the problem.")
             if "session" in log.lower() or "credentials" in log.lower():
                 raise HTTPException(409, "GHunt's Google sign-in has run out. Sign in again (see the README).")
             raise HTTPException(502, "GHunt did not finish.")
@@ -629,7 +652,7 @@ def holehe(b: GEmail):
     import tempfile
     exe = _need("holehe")
     with tempfile.TemporaryDirectory() as d:
-        _, log = _run([exe, "--no-color", "--no-clear", "-C", "--", b.email.lower()], d, 600, done=lambda: any(Path(d).glob("*.csv")))  # it ends with code 1 when all went well
+        _, log = _run([exe, "--no-color", "--no-clear", "-C", "--", b.email.lower()], d, 600, done=lambda said: any(Path(d).glob("*.csv")))  # it ends with code 1 when all went well
         out = list(Path(d).glob("*.csv"))  # -C writes one CSV into the working folder; its name carries the email and the time
         if not out:
             raise HTTPException(502, "Holehe did not finish." + (" " + log.strip().splitlines()[-1][:200] if log.strip() else ""))

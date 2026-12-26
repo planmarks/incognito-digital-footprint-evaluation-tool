@@ -283,7 +283,7 @@ def test_tool_programs(monkeypatch, tmp_path):
     assert t.post("/ghunt", json={"email": "-x@y.com"}, headers=h).status_code == 422
     ran = []
 
-    def run(cmd, out, seconds):
+    def run(cmd, out, seconds, done=None):
         ran.append([str(x) for x in cmd])
         d = Path(out)
         if cmd[0].name == "sherlock":
@@ -297,7 +297,7 @@ def test_tool_programs(monkeypatch, tmp_path):
             (d / "out/report_kim_simple.json").write_text(js.dumps({
                 "GitHub": {"url_user": "https://github.com/kim", "status": {"status": "Claimed", "url": "https://github.com/kim", "ids": {"fullname": "Kim", "_extractor": "x"}, "tags": ["coding", 5]}},
                 "Nope": {"status": {"status": "Available"}}, "Bad": "x"}), encoding="utf-8")
-        if cmd[0].name == "ghunt":
+        if "ghuntfix.py" in str(cmd[2]):
             if "nobody" in cmd[-1]:
                 return 1, "[-] The target wasn't found."
             (d / "out.json").write_text(js.dumps({"PROFILE_CONTAINER": {"profile": {"personId": "42", "names": {"PROFILE": {"fullname": "Kim"}},

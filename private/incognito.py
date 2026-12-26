@@ -1291,7 +1291,7 @@ def _mentions(jobs):
         if error:
             x["error"] = error
     # news first: articles that name you only in their text
-    news = [f'"{n}"' for n in who] + [f'"{e}"' for e in t["emails"]]
+    news = [f'"{n}"' for n in who] + [f'"{e}"' for e in _searched(t, d["settings"])["emails"]]  # not the ones you unticked
     if who:
         news += [q for q, _ in jobs if q.startswith(f'"{who[0]}" ')]
     news = list(dict.fromkeys(news))[:20]
@@ -1311,6 +1311,7 @@ def _mentions(jobs):
     paid = [e for e in PAID if keys.get(e)]  # the paid engines you have a key for, best first
     chain = paid + ["duckduckgo"] if s.get("paid_first", True) else ["duckduckgo"] + paid  # which engine answers, and who takes over next
     answered = set()  # by a paid engine: it is not asked by region, so the same words again would only cost you more
+    works = set()  # engines that answered in this scan
     moved, misses = [], {}  # an engine that is spent, or fails twice in a row, leaves the chain and the next one does the rest
 
     def leave(eng, msg):
@@ -1332,6 +1333,7 @@ def _mentions(jobs):
                 body = {"query": q, "region": region} if eng == "duckduckgo" else {"query": q, "service": eng, "key": keys[eng]}
                 add(q, call("/mentions", body)["results"])
                 misses[eng] = 0
+                works.add(eng)
                 if eng != "duckduckgo":
                     answered.add(q)
             except files.Bad as e:
@@ -1364,9 +1366,10 @@ def _mentions(jobs):
                         time.sleep(PAUSE)
                         continue
                 else:  # perhaps a problem with just this search: the next engine does it, and this one gets one more chance
-                    misses[eng] = misses.get(eng, 0) + 1
+                    if not (eng in works and "on its free plan" in msg):  # it only does not take this kind of search
+                        misses[eng] = misses.get(eng, 0) + 1
                     turn.pop(0)
-                    if misses[eng] > 1 and not last:
+                    if misses.get(eng, 0) > 1 and not last:
                         leave(eng, msg)
                     if turn and not _run["stop"]:
                         continue

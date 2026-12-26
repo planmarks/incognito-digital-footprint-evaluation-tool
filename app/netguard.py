@@ -17,6 +17,7 @@ NAT64 = ipaddress.ip_network("64:ff9b::/96")
 class FetchError(Exception):
     def __init__(self, text, status=0, why=""):
         super().__init__(text)
+        self.url = ""  # the address that did not open: after redirects not the one that was asked for
         self.status, self.why = status, why  # why: what the service itself said about it, if it did
 
 
@@ -130,11 +131,13 @@ def fetch(url, headers=None, max_bytes=3_000_000, kinds=("text/", "xml", "json")
                         raise FetchError("Page is too slow")
                 return body, url
         except FetchError as e:
-            note["error"] = str(e)
+            note["error"], e.url = str(e), url
             raise
         except Exception as e:
             note["error"] = f"{type(e).__name__}: {e}"[:200]
-            raise FetchError(f"Could not open {u.hostname} ({type(e).__name__})")
+            no = FetchError(f"Could not open {u.hostname} ({type(e).__name__})")
+            no.url = url
+            raise no
         finally:
             watch.web(began, **note)
     raise FetchError("Too many redirects")
