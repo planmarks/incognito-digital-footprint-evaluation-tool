@@ -145,7 +145,7 @@ def call(path, body, seconds=180):
             time.sleep(backoff[attempt])
         finally:
             log.asked()
-    if r.status_code != 200:
+    if r.status_code != 200 and not (r.status_code == 409 and _run["stop"]):  # that you stopped it is not a problem
         log.add("problem", f"Online helper: {path} answered {r.status_code}: {r.text[:300]}", True)
     if r.status_code == 403:
         raise Off("The online check helper did not accept Incognito. Run the installer again.")
@@ -581,25 +581,30 @@ def _part(p, state, why=""):
 
 def _rest(p, key, todo, rows):
     """The result of a check. What there was no time for keeps what was found before, and is named in "left"."""
-    done = {r[key] for r in rows}
-    left = [x for x in todo if x not in done]
+    rows, left = _cut(key, todo, rows)
     if not left:
         return {"items": rows}
+    have = {r[key] for r in rows}
     old = {x[key]: x for x in (load()["results"].get(p) or {}).get("items", []) if key in x}
     _say(f"{'Stopped' if _run['stop'] else 'Time is up'}: {len(left)} of {len(todo)} left for the next scan")
-    return {"items": rows + [old[x] for x in left if x in old], "left": left}
+    return {"items": rows + [old[x] for x in left if x in old and x not in have], "left": left}
+
+
+def _cut(key, todo, rows):
+    """(rows, what is left for the next scan). One that Stop cut short keeps what was found, but is not done."""
+    done = {r[key] for r in rows if not r.get("cut")}
+    return [{k: v for k, v in r.items() if k != "cut"} for r in rows], [x for x in todo if x not in done]
 
 
 def _checkpoint(p, key, todo, rows):
     """Save a long part mid-flight (deep scan), so a crash, power cut or Stop keeps what finished and leaves the rest in
     "left" for the next scan to pick up first. Same shape as _rest, but written after each item and without the "time is up" note."""
-    rows = [r for r in rows if r]
-    done = {r[key] for r in rows}
-    left = [x for x in todo if x not in done]
+    rows, left = _cut(key, todo, [r for r in rows if r])
+    have = {r[key] for r in rows}
     with files._lock:
         d = load()
         old = {x[key]: x for x in (d["results"].get(p) or {}).get("items", []) if key in x}
-        d["results"][p] = {"time": time.time(), "items": rows + [old[x] for x in left if x in old], "left": left}
+        d["results"][p] = {"time": time.time(), "items": rows + [old[x] for x in left if x in old and x not in have], "left": left}
         _save(d)
 
 
@@ -933,6 +938,8 @@ def _accounts(emails):
                 row["error"] = (row["error"] + " · " if row["error"] else "") + f"Holehe: {x}"
         if checks:  # only replace the kept note when something actually ran this time
             row["checked"] = " · ".join(checks)
+        if _run["stop"] and len(checks) < bool(more) + bool(more_holehe):  # you stopped it before every tool was done
+            row.update(cut=True, error="")
         rows.append(row)
         for a in row["accounts"]:
             if a.get("found") is True:
@@ -972,12 +979,12 @@ def _usernames(users):
     def one(u):
         if _run["stop"]:
             return None
-        _step(f"Looking for the username {u} on about 35 sites")
+        _step(f"Looking for the username {u} on about 30 sites")
         try:
             got = call("/username", {"username": u})
         except Late:
             return None
-        told = set()
+        told, ran = set(), set()
         sites, checked, errors = {}, {"Built-in check": f"{len(got['sites'])} sites"}, []
 
         def add(rows_, by):
@@ -1019,6 +1026,7 @@ def _usernames(users):
                 r = call("/sherlock", {"username": u, "trim": trim}, 960)
                 add(r["sites"], "Sherlock")
                 checked["Sherlock"] = f"{r['checked']} sites"
+                ran.add("sherlock")
             except files.Bad as e:
                 errors.append(f"Sherlock: {e}")
         if use.get("maigret") and have.get("maigret") and not _run["stop"]:
@@ -1029,9 +1037,12 @@ def _usernames(users):
                 r = call("/maigret", {"username": u, "all": full}, 3660 if full else 1860)
                 add(r["sites"], "Maigret")
                 checked["Maigret"] = f"{n} sites"
+                ran.add("maigret")
             except files.Bad as e:
                 errors.append(f"Maigret: {e}")
         _step("", 1)
+        if _run["stop"] and not quick and any(use.get(t) and have.get(t) and t not in ran for t in ("sherlock", "maigret")):  # you stopped it before every tool was done
+            return {"username": u, "sites": list(sites.values()), "by_hand": got["by_hand"], "checked": checked, "errors": [], "cut": True}
         return {"username": u, "sites": list(sites.values()), "by_hand": got["by_hand"], "checked": checked, "errors": errors}
     if quick:  # three at a time
         with ThreadPoolExecutor(3) as pool:
@@ -1062,6 +1073,8 @@ def _google(emails):
             else:
                 _say(f"No public Google details for {e}")
         except files.Bad as x:
+            if _run["stop"]:
+                break  # this one is for the next scan
             rows.append({"email": e, "found": None, "error": str(x)})
         _step("", 1)
     return _rest("google", "email", emails, rows)
@@ -1230,29 +1243,49 @@ def _mentions(jobs):
     keys = d["settings"].get("search_keys") or {}
     paid = [e for e in PAID if keys.get(e)]  # the paid engines you have a key for, best first
     chain = paid + ["duckduckgo"] if s.get("paid_first", True) else ["duckduckgo"] + paid  # which engine answers, and who takes over next
-    cur = 0  # the engine working now; when one hits its limit the next one does the rest
+    answered = set()  # by a paid engine: it is not asked by region, so the same words again would only cost you more
+    moved, misses = [], {}  # an engine that is spent, or fails twice in a row, leaves the chain and the next one does the rest
+
+    def leave(eng, msg):
+        chain.remove(eng)
+        if chain:
+            moved.append(f"{msg} {ENGINES[chain[0]]} did the rest.")
+            _say(f"{msg} {ENGINES[chain[0]]} does the rest")
     for i, (q, region) in enumerate(jobs):
         if _run["stop"]:
             late, left = f"You stopped the scan after {i} of {len(jobs)} searches. The next one starts with the rest.", jobs[i:]
             break
-        waited = False
-        while cur < len(chain):
-            eng = chain[cur]
+        waited, turn = False, list(chain)
+        while turn:
+            eng = turn[0]
+            if eng != "duckduckgo" and q in answered:
+                break
             _step(f"Searching {ENGINES[eng]} for {q}")
             try:
                 body = {"query": q, "region": region} if eng == "duckduckgo" else {"query": q, "service": eng, "key": keys[eng]}
                 add(q, call("/mentions", body)["results"])
+                misses[eng] = 0
+                if eng != "duckduckgo":
+                    answered.add(q)
             except files.Bad as e:
-                msg, last = str(e), cur == len(chain) - 1
+                msg, last = str(e), len(chain) == 1
                 if eng != "duckduckgo" and ("limit is used up" in msg or "did not accept the key" in msg):
-                    cur += 1  # this engine is spent, or its key is wrong: the next one does the rest
-                    if not last:
+                    leave(eng, msg)  # this engine is spent, or its key is wrong: the next one does the rest
+                    turn.pop(0)
+                    if turn:
                         continue  # try this same search on the next engine
+                    if not last:
+                        add(q, [], msg)
+                        break
                     late, left = f"All of your search engines hit a limit after {i} of {len(jobs)} searches. The next check starts with the rest.", jobs[i:]
                 elif eng == "duckduckgo" and "human check" in msg:
                     if not last:
-                        cur += 1  # DuckDuckGo wants a human: let a paid engine take over the rest
-                        continue
+                        leave(eng, msg)  # DuckDuckGo wants a human: let a paid engine take over the rest
+                        turn.pop(0)
+                        if turn:
+                            continue
+                        add(q, [], msg)
+                        break
                     if waited or pauses >= 5 or not i:  # it said no and nothing else is left: stop, never try to get around it
                         late = (f"DuckDuckGo asked for a human check after {i} of {len(jobs)} searches. The next check starts with the rest. "
                                 "To go on now, use Search in your own browser below.")
@@ -1263,8 +1296,14 @@ def _mentions(jobs):
                         _step("DuckDuckGo asked to slow down. Waiting a little")
                         time.sleep(PAUSE)
                         continue
-                else:
-                    add(q, [], msg)  # a problem with just this search: keep the engine and go on
+                else:  # perhaps a problem with just this search: the next engine does it, and this one gets one more chance
+                    misses[eng] = misses.get(eng, 0) + 1
+                    turn.pop(0)
+                    if misses[eng] > 1 and not last:
+                        leave(eng, msg)
+                    if turn and not _run["stop"]:
+                        continue
+                    add(q, [], msg)
             break
         if late:
             _step("", len(jobs) - i)
@@ -1291,7 +1330,7 @@ def _mentions(jobs):
     rows = [r for x in items.values() for r in x["results"]]
     urls = list(dict.fromkeys(r["url"] for r in rows if r.get("where") != "podcast" and d["marks"].get(r["url"]) != "not"))
     _check(rows, urls, d, t, who, earlier)
-    return {"items": list(items.values()), "late": late, "left": left, "who": who}
+    return {"items": list(items.values()), "late": late, "left": left, "who": who, "moved": moved}
 
 
 def _address(url):

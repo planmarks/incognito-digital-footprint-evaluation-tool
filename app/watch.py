@@ -27,10 +27,10 @@ def web(began, **x):
     _add({"what": "web", "t": began, "ms": round((time.time() - began) * 1000), **x})
 
 
-def program(name, began, code, late=False, out=""):
-    """A program that ran. Its last words are only kept when it did not end well."""
-    bad = late or code != 0
-    _add({"what": "program", "t": began, "ms": round((time.time() - began) * 1000), "name": name, "code": code, "late": late, "out": out.strip()[-800:] if bad else ""})
+def program(name, began, code, late=False, out="", stopped=False):
+    """A program that ran. stopped: you stopped the scan. Its last words are only kept when it did not end well."""
+    bad = (late or code != 0) and not stopped
+    _add({"what": "program", "t": began, "ms": round((time.time() - began) * 1000), "name": name, "code": code, "late": late, "stopped": stopped, "out": out.strip()[-800:] if bad else ""})
 
 
 def since(boot, after, most=1000):

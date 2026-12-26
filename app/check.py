@@ -175,24 +175,20 @@ SITES = [
     ("GitHub", "https://github.com/{u}", lambda u: _api(f"https://api.github.com/users/{u}", lambda d: d.get("login"))),
     ("GitLab", "https://gitlab.com/{u}", lambda u: _api(f"https://gitlab.com/api/v4/users?username={u}", lambda d: len(d) > 0)),
     ("Codeberg", "https://codeberg.org/{u}", lambda u: _api(f"https://codeberg.org/api/v1/users/{u}", lambda d: d.get("login"))),
-    ("Reddit", "https://www.reddit.com/user/{u}", lambda u: _api(f"https://www.reddit.com/user/{u}/about.json", lambda d: d.get("data", {}).get("name"))),
     ("Hacker News", "https://news.ycombinator.com/user?id={u}", lambda u: _api(f"https://hacker-news.firebaseio.com/v0/user/{u}.json", lambda d: d)),
     ("Keybase", "https://keybase.io/{u}", lambda u: _api(f"https://keybase.io/_/api/1.0/user/lookup.json?usernames={u}", lambda d: any(d.get("them") or []))),
     ("Docker Hub", "https://hub.docker.com/u/{u}", lambda u: _api(f"https://hub.docker.com/v2/users/{u}/", lambda d: d.get("username"))),
     ("PyPI", "https://pypi.org/user/{u}/", lambda u: _status(f"https://pypi.org/user/{u}/")),
-    ("npm", "https://www.npmjs.com/~{u}", lambda u: _status(f"https://registry.npmjs.org/-/user/org.couchdb.user:{u}")),
+    ("npm", "https://www.npmjs.com/~{u}", lambda u: _api(f"https://registry.npmjs.org/-/v1/search?text=maintainer:{u}&size=1", lambda d: d.get("total")) or None),  # finds only who published something
     ("Dev.to", "https://dev.to/{u}", lambda u: _api(f"https://dev.to/api/users/by_username?url={u}", lambda d: d.get("username"))),
     ("Hugging Face", "https://huggingface.co/{u}", lambda u: _status(f"https://huggingface.co/api/users/{u}/overview")),
     ("Mastodon (mastodon.social)", "https://mastodon.social/@{u}", lambda u: _api(f"https://mastodon.social/api/v1/accounts/lookup?acct={u}", lambda d: d.get("id"))),
     ("Bluesky", "https://bsky.app/profile/{u}.bsky.social",
-     lambda u: _api(f"https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor={u}.bsky.social", lambda d: d.get("did"))),
+     lambda u: {200: True, 400: False}.get(_get(f"https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor={u}.bsky.social")[0])),  # 400: no such profile
     ("Telegram", "https://t.me/{u}", lambda u: _text(f"https://t.me/{u}", "tgme_page_title", "tgme_page")),
     ("Steam", "https://steamcommunity.com/id/{u}", lambda u: _text(f"https://steamcommunity.com/id/{u}", "profile_header", "could not be found")),
     ("Chess.com", "https://www.chess.com/member/{u}", lambda u: _api(f"https://api.chess.com/pub/player/{u.lower()}", lambda d: d.get("username"))),
     ("Lichess", "https://lichess.org/@/{u}", lambda u: _api(f"https://lichess.org/api/user/{u}", lambda d: d.get("id") and not d.get("disabled"))),
-    ("Wikipedia", "https://en.wikipedia.org/wiki/User:{u}",
-     lambda u: _api(f"https://en.wikipedia.org/w/api.php?action=query&list=users&ususers={u}&format=json",
-                    lambda d: not any("missing" in x or "invalid" in x for x in d.get("query", {}).get("users", [{"missing": 1}])))),
     ("Speedrun.com", "https://www.speedrun.com/users/{u}", lambda u: _api(f"https://www.speedrun.com/api/v1/users?lookup={u}", lambda d: d.get("data"))),
     ("Duolingo", "https://www.duolingo.com/profile/{u}",
      lambda u: _api(f"https://www.duolingo.com/2017-06-30/users?username={u}&fields=username", lambda d: d.get("users"))),
@@ -202,10 +198,8 @@ SITES = [
     ("Vimeo", "https://vimeo.com/{u}", lambda u: _status(f"https://vimeo.com/{u}")),
     ("Flickr", "https://www.flickr.com/people/{u}", lambda u: _status(f"https://www.flickr.com/people/{u}")),
     ("Last.fm", "https://www.last.fm/user/{u}", lambda u: _status(f"https://www.last.fm/user/{u}")),
-    ("Letterboxd", "https://letterboxd.com/{u}/", lambda u: _status(f"https://letterboxd.com/{u}/")),
     ("Dribbble", "https://dribbble.com/{u}", lambda u: _status(f"https://dribbble.com/{u}")),
     ("Kaggle", "https://www.kaggle.com/{u}", lambda u: _status(f"https://www.kaggle.com/{u}")),
-    ("Medium", "https://medium.com/@{u}", lambda u: _status(f"https://medium.com/@{u}")),
     ("About.me", "https://about.me/{u}", lambda u: _status(f"https://about.me/{u}")),
     ("Disqus", "https://disqus.com/by/{u}/", lambda u: _status(f"https://disqus.com/by/{u}/")),
     ("itch.io", "https://{u}.itch.io", lambda u: _status(f"https://{u.lower()}.itch.io")),
@@ -215,7 +209,8 @@ SITES = [
 BY_HAND = [("Instagram", "https://www.instagram.com/{u}/"), ("Facebook", "https://www.facebook.com/{u}"), ("X (Twitter)", "https://x.com/{u}"),
            ("TikTok", "https://www.tiktok.com/@{u}"), ("YouTube", "https://www.youtube.com/@{u}"), ("Threads", "https://www.threads.net/@{u}"),
            ("LinkedIn", "https://www.linkedin.com/in/{u}"), ("Pinterest", "https://www.pinterest.com/{u}/"), ("Snapchat", "https://www.snapchat.com/add/{u}"),
-           ("Twitch", "https://www.twitch.tv/{u}"), ("Behance", "https://www.behance.net/{u}"), ("Patreon", "https://www.patreon.com/{u}")]
+           ("Twitch", "https://www.twitch.tv/{u}"), ("Behance", "https://www.behance.net/{u}"), ("Patreon", "https://www.patreon.com/{u}"),
+           ("Reddit", "https://www.reddit.com/user/{u}"), ("Wikipedia", "https://en.wikipedia.org/wiki/User:{u}"), ("Medium", "https://medium.com/@{u}"), ("Letterboxd", "https://letterboxd.com/{u}/")]
 
 
 class Username(BaseModel):
@@ -261,9 +256,10 @@ def mentions(b: Query):
         rows = search._duck(b.query, 30, False, "", b.region) if b.service == "duckduckgo" else search.CALLS[b.service](b.query, 20, False, b.key)
     except FetchError as e:
         human = b.service == "duckduckgo" and e.status in (202, 429)
-        raise HTTPException(503 if human or e.status in (402, 429) else 502, f"{name} " + (
+        spent = e.status in (402, 429, 432, 433) or bool(re.search(r"credit|quota|usage limit", e.why, re.I))  # Tavily has 432 and 433 for it, Serper 400 and a message
+        raise HTTPException(503 if human or spent else 502, f"{name} " + (
             "asks for a human check now. Try again later." if human else "did not accept the key." if e.status in (401, 403) else
-            "says its limit is used up." if e.status in (402, 429) else "did not answer."))
+            "says its limit is used up." if spent else f"refused the search ({e.why or e.status})." if 400 <= e.status < 500 else "did not answer."))
     except (ValueError, AttributeError, TypeError):
         raise HTTPException(502, f"{name} did not answer properly.")
     seen, out = set(), []
@@ -383,8 +379,12 @@ def _ghunt_signed_in():
 _scans = set()  # the programs of a scan that are at work
 
 
-def _run(cmd, out_dir, seconds):
-    """(exit code, last lines of output). The program gets a clean environment and an empty folder."""
+_ended = set()  # programs that /stop ended
+
+
+def _run(cmd, out_dir, seconds, done=None):
+    """(exit code, last lines of output). The program gets a clean environment and an empty folder. done: tells if it did its work, for a
+    program whose exit code does not."""
     import subprocess
     env = {"HOME": str(_home()), "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "PYTHONIOENCODING": "utf-8", "NO_COLOR": "1", "TERM": "dumb"}
     began, name = time.time(), _name(cmd)
@@ -399,8 +399,12 @@ def _run(cmd, out_dir, seconds):
         raise HTTPException(504, "It took too long and was stopped.")
     finally:
         _scans.discard(p)
+    if p in _ended:
+        _ended.discard(p)
+        watch.program(name, began, p.returncode, stopped=True)
+        raise HTTPException(409, "The scan was stopped.")
     said = (out + err).decode("utf-8", "replace")[-2000:]
-    watch.program(name, began, p.returncode, out=said)
+    watch.program(name, began, 0 if done and done() else p.returncode, out=said)
     return p.returncode, said
 
 
@@ -458,6 +462,7 @@ def stop(_: Nothing):
     """Ends the programs of a scan that are at work."""
     now = list(_scans)
     for p in now:
+        _ended.add(p)
         p.kill()
     return {"stopped": len(now)}
 
@@ -619,7 +624,7 @@ def holehe(b: GEmail):
     import tempfile
     exe = _need("holehe")
     with tempfile.TemporaryDirectory() as d:
-        _, log = _run([exe, "--no-color", "--no-clear", "-C", "--", b.email.lower()], d, 600)
+        _, log = _run([exe, "--no-color", "--no-clear", "-C", "--", b.email.lower()], d, 600, done=lambda: any(Path(d).glob("*.csv")))  # it ends with code 1 when all went well
         out = list(Path(d).glob("*.csv"))  # -C writes one CSV into the working folder; its name carries the email and the time
         if not out:
             raise HTTPException(502, "Holehe did not finish." + (" " + log.strip().splitlines()[-1][:200] if log.strip() else ""))

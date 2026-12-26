@@ -161,9 +161,10 @@ def _sort(x, rules):
     """One note of the helper -> (which log, the line)."""
     check = str(x.get("check") or "")
     if x["what"] == "program":
-        how = "took too long and was stopped" if x["late"] else "finished" if x["code"] == 0 else f"ended with code {x['code']}"
+        ok = x.get("stopped") or (not x["late"] and not x["code"])
+        how = "was stopped with the scan" if x.get("stopped") else "took too long and was stopped" if x["late"] else "finished" if x["code"] == 0 else f"ended with code {x['code']}"
         text = f"{x['name']} {how} after {x['ms'] / 1000:.1f} s" + (f": {x['out']}" if x["out"] else "")
-        return "system", {"t": x["t"], "kind": "program", "text": mask(text, rules), **({"bad": True} if x["late"] or x["code"] else {})}
+        return "system", {"t": x["t"] + x["ms"] / 1000, "kind": "program", "text": mask(text, rules), **({} if ok else {"bad": True})}  # when it ended
     bad = x["status"] not in FINE or (x["status"] == 200 and x["error"])
     return "requests", {"t": x["t"], "check": check, "method": x["method"], "url": address(x["url"], check, rules), "status": x["status"], "type": x["type"], "size": x["size"], "ms": x["ms"],
                         **({"error": mask(x["error"], rules)} if x["error"] and bad else {}), **({"to": address(x["to"], check, rules)} if x.get("to") else {}),

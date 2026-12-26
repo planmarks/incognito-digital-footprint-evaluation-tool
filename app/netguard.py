@@ -1,5 +1,6 @@
 """Downloads public web pages safely. It refuses addresses on the home network."""
 import ipaddress
+import json
 import socket
 import time
 import zlib
@@ -14,9 +15,9 @@ NAT64 = ipaddress.ip_network("64:ff9b::/96")
 
 
 class FetchError(Exception):
-    def __init__(self, text, status=0):
+    def __init__(self, text, status=0, why=""):
         super().__init__(text)
-        self.status = status
+        self.status, self.why = status, why  # why: what the service itself said about it, if it did
 
 
 def public_ip(ip: str) -> bool:
@@ -57,6 +58,25 @@ def _clean(u):
                       query=quote(u.query, safe=keep + "?"), fragment="").geturl()
 
 
+def _why(r, h):
+    """The reason a service gives for its no, such as "Not enough credits". Only from JSON, and only its message."""
+    if "json" not in h.get("content-type", "").lower():
+        return ""
+    try:
+        raw = b""
+        for chunk in r.iter_stream():
+            raw += chunk
+            if len(raw) > 10_000:
+                return ""
+        d = json.loads(zlib.decompress(raw, 31) if h.get("content-encoding", "").lower() == "gzip" else raw)
+    except Exception:  # the reason is only extra
+        return ""
+    for _ in range(3):  # {"message": ...}, {"error": {"detail": ...}}, {"detail": {"error": ...}}
+        if isinstance(d, dict):
+            d = next((d[k] for k in ("message", "detail", "error") if d.get(k)), "")
+    return " ".join(d.split())[:150] if isinstance(d, str) else ""
+
+
 def fetch(url, headers=None, max_bytes=3_000_000, kinds=("text/", "xml", "json"), redirects=4, seconds=25,
           body=None):
     """Return (bytes, final address). With a body, it sends that (POST)."""
@@ -92,7 +112,7 @@ def fetch(url, headers=None, max_bytes=3_000_000, kinds=("text/", "xml", "json")
                     url = nxt
                     continue
                 if r.status != 200:
-                    raise FetchError(f"{u.hostname} answered {r.status}", r.status)
+                    raise FetchError(f"{u.hostname} answered {r.status}", r.status, _why(r, rh) if sent is not None else "")
                 ct = rh.get("content-type", "").lower()
                 if not any(k in ct for k in kinds):
                     raise FetchError(f"Not a readable page ({ct[:40]})")

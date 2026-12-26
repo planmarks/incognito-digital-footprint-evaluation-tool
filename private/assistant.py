@@ -91,9 +91,14 @@ def allowed(key):
         have = _load().get("key") or ""
     except files.Bad:
         return False
-    if not have or not hmac.compare_digest(hashlib.sha256(key.encode()).hexdigest(), have):
-        return False
     now = time.time()
+    if not have or not hmac.compare_digest(hashlib.sha256(key.encode()).hexdigest(), have):
+        if key and now - _used.get("refused", 0) > 60:
+            _used["refused"] = now
+            log.add("assistant", "An assistant was refused: " + ("its key is not the newest one from Settings, Assistant" if have else "none is connected in Settings, Assistant"), True)
+        return False
+    if not _used["time"] and not _load().get("used"):
+        log.add("assistant", "Your assistant connected with its new key")
     if now - _used["time"] > 60:  # not a write for every question
         with files._lock:
             _save({**_load(), "used": now})
@@ -271,10 +276,18 @@ def _searching(qs):
     try:
         s = inc.load()["settings"]
         keys = s.get("search_keys") or {}
-        paid = next((e for e in inc.PAID if keys.get(e)), "")
+        chain = [*(e for e in inc.PAID if keys.get(e)), "duckduckgo"]
         for q in qs:
             log.add("step", "Searching for your name with words from your assistant")
-            rows += inc.call("/mentions", {"query": q, "service": paid, "key": keys[paid]} if paid else {"query": q, "region": s["pages"]["region"]})["results"]
+            while True:
+                eng = chain[0]
+                try:
+                    rows += inc.call("/mentions", {"query": q, "region": s["pages"]["region"]} if eng == "duckduckgo" else {"query": q, "service": eng, "key": keys[eng]})["results"]
+                    break
+                except files.Bad:
+                    if len(chain) == 1:
+                        raise
+                    chain.pop(0)  # the next search engine does the rest
     except (files.Bad, inc.Off) as e:
         note = str(e)
     except Exception as e:  # it must always end

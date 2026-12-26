@@ -645,6 +645,7 @@ function incPages(p, r, d) {
     if (!groups[g].length) continue;
     const x = el("details"); x.append(el("summary", `${groups[g].length} ${groups[g].length === 1 ? "page" : "pages"} ${title}`)); some(x, groups[g], 20); p.append(x);
   }
+  for (const x of r.moved || []) p.append(el("p", x, "hint inc-src"));
   const errors = new Map(); for (const x of r.items || []) if (x.error) errors.set(x.error, [...(errors.get(x.error) || []), x.query]);
   for (const [e, q] of errors) p.append(el("p", `${e} (${q.slice(0, 3).join(", ")}${q.length > 3 ? ` and ${q.length - 3} more` : ""})`, "hint inc-src"));
   if (d.targets.phones.length) p.append(el("p", "No free service tells which sites have a phone number, so it is searched on public pages here.", "hint inc-src"));
@@ -827,7 +828,7 @@ function incSettingsTab(d) {
   const maigretDepth = tl.maigret ? (tl.maigret_all ? "all" : "top") : "off";  // the two stored flags shown as one choice
   p.append(el("p", "Quick Scan only runs the fast built-in checks (up to two minutes). Deep Scan adds every tool below, at the depths you choose here, and can take hours. These settings are also used for the weekly check and for “Check again” on one card.", "hint"));
   const fGen = fields(p, [["auto", "Check again every week", { type: "checkbox", note: "Passwords only while the vault is open." }]], { auto: d.settings.auto });
-  p.append(el("h3", "Username tools"), el("p", "A built-in check (about 35 sites) always runs. These add more.", "hint"));
+  p.append(el("h3", "Username tools"), el("p", "A built-in check (about 30 sites) always runs. These add more.", "hint"));
   const fUser = fields(p, [
     ["sherlock", "Sherlock (about 400 sites)", { type: "checkbox" }],
     ["maigret_depth", "Maigret", { options: [["off", "Don’t use Maigret"], ["top", "Top 500 sites"], ["all", "All 10,000+ sites — much slower, more false hits"]], note: "The full list can take hours per username and is best left to an overnight Deep Scan." }]],
