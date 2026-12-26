@@ -54,7 +54,7 @@ function openForm(title, ok, build, save) {
       catch (e) { $("form-msg").textContent = e.message; }
       $("form-ok").disabled = false;
     };
-    $("form").onclose = () => { $("form-body").textContent = ""; done(result); };
+    $("form").onclose = () => { if ($("form").open) return; $("form-body").textContent = ""; done(result); };
     $("form").showModal();
   });
 }

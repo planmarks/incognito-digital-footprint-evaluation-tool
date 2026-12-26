@@ -35,7 +35,7 @@ async function showIncognito() {
   const home = mine ? hhPanel() : null;
   const charts = incCharts(d), stats = el("div", undefined, "stats-head"); stats.id = "inc-stats"; stats.hidden = !charts; stats.append(vwTitle("Statistics", incYou("Your privacy in depth")));
   box.replaceChildren(
-    vwPage("dashboard", vwTop(d, "dashboard"), el("hr"), incTiles(d, "dashboard"), incRemovals(d), stats, charts),
+    vwPage("dashboard", vwTop(d, "dashboard"), el("hr"), incTiles(d, "dashboard"), stats, charts, incRemovals(d)),
     vwPage("scan", vwTop(d, "scan"), state, incLive.box, incTiles(d, "scan"), vwTitle("Review results", "Mark results accordingly"), incCollapseAll(), ...INC_ORDER.filter((k) => d.parts[k]).map((k) => incPart(k, d.parts[k], d.results[k], d)), mbxPanel(d), nwsPanel()),
     vwPage("tools", vwTitle("Extra tools", "Find more results"), home, mine && cmpPanel(), incBrokers(d), dlsPanel(d), ltrPanel(d)),
     vwPage("dossier", dossier));
@@ -440,29 +440,59 @@ function incStack(d) {  // one bar, a segment per status, with a legend: never c
   return box;
 }
 
-// ---------- removal requests: one tile per open GDPR request (a data broker, or a page/account you asked a site to delete)
+// ---------- removal requests: one row per open GDPR request (a data broker, or a page/account you asked a site to delete)
 
+const incNow = (b) => b.late || !!b.refused;  // it is your turn: they did not answer in time, or refused
+const incHost = (b) => { if (b.host || !b.site) return b.host || ""; try { return new URL(b.site).hostname.replace(/^www\./, ""); } catch { return ""; } };
 function incRemovals(d) {
-  const reqs = [...d.brokers.filter((b) => b.status === "asked"), ...d.asks.filter((b) => b.status === "asked" && !b.engine)]
-    .sort((a, b) => (a.due || 9e12) - (b.due || 9e12));
+  const when = (b) => (incNow(b) ? b.due || 1 : b.due || 9e12), first = 10;
+  const reqs = [...d.brokers.filter((b) => b.status === "asked"), ...d.asks.filter((b) => b.status === "asked" && !b.engine)].sort((a, b) => incNow(b) - incNow(a) || when(a) - when(b));
   const sec = el("section", undefined, "inc-removals-sec"); sec.id = "inc-removals"; sec.hidden = !reqs.length;
   sec.append(vwTitle("Removal requests", "Time since you requested data removal"));
-  const grid = el("div", undefined, "inc-removals-grid");
-  for (const b of reqs) grid.append(incRemovalTile(b));
-  sec.append(grid);
+  const list = el("div", undefined, "inc-removals-list"), all = incShown.has("removals");
+  list.append(...(all ? reqs : reqs.slice(0, first)).map(incRemoval));
+  if (!all && reqs.length > first) list.append(incSmall(`Show all ${reqs.length}`, (ev) => { incShown.add("removals"); ev.currentTarget.replaceWith(...reqs.slice(first).map(incRemoval)); }));
+  sec.append(list);
   return sec;
 }
-function incRemovalTile(b) {
-  const isBroker = !b.own, tile = el("div", undefined, "inc-removal");
-  let host = b.host || ""; if (!host && b.site) try { host = new URL(b.site).hostname.replace(/^www\./, ""); } catch { /* keep name only */ }
-  tile.append(el("b", b.name)); if (host && host.toLowerCase() !== (b.name || "").toLowerCase()) tile.append(el("small", host, "hint"));
-  const days = b.due ? Math.max(0, Math.ceil((b.due - Date.now() / 1000) / 86400)) : 0;
-  tile.append(el("div", String(days), "inc-removal-num" + (b.late ? " hot" : "")), el("small", "Days until legal action", "hint"));
+function incRemovalDays(b) {  // [days, the words after it]. No number: there is nothing left for you to send
+  if (!incNow(b) && !b.due) return ["", "Waiting, no next action"];
+  const n = incNow(b) ? 0 : Math.max(1, Math.ceil((b.due - Date.now() / 1000) / 86400));
+  return [String(n), n === 1 ? " day until next action" : " days until next action"];
+}
+function incRemoval(b) {
+  const row = el("div", undefined, "inc-removal"), who = el("div", undefined, "inc-removal-who"), host = incHost(b), [n, words] = incRemovalDays(b), left = el("span", undefined, "inc-removal-days");
+  who.append(el("b", b.name)); if (host && host.toLowerCase() !== b.name.toLowerCase()) who.append(el("small", host));
+  if (n) left.append(el("b", n, incNow(b) ? "hot" : "")); left.append(words);
   const take = btn("Take action", () => ltrWrite(b.next || "remind", b), "small");
-  take.disabled = !b.late && !b.refused; take.title = b.refused ? "They refused. Send the complaint." : b.late ? "They have not answered in time. Send the next step." : "Clickable once the month they have to answer has passed.";
-  const acts = el("div", undefined, "inc-bar"); acts.append(take, incRemovalRemoved(b, isBroker));
-  tile.append(acts);
-  return tile;
+  take.disabled = !incNow(b); take.title = b.refused ? "They refused. Send the complaint." : b.late ? "They have not answered in time. Send the next step." : "Clickable once the time they have to answer has passed.";
+  const acts = el("div", undefined, "inc-bar"), more = btn("Details", () => incRemovalInfo(b), "small");
+  more.setAttribute("aria-label", "Details of the request to " + b.name);
+  acts.append(more, take, incRemovalRemoved(b, !b.own));
+  row.append(who, left, acts);
+  return row;
+}
+async function incRemovalInfo(b) {  // everything that is known about one request
+  const go = await openForm(b.name, incNow(b) ? "Take action" : "OK", (box) => {
+    const list = el("dl", undefined, "inc-removal-info"), link = (u) => { if (!/^https?:\/\//.test(u)) return el("span", u); const a = incLink(u, u); a.className = ""; return a; };
+    const row = (name, ...what) => { const rows = what.filter(Boolean); if (rows.length) { const v = el("dd"); for (const x of rows) { const l = el("div"); l.append(x); v.append(l); } list.append(el("dt", name), v); } };
+    const first = [...b.letters].reverse().find((x) => !["remind", "complain"].includes(x.kind)), step = LTR_KINDS[b.next]?.toLowerCase(), [n, words] = incRemovalDays(b);
+    row("You asked", b.leak ? `What leaked at ${b.leak}` : b.copy ? "Delete old copies of a page" : LTR_KINDS[first?.kind || "erase"]);
+    row("Status", ltrWhen(b));
+    row("Next action", n ? `Send a ${step}${incNow(b) ? " now" : ` in ${n}${words.replace(" until next action", "")} if they do not answer`}` : b.letters.some((x) => x.kind === "complain") ? "None. Your complaint is with the Data Protection Inspectorate" : "None. You have done what you can");
+    row("Website", b.site && link(b.site));
+    row("Their address", b.to || "Not known"); if (b.removal) row("Their form", link(b.removal));
+    row("Your mailbox", b.box);
+    row("About", ...(b.copy ? [link(b.copy)] : (b.found || "").split("\n").map((x) => x.trim()).filter(Boolean).map(link)));
+    row("Your details in it", ...(b.show || []));
+    row("How it harms you", b.harm); row("Your note", b.note);
+    box.append(list);
+    const said = ltrSaid(b);
+    for (const x of said) x.addEventListener("click", (ev) => { if (ev.target.closest("button")) $("form").close(); }, true);  // its buttons open the next dialog
+    box.append(...said, ltrPast(b));
+    return () => null;
+  }, async () => incNow(b));
+  if (go) await ltrWrite(b.next || "remind", b);
 }
 function incRemovalRemoved(b, isBroker) {  // marks everything removed; first turns into "Undo" for 3 seconds to catch a false click
   const btnEl = incSmall("Removed", null); let timer = null;
