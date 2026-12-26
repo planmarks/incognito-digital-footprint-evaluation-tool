@@ -93,6 +93,7 @@ def vault_lock(_: Nothing):
 
 @api.get("/incognito")
 def incognito():
+    live = assistant.live()  # before the rest is read, so nothing that changes meanwhile is missed
     d = inc.load()
     t = inc.targets()
     return {"targets": t, "queries": inc.queries(t), "parts": inc.parts(), "details": dossier.details(), "dossier": dossier.graph(d, t), "new": dossier.new(d, t), "subs": newsletters.counts(), "platforms": dossier.on_platforms(dossier.findings(d, t)), "report": dossier.report(d, t), "person": inc._person.get(), "family": inc.family(), "social_names": biz.SOCIAL, "results": d["results"], "progress": inc.progress(),
@@ -101,7 +102,7 @@ def incognito():
             "marks": d["marks"], "state": d["state"], "copies": [x["url"] for x in inc.old_copies(d)], "back": {k: x["time"] for k, x in d["back"].items()}, "plan": len(inc.searches(t, d["settings"]["pages"], d)),
             "browser": list(dict.fromkeys(q for q, _ in inc.searches(t, d["settings"]["pages"], d))),
             "installed": inc.installed(), "summary": inc.summary(d["results"], d["marks"]), "leaked": leaks.leaked(d["results"], d["marks"], t), "unchecked": leaks.unchecked(d["results"], t), "score": score.score(d, t), "history": d["history"][-12:],
-            "brokers": letters.brokers(), "asks": letters.asks(), "advice": d["advice"], "drafts": assistant.drafts(d), "delist": {"names": delist.names(), "reasons": {k: v[0] for k, v in delist.REASONS.items()}}, "statuses": inc.STATUS, "vault": vault.state(), "given": inc.given(t), "given_all": inc.given_all()}
+            "brokers": letters.brokers(), "asks": letters.asks(), "advice": d["advice"], "drafts": assistant.drafts(d), "assistant": live, "delist": {"names": delist.names(), "reasons": {k: v[0] for k, v in delist.REASONS.items()}}, "statuses": inc.STATUS, "vault": vault.state(), "given": inc.given(t), "given_all": inc.given_all()}
 
 
 class Run(BaseModel):
@@ -124,7 +125,14 @@ def incognito_stop(_: Nothing):
 
 @api.get("/incognito/progress")
 def incognito_progress(after: int = 0):
-    return inc.progress(after)
+    return {**inc.progress(after), "assistant": assistant.live()}
+
+
+@api.get("/incognito/assistant")
+def incognito_assistant():
+    """What your assistant suggested and prepared, for a page that is open already."""
+    d = inc.load()
+    return {"advice": d["advice"], "drafts": assistant.drafts(d)}
 
 
 class PageSettings(BaseModel):

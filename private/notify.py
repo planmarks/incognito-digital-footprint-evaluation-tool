@@ -15,7 +15,8 @@ from . import business as biz
 from . import files
 
 DESKTOP = ("titles", "plain", "off")  # what the desktop notifier may show
-PLAIN = {"scan": "🔍 A scan finished", "home": "🏠 A home check finished", "mailbox": "✉️ A mailbox was read"}
+PLAIN = {"scan": "🔍 A scan finished", "home": "🏠 A home check finished", "mailbox": "✉️ A mailbox was read",
+         **dict.fromkeys(("pages", "letters", "newsletters"), "🤖 Your assistant did something")}
 MORNING = time(9, 0)  # when "Tomorrow" comes
 KEEP = 300
 _lock = threading.Lock()
@@ -74,6 +75,22 @@ def record(key, title, text, kind="", tab="incognito"):
         _save(d)
 
 
+def job(kind, did, words, quiet):
+    """One notification for a job of many small steps. did: {what was worked on: how it ended}. It shows once no step came for `quiet`
+    seconds, and later steps are added to it until you press OK. words: {everything so far} -> its title and text."""
+    with _lock:
+        d, now = _load(), clock_.time()
+        x = next((x for x in d["items"] if x["key"] == "job:" + kind and not x["done"]), None)
+        if not x:
+            x = {"id": secrets.token_hex(8), "key": "job:" + kind, "kind": kind, "tab": "incognito", "ref": "", "done": False, "did": {}}
+            d["items"].append(x)
+        x["did"].update(did)
+        title, text = words(x["did"])
+        x.update(title=title, text=text, at=now, snooze=now + quiet)
+        _housekeep(d)
+        _save(d)
+
+
 def refresh(now=None):
     """The notifications to show now, newest first."""
     now = now or datetime.now()
@@ -82,7 +99,7 @@ def refresh(now=None):
         _housekeep(d)
         _save(d)
     t = now.timestamp()
-    show = [x for x in d["items"] if not x["done"] and x["snooze"] <= t]
+    show = [{k: v for k, v in x.items() if k != "did"} for x in d["items"] if not x["done"] and x["snooze"] <= t]
     return sorted(show, key=lambda x: -max(x["at"], x["snooze"]))
 
 
@@ -109,7 +126,8 @@ def done_all():
     with _lock:
         d = _load()
         for x in d["items"]:
-            x["done"] = True
+            if x["snooze"] <= clock_.time():  # not one that you have not seen yet
+                x["done"] = True
         _save(d)
 
 

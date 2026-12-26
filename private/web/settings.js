@@ -141,7 +141,7 @@ function telling(s) {
     try { await post("/api/notify/settings", f()); msg.textContent = "Saved."; msg.className = ""; } catch (e) { msg.textContent = e.message; msg.className = "error"; }
   };
   p.dataset.part = "tell"; msg.setAttribute("role", "status");
-  p.append(el("h2", "Notifications"), el("p", "The bell shows letters without an answer, removed pages that were found again, and news from the check of your home network.", "hint"));
+  p.append(el("h2", "Notifications"), el("p", "The bell shows letters without an answer, removed pages that were found again, news from the check of your home network, and what your AI assistant did.", "hint"));
   const f = fields(p, [["desktop", "On the desktop, also with the browser closed", { options: [["titles", "Show the title"], ["plain", "Show only what kind it is"], ["off", "Do not show"]] }]], s, save);
   p.append(el("p", s.running ? "The desktop notifier is running." : "The desktop notifier is not running. On Ubuntu it starts when you sign in, after the installer has set it up.", "hint"));
   if (!s.running && "Notification" in window && Notification.permission === "default") p.append(btn("Show them as pop-ups of this browser", async (ev) => { const b = ev.currentTarget; await Notification.requestPermission(); b.remove(); }));

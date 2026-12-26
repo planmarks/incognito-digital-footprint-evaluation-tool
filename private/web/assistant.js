@@ -41,19 +41,49 @@ function astPanel(d) {
 // ---------- its suggestions for pages
 const AST_SAYS = { me: "probably about you", not: "probably somebody else", unsure: "not sure" };
 const astOf = (d, y) => (d.marks[y.url] ? null : d.advice?.[y.url]);
-function astNote(d, y) {
-  const a = astOf(d, y); if (!a) return [];
-  return [el("small", `Your assistant: ${incYou(AST_SAYS[a.value])}. ${a.why}`, "ast-says")];
+function astNote(y) {  // the line is there from the start, so a suggestion that comes later has its place
+  const s = el("small", undefined, "ast-says");
+  s.show = () => { const a = astOf(dos.d, y); s.hidden = !a; s.textContent = a ? `Your assistant: ${incYou(AST_SAYS[a.value])}. ${a.why}` : ""; };
+  s.show();
+  return s;
 }
-function astBar(d, rows) {  // accept them all at once
-  const of = (v) => rows.filter((y) => astOf(d, y)?.value === v).map((y) => "page/" + y.url), me = of("me"), not = of("not");
-  if (!me.length && !not.length) return [];
+function astBar(rows) {  // accept them all at once
   const box = el("div", undefined, "inc-bar ast-bar");
-  const put = (keys, value, text) => { const b = incSmall(text, async () => { b.disabled = true; try { await dosSay(keys.filter((k) => !dos.d.marks[k.slice(5)]), value); b.remove(); if (!box.querySelector("button")) box.remove(); } catch (e) { b.disabled = false; await question({ title: "Not saved", text: e.message, ok: "OK" }); } }); box.append(b); };
-  box.append(el("span", "Your assistant’s suggestions:", "hint"));
+  box.show = () => { const x = astPuts(rows); box.replaceChildren(...x); box.hidden = !x.length; };
+  box.show();
+  return box;
+}
+function astPuts(rows) {
+  const of = (v) => rows.filter((y) => astOf(dos.d, y)?.value === v).map((y) => "page/" + y.url), me = of("me"), not = of("not"), out = [];
+  const put = (keys, value, text) => { const b = incSmall(text, async () => { b.disabled = true; try { await dosSay(keys.filter((k) => !dos.d.marks[k.slice(5)]), value); } catch (e) { b.disabled = false; await question({ title: "Not saved", text: e.message, ok: "OK" }); } }); out.push(b); };
   if (me.length) put(me, "me", `Mark ${me.length} correct`);
   if (not.length) put(not, "not", `Mark ${not.length} false`);
-  return [box];
+  return out.length ? [el("span", "Your assistant’s suggestions:", "hint"), ...out] : [];
+}
+const astShow = () => document.querySelectorAll("#incognito .ast-says, #incognito .ast-bar").forEach((x) => x.show());
+
+// ---------- what it does while the page is open: only what changed is drawn anew, so nothing you read or type moves away
+const ast = { seen: {}, busy: false };
+const astSeen = (now) => { ast.seen = { ...now }; };  // the whole page was drawn
+async function astLive(now) {  // now: when it last changed something of each kind (live() in private/assistant.py)
+  if (!now || incPerson || ast.busy) return;  // it only works for you, not for your family
+  const fresh = (k) => now[k] && now[k] !== ast.seen[k];
+  ast.busy = true;
+  try {
+    if (fresh("pages") || fresh("letters")) {
+      const x = await get("/api/incognito/assistant");
+      if (incPerson || tab === "settings") return;
+      dos.d.advice = x.advice; dos.d.drafts = x.drafts;
+      if (fresh("pages")) astShow();
+      if (fresh("letters")) astLetters();
+      ast.seen.pages = now.pages; ast.seen.letters = now.letters;
+    }
+    if (fresh("newsletters") && await nwsNews()) ast.seen.newsletters = now.newsletters;
+  } catch { /* the next question tries again */ } finally { ast.busy = false; }
+}
+function astLetters() {
+  const p = $("inc-letters"), old = p?.querySelector(".ast-drafts"), now = astDrafts(dos.d);
+  if (old && now.length) old.replaceWith(...now); else p?.replaceWith(ltrPanel(dos.d));
 }
 
 // ---------- letters it prepared

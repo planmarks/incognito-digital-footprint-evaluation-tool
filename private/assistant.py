@@ -24,7 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from app import config
 
 from . import business as biz
-from . import files, letters, log, newsletters
+from . import files, letters, log, newsletters, notify
 from . import incognito as inc
 
 CAN = ("pages", "letters", "newsletters")
@@ -32,6 +32,7 @@ MOST_DRAFTS = 100
 _used = {"time": 0.0}
 _search = {"running": False, "note": ""}
 _lock = threading.Lock()
+_changed = dict.fromkeys(CAN, 0.0)  # when it last changed something of each kind: an open page asks for this
 
 HOW = """Incognito runs on this person's computer and finds what is public about them. You help with three jobs, as far as the tools are there.
 
@@ -104,6 +105,37 @@ def allowed(key):
             _save({**_load(), "used": now})
     _used["time"] = now
     return True
+
+
+# ---------- what it did shows on the open page at once, and under the bell when it is done
+
+def live():
+    return {"active": time.time() - _used["time"] < 300, **_changed}
+
+
+def _of(n, one):
+    return f"{n} {one}" + ("" if n == 1 else "s")
+
+
+def _words(kind, did):
+    n, of = len(did), list(did.values()).count
+    if kind == "pages":
+        says = [f"{of(v)} {t}" for v, t in (("me", "probably about you"), ("not", "probably somebody else"), ("unsure", "not sure")) if of(v)]
+        return f"🤖 Your assistant made suggestions for {_of(n, 'page')}", ", ".join(says) + ". You decide."
+    if kind == "letters":
+        return f"🤖 Your assistant prepared {_of(n, 'letter')}", f"Nothing was sent. Read {'it' if n == 1 else 'each one'} before you send it."
+    ok, no = of("ok"), of("no")
+    if not ok:
+        return f"🤖 Your assistant could not unsubscribe you from {_of(no, 'newsletter')}", "You can try it yourself."
+    return f"🤖 Your assistant unsubscribed you from {_of(ok, 'newsletter')}", f"{no} did not work. You can try {'it' if no == 1 else 'those'} yourself." if no else "They have 10 days to stop."
+
+
+def _did(kind, did):
+    _changed[kind] = time.time()
+    try:
+        notify.job(kind, did, lambda all_: _words(kind, all_), 180 if kind == "newsletters" else 90)  # a page of a sender takes longer
+    except Exception as e:  # the work itself is saved; the bell just misses it
+        log.problem("assistant notify", e)
 
 
 # ---------- the tools
@@ -237,19 +269,21 @@ class Suggest(Args):
 def suggest(a):
     with files._lock:
         d = inc.load()
-        have, n, unknown = _pages(d), 0, []
+        have, took, unknown = _pages(d), {}, []
         for x in a.pages:
             y = have.get(x.id)
             if not y:
                 unknown.append(x.id)
             elif not d["marks"].get(y["url"]):
                 d["advice"][y["url"]] = {"value": x.verdict, "why": biz.line(x.why, 300), "time": time.time()}
-                n += 1
+                took[x.id] = x.verdict
         there = {y["url"] for y in have.values()}
         d["advice"] = {u: v for u, v in d["advice"].items() if u in there}
         inc._save(d)
-    log.add("assistant", f"Your assistant made suggestions for {n} pages")
-    return {"saved": n, "unknown_ids": unknown, "next": "The person accepts or refuses them in Incognito, New Scan, Pages about you."}
+    log.add("assistant", f"Your assistant made suggestions for {len(took)} pages")
+    if took:
+        _did("pages", took)
+    return {"saved": len(took), "unknown_ids": unknown, "next": "The person accepts or refuses them in Incognito, New Scan, Pages about you."}
 
 
 class Search(Args):
@@ -406,6 +440,7 @@ def prepare_letter(a):
         d["drafts"][key] = {**w, "target": a.target, "title": got["company"], "to": to, "odd": bool(to) and not _same(far, x["host"]), "why": biz.line(a.why, 300), "about": "" if bid or copy else "page/" + x["url"], "time": time.time()}
         inc._save(d)
     log.add("assistant", f"Your assistant prepared a letter to {got['company']}")
+    _did("letters", {a.target: a.kind})
     return {"prepared": True, "subject": log.mask(got["subject"], _rules()), "letter": log.mask(got["body"], _rules()),
             "next": "It waits in Incognito, Extra tools, Removal letters." + ("" if to or got["to"] or a.kind == "complain" else " No email address is known: the person has to find it, or use the website's form.")}
 
@@ -454,4 +489,5 @@ class Result(Args):
 def newsletter_result(a):
     newsletters.helped(a.id, a.result == "unsubscribed", a.why)
     log.add("assistant", "Your assistant unsubscribed from a newsletter" if a.result == "unsubscribed" else "Your assistant could not unsubscribe from a newsletter")
+    _did("newsletters", {a.id: "ok" if a.result == "unsubscribed" else "no"})
     return {"saved": True}

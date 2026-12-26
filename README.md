@@ -151,6 +151,8 @@ This is off until you turn it on, and Incognito works fully without it. In **Set
 
 Then ask it, for example: *"Use Incognito to go through the pages about me, then prepare the removal letters."*
 
+What it does shows on the open Incognito page within seconds. When it is done, the bell tells you what is waiting for you.
+
 It cannot mark a page, send a letter, change a setting, or see the password vault or your family's results. What it reads goes to the company that runs it, unless its AI model runs on your own computer. Your emails, phone numbers, usernames and address are replaced by words such as `[email 1]`, with two exceptions: a web address can contain them, and for newsletters it needs to know which of your emails to type.
 
 Web pages can contain text written to trick an AI. That is why it only suggests and prepares. If it finds a contact address that does not belong to the website, Incognito says so and leaves it out of the letter.

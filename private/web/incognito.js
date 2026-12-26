@@ -1,7 +1,9 @@
 "use strict";
 // Incognito: the scans, their live view, the numbers, the charts and the findings. Loaded after space.js and settings.js and uses their helpers.
 // Every name here starts with inc so it cannot clash with the other two scripts.
-let incTimer = 0;
+let incTimer = 0, incTick = null, incTyped = 0;
+$("incognito").addEventListener("input", () => { incTyped = Date.now(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && incTick) { clearTimeout(incTimer); incTick(); } });  // you came back: look at once
 const incWhen = (t) => (t ? new Date(t * 1000).toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short" }) : "never");
 const incLink = (text, url) => { const a = el("a", text, "inc-pill"); a.href = url; a.target = "_blank"; a.rel = "noopener noreferrer"; return a; };
 const incSmall = (text, fn, cls = "") => btn(text, fn, ("small " + cls).trim());
@@ -25,7 +27,7 @@ async function showIncognito() {
   if (tab === "settings") return;
   if (d.person !== incPerson) return;  // another person was chosen meanwhile
   incFamily = d.family; incSocial = d.social_names;
-  dos.d = d;
+  dos.d = d; astSeen(d.assistant);
   if (incWaiting) vwFolds.set("inc-mentions", true);
   incLiveFeed(d.progress);
   const state = el("div", undefined, "inc-state"), dossier = dosPanel(d), mine = !incPerson;  // your companies, and the home, which is everyone's and shown once
@@ -39,7 +41,7 @@ async function showIncognito() {
     vwPage("dossier", dossier));
   incShowProgress(d.progress, state); incLiveTiles(d.progress);
   window.scrollTo(0, y);
-  incPoll(d.progress.running);
+  incPoll(d.progress.running, d.assistant.active);
 }
 
 const incShown = new Set();  // which long lists are shown whole
@@ -117,18 +119,24 @@ function incStarted(g) {
   incShowProgress(g); incLiveFeed(g); incLiveTiles(g); incPoll(true);
 }
 
-function incPoll(running) {  // often while checks run; now and then otherwise, for the weekly check
+function incPoll(running, helped = false) {  // often while checks run or your assistant works; now and then otherwise, for the weekly check
   clearTimeout(incTimer);
-  incTimer = setTimeout(async () => {
+  incTick = async () => {
+    incTick = null;
     if (tab === "settings") return;
+    const later = () => { if (token && tab !== "settings") incPoll(running, true); };  // it was restarted, or the computer slept: ask again
     let g;
-    try { g = await get("/api/incognito/progress?after=" + (incLive.run ? incLive.last : 0)); } catch { return; }
+    try { g = await get("/api/incognito/progress?after=" + (incLive.run ? incLive.last : 0)); } catch { return later(); }
     if (tab === "settings") return;
-    if (g.started !== incLive.run && incLive.run) { try { g = await get("/api/incognito/progress"); } catch { return; } }  // another check began meanwhile
+    if (g.started !== incLive.run && incLive.run) { try { g = await get("/api/incognito/progress"); } catch { return later(); } }  // another check began meanwhile
     const ended = !g.running && (running || g.started !== incLive.run);
     incLiveFeed(g, true); incLiveTiles(g); incShowProgress(g);
-    if (ended) { await showIncognito(); incShowProgress(g); } else incPoll(g.running);
-  }, running ? 1200 : 15000);
+    if (ended && Date.now() - incTyped < 8000) return incPoll(true);  // you are typing: drawing everything anew would take it away
+    if (ended) { await showIncognito(); incShowProgress(g); return; }
+    await astLive(g.assistant);
+    if (!incTick) incPoll(g.running, g.assistant.active);
+  };
+  incTimer = setTimeout(() => incTick?.(), running ? 1200 : helped ? 3000 : 15000);
 }
 
 // ---------- the live view: a radar, the newest finding, a log and how far each check is
@@ -617,13 +625,13 @@ function incPages(p, r, d) {
   const n = groups.me.length + groups.yes.length, fresh = [...groups.me, ...groups.yes].filter((y) => y.new).length;
   if (r.late) p.append(el("p", r.late, "error"));
   p.append(el("p", incYou(`${n} ${n === 1 ? "page names" : "pages name"} you${fresh ? `, ${fresh} new since the last check` : ""}. Each page was opened to see if your name is there. It can still be somebody with the same name: mark it False then.`), "hint inc-src"));
-  p.append(...astBar(d, [...groups.yes, ...groups.unknown]));
+  p.append(astBar([...groups.yes, ...groups.unknown]));
   const line = (y) => {
     const x = el("div", undefined, "item inc-row inc-page"), t = el("div", undefined, "inc-page-text"), host = (() => { try { return new URL(y.url).hostname.replace(/^www\./, ""); } catch { return ""; } })();
     const head = el("span"); head.append(...(y.new ? [incBadge("bad", "New"), " "] : []), y.page_title || y.title || y.url);
     t.append(head, el("small", [host, incDate(y.date), INC_WHERE[y.where] && incYou("Your name is ") + INC_WHERE[y.where]].filter(Boolean).join(" · ")));
     if (y.quote || y.text) t.append(el("small", y.quote || y.text, "inc-quote"));
-    t.append(...astNote(d, y));
+    t.append(astNote(y));
     if (y.shows?.length) t.append(el("small", incYou("Shows your ") + y.shows.join(", "), "error"));
     if (y.also?.length) t.append(el("small", "Also on the page: " + y.also.join(", "), "inc-also"));
     if (d.marks[y.url] === "me" && y.on === "no") t.append(el("small", incYou("Your name was not found on this page.")));

@@ -100,6 +100,24 @@ async function nwsLoad() {
   if (!nws.d && !d.items.some((x) => !nwsIn(x)) && d.items.some((x) => nwsIn(x) === "unwanted")) nws.show = "unwanted";
   nws.d = d; nwsDraw();
 }
+async function nwsNews() {  // your assistant left some: only their rows change. -> false: not now, ask again later
+  const box = nws.box, who = incPerson;
+  if (!nws.d || nws.busy) return false;
+  const { items } = await get(incUrl("/subs", who));
+  if (nws.box !== box || who !== incPerson || nws.busy) return false;
+  const have = new Map(nws.d.items.map((x) => [x.id, x]));
+  if (items.length !== have.size || !items.every((x) => have.has(x.id))) { nws.d.items = items; nwsDraw(); return true; }
+  for (const x of items) {
+    const was = have.get(x.id), tag = was.tag;  // a tag is only yours to change
+    if (JSON.stringify({ ...x, tag }) === JSON.stringify({ ...was, tag })) continue;
+    for (const k of Object.keys(was)) delete was[k];
+    Object.assign(was, x, { tag });
+    const row = [...box.querySelectorAll("[data-sub]")].find((r) => r.dataset.sub === x.id);
+    row?.replaceWith(nwsRow(was, nws.count));
+  }
+  nws.count?.();
+  return true;
+}
 function nwsDraw() {
   const box = nws.box, all = nws.d.items, bar = el("div", undefined, "inc-bar"), foot = el("div", undefined, "inc-bar foot"), list = el("div");
   const about = (all.length ? incYou("Senders in your mailboxes that let you unsubscribe. Tag each one, then leave the unwanted ones.") : "Which newsletters and other regular mails can be stopped?"), head = vwHead("Newsletters", about, bar);
@@ -122,7 +140,7 @@ function nwsDraw() {
     go.textContent = `Unsubscribe from all unwanted (${n})`; go.disabled = !n || nws.busy;
     chips.replaceChildren(...NWS_LISTS.map(([k, name]) => { const b = btn(`${name} ${incNum(all.filter((x) => nwsIn(x) === k).length)}`, () => { nws.show = k; nws.step = ""; nws.more = 30; nwsDraw(); }, "chip"); b.setAttribute("aria-pressed", String(nws.show === k)); return b; }));
   };
-  count();
+  nws.count = count; count();
   const find = el("input", undefined, "nws-find"), tools = el("div", undefined, "inc-bar nws-tools"), each = el("span", undefined, "inc-bar");
   find.type = "search"; find.placeholder = "Search senders"; find.value = nws.q; find.setAttribute("aria-label", "Search senders");
   const rows = () => { const q = nws.q.toLowerCase(); return all.filter((x) => nwsIn(x) === nws.show && (!nws.to || x.to === nws.to) && (nws.show !== "stuck" || !nws.step || x.way === nws.step) && (!q || `${x.name} ${x.sender} ${x.to} ${x.subject}`.toLowerCase().includes(q))); };
@@ -213,7 +231,7 @@ function nwsRow(x, count) {
   }
   if (at === "unwanted") t.append(el("small", `Unsubscribe: ${NWS_WAY[x.way]}${x.way === "page" ? `, opens ${x.goes}` : ""}`));
   if (at === "stuck") t.append(el("small", "Next: " + { page: `open their page at ${x.goes}`, mail: "send a mail, which does not need their website", block: "block them in your mail program, no other way is left" }[x.way], "nws-next"));
-  draw(); row.dataset.tag = at; row.append(t, tags, acts);
+  draw(); row.dataset.tag = at; row.dataset.sub = x.id; row.append(t, tags, acts);
   return row;
 }
 async function nwsSave(some, kind) {  // a file to take along -> true when it is in the downloads

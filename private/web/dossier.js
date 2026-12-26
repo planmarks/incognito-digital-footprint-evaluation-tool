@@ -36,6 +36,7 @@ async function dosFresh() {  // the numbers, charts and the dossier follow; the 
   if ($("inc-stats")) $("inc-stats").hidden = !charts;
   dosDraw();
   document.querySelectorAll("#incognito .ltr-ask").forEach((x) => x.show());
+  astShow();
   document.querySelectorAll("#incognito .fix-tip.head").forEach((x) => { x.hidden = !d.summary.passwords; });
   $("inc-letters")?.replaceWith(ltrPanel(d)); $("inc-delist")?.replaceWith(dlsPanel(d));  // a removed page closes its letter
   $("inc-removals")?.replaceWith(incRemovals(d));  // a sent request, or one marked removed, changes the tiles

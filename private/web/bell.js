@@ -2,6 +2,7 @@
 // ---------- the bell in the header: a finished scan, home check or mailbox read, and how much new it found
 (() => {
   const root = document.getElementById("bell-root");
+  const JOBS = { pages: ["scan", "inc-mentions"], letters: ["tools", "inc-letters"], newsletters: ["scan", "inc-subs"] };  // what your assistant did, and where it shows
   let items = [], open = false, timer = 0, ring = false, shown = new Set();
   try { shown = new Set(JSON.parse(sessionStorage.getItem("bell-shown") || "[]")); } catch { /* none yet */ }
   const key = () => { try { return sessionStorage.getItem("space") || ""; } catch { return ""; } };
@@ -30,7 +31,7 @@
     if (open) {
       const p = mk("div", undefined, "bell-panel");
       p.setAttribute("role", "region"); p.setAttribute("aria-label", "Notifications");
-      if (!items.length) p.append(mk("p", "Nothing new. A finished scan, home check or mailbox read shows here, with what it found.", "hint"));
+      if (!items.length) p.append(mk("p", "Nothing new. A finished scan, home check, mailbox read or job of your assistant shows here, with what it found.", "hint"));
       for (const x of items) {
         const row = mk("div", undefined, "bell-item"), acts = mk("div", undefined, "bell-acts");
         const shut = button("✕", () => act("/api/notification/done", { id: x.id }), "bell-x");
@@ -39,13 +40,18 @@
         for (const line of x.text.split("\n")) row.append(mk("p", line));
         row.append(mk("small", ago(x.at)));
         acts.append(button("OK", () => act("/api/notification/done", { id: x.id }), "small main"),
-          button("Open", () => { open = false; draw(); go(x.kind === "home" ? "tools" : x.kind === "mailbox" ? "scan" : "dashboard"); }, "small"));
+          button("Open", () => { open = false; draw(); show(x.kind); }, "small"));
         row.append(acts);
         p.append(row);
       }
       if (items.length > 1) p.append(button("Clear all", () => act("/api/notifications/done", {}), "small"));
       root.append(p);
     }
+  }
+  async function show(kind) {
+    if (!JOBS[kind]) return go(kind === "home" ? "tools" : kind === "mailbox" ? "scan" : "dashboard");
+    if (incPerson) { incPerson = ""; if (tab !== "settings") await showIncognito(); }  // it is about you, and somebody of your family is shown
+    await vwTo(...JOBS[kind]);
   }
   async function act(path, body) {
     try { items = (await call(path, body)).items; } catch (e) { if (e.message === "locked") { items = []; draw(true); return; } }
