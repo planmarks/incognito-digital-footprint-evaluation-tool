@@ -157,16 +157,20 @@ function ltrSaid(b) {
     for (const [name, what] of ways) if (what !== "public" || b.register) x.append(incSmall(name, () => ltrDecide(b, what)));
     if (a !== b.advice || a.value === "absent") x.append(incSmall(a.value === "needs_more" ? "Done" : "Ignore", () => ltrDecide(b, "drop")));
   }
-  if (b.draft) { const x = line(); x.append(el("span", `A draft of your letter waits in your mailbox ${b.draft.box} since ${ltrDay(b.draft.time)}. Read it and press Send there.`), incSmall("I sent it", () => ltrSentDrafts([b]), "main")); }
-  if (b.nomail && ["", "found"].includes(b.status)) line().append(el("span", `A mail to ${b.to || "them"} did not work: ${b.nomail}. ${b.removal ? "Use their form instead." : "Look for another address on their website."}`));
+  if (b.draft) { const x = line(); x.append(el("span", `A draft of your letter waits in your mailbox ${b.draft.box} since ${ltrDay(b.draft.time)}. ${b.draft.odd ? `It is addressed to ${b.draft.to}, which does not belong to this company: check that first. Then` : "Read it and"} press Send there.`), incSmall("I sent it", () => ltrSentDrafts([b]), "main")); }
+  if (b.nomail && (["", "found"].includes(b.status) || b.late)) line().append(el("span", `A mail to ${b.to || "them"} did not work: ${b.nomail}. ${b.removal ? "Use their form instead." : "Look for another address on their website."}`));
   return out;
 }
-function ltrHelp() {  // what to say to an assistant that is connected in Settings
-  const box = el("details", undefined, "ltr-help"), rows = [
+const LTR_ASK = [
+  ["Write to websites, platforms and the rest", "Use Incognito to write my removal requests from my Gmail. Show me the list first, then leave drafts."],
+  ["Write and send", "Use Incognito to write my removal requests from my Gmail. Show me the list first, then send them."],
+  ["Read the answers", "Use Incognito to look for answers to my removal requests in my Gmail."]];
+function ltrHelp(tick = "Data brokers", needs = "It needs a browser to look you up, and your mailbox to write and read.", rows = null) {  // what to say to an assistant that is connected in Settings
+  const box = el("details", undefined, "ltr-help"); rows ||= [
     ["Look me up", "Use Incognito to look me up at the data brokers."],
     ["Write the letters", "Use Incognito to write to the data brokers from my Gmail. Leave drafts."],
     ["Read the answers", "Use Incognito to look for answers to my removal requests in my Gmail."]];
-  box.append(el("summary", "Let your assistant do this"), el("p", "For an assistant connected in Settings, Assistant, with “Data brokers” ticked. It needs a browser to look you up, and your mailbox to write and read. Say to it:", "hint"));
+  box.append(el("summary", "Let your assistant do this"), el("p", "For an assistant connected in Settings, Assistant, with “" + tick + "” ticked. " + needs + " Say to it:", "hint"));
   for (const [name, text] of rows) { const x = el("div", undefined, "item inc-row"), t = el("span", name); t.append(el("small", text)); x.append(t, incSmall("Copy", async (ev) => { const c = ev.currentTarget; await navigator.clipboard.writeText(text); c.textContent = "Copied"; })); box.append(x); }
   return box;
 }
@@ -187,6 +191,7 @@ function ltrPanel(d) {
     x.append(t, acts, ...ltrSaid(b)); return x;
   };
   p.append(cldBar("letters"), ...astDrafts(d));
+  if (!incPerson) p.append(ltrHelp("Removal mails", "It writes about pages you marked Correct and accounts you marked Old, and looks up the privacy address of each website.", LTR_ASK));
   p.append(...open.sort((a, b) => b.late - a.late || (a.due || 9e12) - (b.due || 9e12)).map(line));
   if (done.length) { const x = el("details"); x.append(el("summary", `Closed (${done.length})`), ...done.map(line)); p.append(x); }
   return vwFold(p, open.length > 0 || !!d.drafts?.length);

@@ -6,6 +6,7 @@ const AST_CAN = [
   ["newsletters", "Newsletters", "Unsubscribes on the sender’s page when the automatic request did not work, before you have to. Only from senders you tagged Unwanted. Your assistant needs a browser of its own for this.", "Sees those senders, their unsubscribe links, and which of your email addresses each one writes to."],
   ["mails", "Mails to newsletters", "Writes to senders you tagged Unwanted and asks them to stop, also where unsubscribing did not work. It does this in your own mailbox, so connect that in your assistant first, for example with Gmail in Claude. It leaves drafts, and sends only if you tell it to.", "Sees those senders, the subject of their last mail, and which of your email addresses each one writes to. Incognito cannot see your mailbox or what your assistant does there."],
   ["brokers", "Data brokers", "Looks you up at data brokers in its own browser, writes the letters in your own mailbox, and reads there what they answered. For the letters and answers, connect your mailbox in your assistant first. It leaves drafts, and sends only if you tell it to. You decide what each finding and answer means.", "Sees your name, the words about you, your status at each company, the open requests, and the letters with your name and the email address of that mailbox. In your mailbox it reads the answers. It types your name into the search of these companies."],
+  ["requests", "Removal mails", "Writes removal requests in your own mailbox: to websites with pages you marked Correct, to platforms with accounts you marked Old, to data brokers, and reminders to those who did not answer. It looks up their privacy address, leaves drafts, and sends only if you tell it to. What it sent is marked as sent here, and the month they have is counted. Connect your mailbox in your assistant first.", "Sees those pages and accounts, your open requests, and the letters with your name and the email address of that mailbox. For an old account also the address you used there. In your mailbox it reads the answers. Incognito cannot see your mailbox or what your assistant does there."],
 ];
 
 function astPanel(d) {
@@ -87,8 +88,8 @@ async function astLive(now) {  // now: when it last changed something of each ki
     }
     if ((fresh("newsletters") || fresh("write") || fresh("mails")) && await nwsNews()) Object.assign(ast.seen, { newsletters: now.newsletters, write: now.write, mails: now.mails });
     const at = document.activeElement;
-    if (fresh("brokers") && !document.querySelector("dialog[open]") && !(at?.matches("input, select, textarea") && at.closest("#inc-brokers, #inc-letters"))) {  // not while you type a note there
-      await dosFresh(); ast.seen.brokers = now.brokers;
+    if ((fresh("brokers") || fresh("requests")) && !document.querySelector("dialog[open]") && !(at?.matches("input, select, textarea") && at.closest("#inc-brokers, #inc-letters"))) {  // not while you type a note there
+      await dosFresh(); ast.seen.brokers = now.brokers; ast.seen.requests = now.requests;
       if (!incPerson) $("inc-brokers")?.replaceWith(incBrokers(dos.d));
     }
   } catch { /* the next question tries again */ } finally { ast.busy = false; }
@@ -101,13 +102,18 @@ function astLetters() {
 // ---------- letters it prepared
 function astDrafts(d) {
   if (!d.drafts?.length) return [];
-  const box = el("div", undefined, "ast-drafts"); box.append(el("h3", `Prepared by your assistant (${d.drafts.length})`), el("p", "Read each one before you send it. Nothing was sent.", "hint"));
+  const box = el("div", undefined, "ast-drafts"); box.append(el("h3", `Prepared by your assistant (${d.drafts.length})`), el("p", "Read each one before you send it. None of these was sent.", "hint"));
   for (const x of d.drafts) {
     const row = el("div", undefined, "item inc-row"), t = el("span", `${LTR_KINDS[x.kind]}: ${x.title}`), acts = el("div", undefined, "acts"), page = x.copy || x.found.split("\n")[0];
-    if (page) t.append(el("small", page)); t.append(el("small", x.why));
-    if (x.to) t.append(el("small", `Your assistant found the address ${x.to}. ${x.odd ? "It does not belong to this website, so it was left out of the letter. Look for the right one on the website." : "Check it on their website before you send the letter."}`, x.odd ? "error" : ""));
-    acts.append(incSmall("Open the letter", () => ltrWrite(x.kind, [...d.brokers, ...d.asks].find((b) => b.id === x.bid) || null, { found: x.found, copy: x.copy, name: x.name, about: x.about, to: x.odd ? "" : x.to, lang: x.lang, show: x.show, draft: x.id, harm: x.harm || undefined }), "main"),
-      incSmall("Discard", async () => { try { await post(incUrl("/draft/remove"), { id: x.id }); await ltrFresh(); } catch (e) { await question({ title: "Not removed", text: e.message, ok: "OK" }); } }));
+    const pages = x.copy ? 1 : x.found.split("\n").filter((l) => /^https?:/.test(l)).length;
+    if (page) t.append(el("small", pages > 1 ? `${page} and ${pages - 1} more` : page)); if (x.why) t.append(el("small", x.why));
+    if (x.box) t.append(el("small", `A draft waits in your mailbox ${x.box} since ${ltrDay(x.time)}. Read it and press Send there.`));
+    if (x.failed) t.append(el("small", `Your assistant could not write a mail: ${x.failed}. Use their form, or write to them yourself.`));
+    if (x.box) t.append(el("small", x.odd ? `It is addressed to ${x.to}, which does not belong to this website. Check that address before you send it.` : `To ${x.to}`, x.odd ? "error" : ""));
+    else if (x.to) t.append(el("small", `Your assistant found the address ${x.to}. ${x.odd ? "It does not belong to this website, so it was left out of the letter. Look for the right one on the website." : "Check it on their website before you send the letter."}`, x.odd ? "error" : ""));
+    if (x.box) acts.append(incSmall("I sent it", async () => { try { await post(incUrl("/draft/sent"), { id: x.id }); await ltrFresh(); } catch (e) { await question({ title: "Not saved", text: e.message, ok: "OK" }); } }, "main"));
+    acts.append(incSmall("Open the letter", () => ltrWrite(x.kind, [...d.brokers, ...d.asks].find((b) => b.id === x.bid) || null, { found: x.found, copy: x.copy, name: x.name, about: x.about, to: x.odd ? "" : x.to, lang: x.lang, show: x.show, draft: x.id, harm: x.harm || undefined }), x.box ? "" : "main"),
+      incSmall("Discard", async () => { if ((x.box || x.failed) && !await question({ title: "Discard it?", text: `${x.box ? "Delete the draft in your mailbox too. " : ""}Your assistant will not write about ${pages > 1 ? "these pages" : "this page"} again. You still can.`, ok: "Discard" })) return; try { await post(incUrl("/draft/remove"), { id: x.id }); await ltrFresh(); } catch (e) { await question({ title: "Not removed", text: e.message, ok: "OK" }); } }));
     row.append(t, acts); box.append(row);
   }
   return [box];

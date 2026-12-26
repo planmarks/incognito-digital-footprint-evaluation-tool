@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from . import business as biz
-from . import assistant, claude, company, delist, dossier, firms, household, leaks, letters, mailbox, newsletters, score, vault
+from . import assistant, claude, company, delist, dossier, firms, household, leaks, letters, mailbox, newsletters, removals, score, vault
 from . import incognito as inc
 
 async def whose(person: str = ""):
@@ -353,7 +353,7 @@ def incognito_letter(b: Letter):
 
 class Sent(Letter):
     to: str = Field("", max_length=200)
-    about: str = Field("", max_length=200)  # the finding this removal request is about, so the dashboard can close it
+    about: str = Field("", max_length=8000)  # the finding this removal request is about, so the dashboard can close it
     draft: str = Field("", max_length=20)  # it was prepared by your assistant
 
 
@@ -369,6 +369,12 @@ class Draft(BaseModel):
 @api.post("/incognito/draft/remove")
 def incognito_draft_remove(b: Draft):
     assistant.drop(b.id)
+    return {"ok": True}
+
+
+@api.post("/incognito/draft/sent")
+def incognito_draft_sent(b: Draft):
+    removals.was_sent(b.id)
     return {"ok": True}
 
 

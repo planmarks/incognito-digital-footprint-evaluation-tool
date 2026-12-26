@@ -260,6 +260,7 @@ class Can(BaseModel):
     newsletters: bool = False
     mails: bool = False
     brokers: bool = False
+    requests: bool = False
 
 
 @app.get("/api/assistant/settings")

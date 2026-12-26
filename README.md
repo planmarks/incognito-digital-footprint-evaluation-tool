@@ -192,6 +192,7 @@ This is off until you turn it on, and Incognito works fully without it. In **Set
 | **Newsletters**: open a sender's page and unsubscribe there when the automatic request did not work. It needs a browser of its own | Tag the sender Unwanted first, and try the pages it could not manage |
 | **Mails to newsletters**: write to unwanted senders from your own mailbox and ask them to stop, also where unsubscribing did not work | Connect your mailbox in the assistant first. Read and send the drafts, or tell it to send |
 | **Data brokers**: look you up in their own search, put your letters in your mailbox as drafts, and read what they answered. It needs a browser of its own and your mailbox | Confirm where you are listed, send the drafts, and decide what each answer means |
+| **Removal mails**: write removal requests in your own mailbox to websites with pages about you, platforms with old accounts, data brokers without a known address and the Internet Archive, and remind those who did not answer | Mark the pages Correct and the accounts Old first. Read and send the drafts, or tell it to send |
 
 Then ask it, for example: *"Use Incognito to go through the pages about me, then prepare the removal letters."*
 
@@ -205,11 +206,18 @@ For the data brokers, use the same connector and ask for one part at a time:
 
 Inforegister, Teatmik and Creditinfo show the state's business register again. Your name and role in a company are public there by law, so they get an objection that asks them to hide the rest. It is stronger with your own reasons, so tell your assistant how it harms you. When only the public part is left, mark the company as **Public by law**.
 
+For websites, platforms and the remaining data brokers, tick **Removal mails** and ask: *"Use Incognito to write my removal requests from my Gmail. Show me the list first, then leave drafts."* Say *"then send them"* if you do not want to press Send yourself.
+
+- It writes only about pages you marked **Correct** and accounts you marked **Correct** and **Old**. Your own websites and the state's registers are left out.
+- Several pages on one website go into one letter.
+- It finds the privacy address on the website itself. If that address does not belong to the website, it may only leave a draft, and Incognito warns you.
+- A mail that was sent is marked as sent, and the month to answer is counted. For a draft, press **I sent it**, or ask your assistant again later: it looks in your sent mails.
+
 Some companies have only a form, and face search engines leave you out only against a photo of you: those stay with you. A company that asks who you are should not need a copy of your ID if you can answer from the address it knows.
 
 What it does shows on the open Incognito page within seconds. When it is done, the bell tells you what is waiting for you.
 
-It cannot mark a page, change a setting, or see the password vault or your family's results. What it reads goes to the company that runs it, unless its AI model runs on your own computer. Your emails, phone numbers, usernames and address are replaced by words such as `[email 1]`, with three exceptions: a web address can contain them, for newsletters it needs to know which of your emails they write to, and the letters to data brokers have the email address of your mailbox in them.
+It cannot mark a page, change a setting, or see the password vault or your family's results. What it reads goes to the company that runs it, unless its AI model runs on your own computer. Your emails, phone numbers, usernames and address are replaced by words such as `[email 1]`, with three exceptions: a web address can contain them, for newsletters it needs to know which of your emails they write to, and the letters to data brokers and websites have the email address of your mailbox in them, and for an old account the address you used there.
 
 Web pages can contain text written to trick an AI. That is why it only suggests and prepares, except for what it does for newsletters and in your mailbox when you ask for it. Incognito cannot see or limit what an assistant does in your mailbox, so read what it asks you before you allow it. If it finds a contact address that does not belong to the website, Incognito says so and leaves it out of the letter.
 
@@ -237,7 +245,7 @@ The full install (Option B) enforces these walls. With `start.py` the parts are 
 | Old copies of removed pages | The address of the page | Internet Archive |
 | Home network | Maker and model of the devices you enter. For the view from outside, your public IP address | NVD, CISA, ipify and Shodan |
 | Company domains | The domain | Public sources, through theHarvester and SpiderFoot |
-| Your AI assistant, if you connect one | Your name, the words about you, the pages found and their text, and the letters it prepares. For newsletters also the senders, their links, the subject of their last mail and the email address each one writes to. For data brokers also your status at each, your open requests, the letters, and the answers it reads in your mailbox | The company that runs your assistant |
+| Your AI assistant, if you connect one | Your name, the words about you, the pages found and their text, and the letters it prepares. For newsletters also the senders, their links, the subject of their last mail and the email address each one writes to. For data brokers also your status at each, your open requests, the letters, and the answers it reads in your mailbox. For removal mails also the pages you marked Correct and the accounts you marked Old | The company that runs your assistant |
 | The Claude buttons, if you switch them on | The same as for an assistant, and also the saved mails about your accounts. Your emails, phone numbers, usernames and address in them are replaced, and so are other email addresses. Passwords that were recognised are hidden, but other private things in a mail can stay | Anthropic, the company that makes Claude |
 | Newsletters | The unsubscribe request, when you press the button | The sender of the newsletter |
 | Data brokers, letters, mailboxes | Nothing. You send the letters yourself, and mailbox files are read on your computer | — |

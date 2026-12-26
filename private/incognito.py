@@ -109,6 +109,8 @@ def load():
     d.setdefault("brokers", {})
     d.setdefault("advice", {})  # {page: what your AI assistant thinks of it}, see assistant.py
     d.setdefault("drafts", {})  # letters it prepared, which you have not sent yet
+    d.setdefault("given", {})  # letters your assistant took to write in your mailbox, see removals.py
+    d.setdefault("leave", [])  # pages you do not want such a letter about
     d.setdefault("asks", {})  # letters to other websites and companies, see letters.py
     d.setdefault("history", [])
     _one_creditinfo(d)

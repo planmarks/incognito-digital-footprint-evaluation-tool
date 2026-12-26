@@ -34,7 +34,7 @@ def on(c, empty):  # noqa: F811
         {"url": P["a"], "title": "News", "text": "", "on": "yes", "quote": "Kim Õun, kim.private@mail.ee, tel 5123 4567, of Acme Rockets", "also": ["kim.private@mail.ee", "Acme Rockets"], "shows": ["email"]},
         {"url": P["b"], "title": "Results", "text": "Kim Oun 3:59", "on": "yes"}, {"url": P["c"], "title": "Other", "text": "", "on": "no"}, {"url": P["d"], "title": "Closed", "text": "Kim", "on": "unknown"}]}]}
     inc._save(d)
-    c.post("/api/assistant/settings", json={"pages": True, "letters": True, "newsletters": True, "mails": True, "brokers": True})
+    c.post("/api/assistant/settings", json={"pages": True, "letters": True, "newsletters": True, "mails": True, "brokers": True, "requests": True})
     key = json.loads(c.post("/api/assistant/connect", json={}).json()["config"])["mcpServers"]["incognito"]["env"]["INCOGNITO_KEY"]
 
     def ask(tool, status=200, **args):

@@ -3,7 +3,7 @@ your letters in your own mailbox, and reads what they answered there. Incognito 
 
 What it says is kept next to the company as a suggestion, and you decide: only decide() and your own buttons change a status. What it says about a
 mail that it sent is the exception, because the month to answer has to be counted from that day. Kept with each company:
-    advice  {value: listed, absent or unsure, url, why, time}     draft   {kind, time, box}: written in your mailbox, not sent yet
+    advice  {value: listed, absent or unsure, url, why, time}     draft   {kind, time, box, to}: written in your mailbox, not sent yet
     nomail  why a mail to them did not work                       answer  {value, why, time}: what they answered
     box     the mailbox the first letter came from                read    until when their answers were looked through
 """
@@ -118,12 +118,16 @@ def mailed(rows, box):
 def was_sent(i):
     """You sent the draft that waited in your mailbox."""
     with files._lock:
-        b = next((b for b in letters.brokers() if b["id"] == i and b.get("draft")), None)
+        b = next((b for b in letters.firms() if b["id"] == i and b.get("draft")), None)
         if not b:
             raise files.Bad("There is no draft for this company any more.")
-        letters.sent(i, b["draft"]["kind"], b["to"])
+        x = b["draft"]
+        letters.sent(i, x["kind"], x.get("to") or b["to"], harm=x.get("harm", ""))
         d = inc.load()
-        letters._firm(d, i)["box"] = b["draft"]["box"]
+        b = letters._firm(d, i)
+        b["box"] = x["box"]
+        if x.get("found") and x["kind"] != "remind":
+            b["found"] = x["found"]
         inc._save(d)
 
 

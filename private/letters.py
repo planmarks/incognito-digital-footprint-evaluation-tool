@@ -139,7 +139,7 @@ def sent(bid, kind, to="", now=None, name="", found="", leak="", lang="", show=N
                     raise files.Bad("There are 300 letters in the list. Delete old ones first.")
                 bid = "w" + secrets.token_hex(5)
                 d["asks"][bid] = {"name": title, "host": host, "status": "", "time": now, "letters": [], "found": about, "leak": leak, "copy": copy,
-                                  "lang": lang if lang in LABELS else "", "show": show, "about": about_key[:200]}
+                                  "lang": lang if lang in LABELS else "", "show": show, "about": about_key[:6000]}
         b = _firm(d, bid)
         if b.get("engine") and kind != "complain":
             raise files.Bad("Use the search engine's form for this.")
@@ -151,7 +151,7 @@ def sent(bid, kind, to="", now=None, name="", found="", leak="", lang="", show=N
         if kind in FIRST:
             b["more"] = False
             b.pop("refused", None)
-        if kind == "object":
+        if kind == "object" and harm.strip():
             b["harm"] = _lines(harm)  # the complaint repeats it
         if b["status"] != "asked":
             b.update(status="asked", time=now, was=b["status"])
@@ -197,8 +197,10 @@ def settle(bid, what):
 def marked(d, key, url, gone):
     """A finding was marked as removed: nobody needs to answer the letter about it any more. Taking the mark back opens it again."""
     for b in d["asks"].values():
-        if url and b["found"].strip() == url and not b["copy"] and b["letters"] and b["letters"][-1]["kind"] != "access":
-            if gone and b["status"] == "asked":
+        about = [x.strip() for x in b["found"].splitlines() if x.strip().startswith(("https://", "http://"))]
+        if url and url in about and not b["copy"] and b["letters"] and b["letters"][-1]["kind"] != "access":
+            left = [u for u in about if u != url and d["marks"].get(u) != "gone" and d["marks"].get("account/" + u) != "gone"]  # one letter can be about several pages
+            if gone and b["status"] == "asked" and not left:
                 b.update(status="done", closed=time.time(), by_mark=True)
             elif not gone and b.get("by_mark"):
                 b.update(status="asked", closed=0)

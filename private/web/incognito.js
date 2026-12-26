@@ -469,7 +469,7 @@ function incRemovalRemoved(b, isBroker) {  // marks everything removed; first tu
   const commit = async () => {
     try {
       if (isBroker) await post(incUrl("/broker"), { id: b.id, status: "removed" });
-      else if (b.about) await post(incUrl("/mark"), { keys: [b.about], value: "gone" });
+      else if (b.about) await post(incUrl("/mark"), { keys: b.about.split("\n"), value: "gone" });
       else await post(incUrl("/letter/settle"), { id: b.id, what: "done" });
       await dosFresh();
     } catch (e) { await question({ title: "Not saved", text: e.message, ok: "OK" }); btnEl.textContent = "Removed"; btnEl.classList.remove("undo"); }
