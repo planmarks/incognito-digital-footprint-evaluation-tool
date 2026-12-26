@@ -96,20 +96,20 @@ def test_a_switched_off_service_never_gets_an_email(c, clean, monkeypatch):  # n
 def test_built_in_check_does_not_re_raise_an_account_you_marked_false(c, clean, monkeypatch):  # noqa: F811
     me(c, usernames=["kimo"], social={})
 
-    def call(path, body, seconds=180):  # built-in finds a real Last.fm account that is not yours (a common username)
+    def call(path, body, seconds=180):  # built-in finds a real Vimeo account that is not yours (a common username)
         u = body.get("username")
         return {"/tools": EVERY, "/pwned-range": {}, "/email-breaches": {"source": "X", "breaches": []}, "/stealers": {"computers": []}, "/email-accounts": {"accounts": []},
                 "/user-scanner": {"checked": 0, "unsure": 0, "left_out": 0, "sites": []}, "/holehe": {"checked": 0, "sites": []},
-                "/username": {"sites": [{"site": "GitHub", "url": f"https://github.com/{u}", "found": True}, {"site": "Last.fm", "url": f"https://www.last.fm/user/{u}", "found": True}], "by_hand": []},
+                "/username": {"sites": [{"site": "GitHub", "url": f"https://github.com/{u}", "found": True}, {"site": "Vimeo", "url": f"https://vimeo.com/{u}", "found": True}], "by_hand": []},
                 "/google": {"found": False}, "/mentions": {"results": []}}.get(path, {})
     monkeypatch.setattr(inc, "call", call)
     monkeypatch.setattr(inc, "GAP", 0)
     scan(c, depth="quick")  # quick = the built-in check only
-    assert {"GitHub", "Last.fm"} <= {s["site"] for s in inc.load()["results"]["usernames"]["items"][0]["sites"]}
-    assert c.post("/api/incognito/mark", json={"keys": ["account/https://www.last.fm/user/kimo"], "value": "not"}).status_code == 200
+    assert {"GitHub", "Vimeo"} <= {s["site"] for s in inc.load()["results"]["usernames"]["items"][0]["sites"]}
+    assert c.post("/api/incognito/mark", json={"keys": ["account/https://vimeo.com/kimo"], "value": "not"}).status_code == 200
     scan(c, depth="quick")
     sites = {s["site"] for s in inc.load()["results"]["usernames"]["items"][0]["sites"]}
-    assert "GitHub" in sites and "Last.fm" not in sites  # the account you marked False stays gone, scan after scan
+    assert "GitHub" in sites and "Vimeo" not in sites  # the account you marked False stays gone, scan after scan
 
 
 def test_sherlock_only_excludes_what_maigret_covers():

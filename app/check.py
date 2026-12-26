@@ -149,8 +149,14 @@ def email_accounts(b: Email):
 
 # ---------- usernames: public profile pages and open APIs only
 
+# a page that only asks if you are a robot also answers 200. It says nothing about the account
+ROBOT = re.compile(rb"/_fs-ch-|<title>\s*(?:Client Challenge|Just a moment|Attention Required|Checking your browser)", re.I)
+
+
 def _status(url):
-    s, _ = _get(url)
+    s, raw = _get(url)
+    if s == 200 and len(raw) < 50_000 and ROBOT.search(raw):
+        return None
     return {200: True, 404: False, 410: False}.get(s)
 
 
@@ -178,7 +184,6 @@ SITES = [
     ("Hacker News", "https://news.ycombinator.com/user?id={u}", lambda u: _api(f"https://hacker-news.firebaseio.com/v0/user/{u}.json", lambda d: d)),
     ("Keybase", "https://keybase.io/{u}", lambda u: _api(f"https://keybase.io/_/api/1.0/user/lookup.json?usernames={u}", lambda d: any(d.get("them") or []))),
     ("Docker Hub", "https://hub.docker.com/u/{u}", lambda u: _api(f"https://hub.docker.com/v2/users/{u}/", lambda d: d.get("username"))),
-    ("PyPI", "https://pypi.org/user/{u}/", lambda u: _status(f"https://pypi.org/user/{u}/")),
     ("npm", "https://www.npmjs.com/~{u}", lambda u: _api(f"https://registry.npmjs.org/-/v1/search?text=maintainer:{u}&size=1", lambda d: d.get("total")) or None),  # finds only who published something
     ("Dev.to", "https://dev.to/{u}", lambda u: _api(f"https://dev.to/api/users/by_username?url={u}", lambda d: d.get("username"))),
     ("Hugging Face", "https://huggingface.co/{u}", lambda u: _status(f"https://huggingface.co/api/users/{u}/overview")),
@@ -197,7 +202,6 @@ SITES = [
     ("SoundCloud", "https://soundcloud.com/{u}", lambda u: _status(f"https://soundcloud.com/{u}")),
     ("Vimeo", "https://vimeo.com/{u}", lambda u: _status(f"https://vimeo.com/{u}")),
     ("Flickr", "https://www.flickr.com/people/{u}", lambda u: _status(f"https://www.flickr.com/people/{u}")),
-    ("Last.fm", "https://www.last.fm/user/{u}", lambda u: _status(f"https://www.last.fm/user/{u}")),
     ("Dribbble", "https://dribbble.com/{u}", lambda u: _status(f"https://dribbble.com/{u}")),
     ("Kaggle", "https://www.kaggle.com/{u}", lambda u: _status(f"https://www.kaggle.com/{u}")),
     ("About.me", "https://about.me/{u}", lambda u: _status(f"https://about.me/{u}")),
@@ -210,7 +214,8 @@ BY_HAND = [("Instagram", "https://www.instagram.com/{u}/"), ("Facebook", "https:
            ("TikTok", "https://www.tiktok.com/@{u}"), ("YouTube", "https://www.youtube.com/@{u}"), ("Threads", "https://www.threads.net/@{u}"),
            ("LinkedIn", "https://www.linkedin.com/in/{u}"), ("Pinterest", "https://www.pinterest.com/{u}/"), ("Snapchat", "https://www.snapchat.com/add/{u}"),
            ("Twitch", "https://www.twitch.tv/{u}"), ("Behance", "https://www.behance.net/{u}"), ("Patreon", "https://www.patreon.com/{u}"),
-           ("Reddit", "https://www.reddit.com/user/{u}"), ("Wikipedia", "https://en.wikipedia.org/wiki/User:{u}"), ("Medium", "https://medium.com/@{u}"), ("Letterboxd", "https://letterboxd.com/{u}/")]
+           ("Reddit", "https://www.reddit.com/user/{u}"), ("Wikipedia", "https://en.wikipedia.org/wiki/User:{u}"), ("Medium", "https://medium.com/@{u}"), ("Letterboxd", "https://letterboxd.com/{u}/"),
+           ("PyPI", "https://pypi.org/user/{u}/"), ("Last.fm", "https://www.last.fm/user/{u}")]
 
 
 class Username(BaseModel):
@@ -259,7 +264,7 @@ def mentions(b: Query):
         spent = e.status in (402, 429, 432, 433) or bool(re.search(r"credit|quota|usage limit", e.why, re.I))  # Tavily has 432 and 433 for it, Serper 400 and a message
         raise HTTPException(503 if human or spent else 502, f"{name} " + (
             "asks for a human check now. Try again later." if human else "did not accept the key." if e.status in (401, 403) else
-            "says its limit is used up." if spent else f"refused the search ({e.why or e.status})." if 400 <= e.status < 500 else "did not answer."))
+            "says its limit is used up." if spent else "does not allow this search on its free plan." if "free account" in e.why.lower() else f"refused the search ({e.why or e.status})." if 400 <= e.status < 500 else "did not answer."))
     except (ValueError, AttributeError, TypeError):
         raise HTTPException(502, f"{name} did not answer properly.")
     seen, out = set(), []

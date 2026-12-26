@@ -864,7 +864,7 @@ function incSettingsTab(d) {
     el("p", "DuckDuckGo is free and always used. Add a key for any engine below to search more and to keep going when DuckDuckGo asks for a human check. When one engine hits its limit, the next one takes over the rest of the searches.", "hint"));
   const eng = fields(p, [
     ["paid_first", "Use my paid engines first, before DuckDuckGo", { type: "checkbox", note: "On: a paid engine does the searching and DuckDuckGo is the backup. Off: DuckDuckGo searches first, and a paid engine takes over only when it hits a limit." }],
-    ["serper", "Serper key — Google's results", { type: "password", max: 200, note: keyNote("serper", "From serper.dev. Google's results usually find the most. Free tier about 2,500 searches.") }],
+    ["serper", "Serper key — Google's results", { type: "password", max: 200, note: keyNote("serper", "From serper.dev. Google's results usually find the most. Free tier about 2,500 searches, but it may refuse the exact searches used here. The next engine then does them.") }],
     ["brave", "Brave Search key", { type: "password", max: 200, note: keyNote("brave", "From api.search.brave.com. Free tier about 2,000 searches a month.") }],
     ["tavily", "Tavily key", { type: "password", max: 200, note: keyNote("tavily", "From tavily.com. Free tier about 1,000 searches a month.") }]],
   { paid_first: pg.paid_first });

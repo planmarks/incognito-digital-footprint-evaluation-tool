@@ -1,5 +1,6 @@
 """Web searches: DuckDuckGo, and Serper, Brave or Tavily with your own key."""
 import json
+import re
 from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
 
 from lxml import html as lx
@@ -49,16 +50,35 @@ def _brave(q, n, recent, key):
     return _rows(d.get("web", {}).get("results"), "url", "title", "description")
 
 
+_free = set()  # keys of Serper's free plan: it gives ten results at most, and refuses a search that asks for more
+
+
 def _serper(q, n, recent, key):
-    d = _json("https://google.serper.dev/search", {"X-API-KEY": key},
-              {"q": q, "num": n, **({"tbs": "qdr:w"} if recent else {})})
+    def ask(n):
+        return _json("https://google.serper.dev/search", {"X-API-KEY": key}, {"q": q, "num": n, **({"tbs": "qdr:w"} if recent else {})})
+    try:
+        d = ask(min(n, 10) if key in _free else n)
+    except FetchError as e:
+        if key in _free or n <= 10 or "free account" not in e.why.lower():
+            raise
+        d = ask(10)
+        _free.add(key)
     return _rows(d.get("organic"), "link", "title", "snippet")
 
 
 def _tavily(q, n, recent, key):
-    d = _json("https://api.tavily.com/search", {},
-              {"api_key": key, "query": q, "max_results": n, "search_depth": "basic",
-               **({"topic": "news", "days": 7} if recent else {})})
+    """It has its own settings for what the others read in the search itself: site:, -site: and words in quotes."""
+    only, never = (re.findall(rf"(?<!\S){sign}site:(\S+)", q) for sign in ("", "-"))
+    words = " ".join(re.sub(r"(?<!\S)-?site:\S+", " ", q).split())
+    body = {"api_key": key, "query": words, "max_results": n, "search_depth": "basic", **({"include_domains": only} if only else {}),
+            **({"exclude_domains": never} if never else {}), **({"topic": "news", "days": 7} if recent else {})}
+    exact = {"exact_match": True} if '"' in words else {}
+    try:
+        d = _json("https://api.tavily.com/search", {}, {**body, **exact})
+    except FetchError as e:
+        if not exact or e.status not in (400, 422):
+            raise
+        d = _json("https://api.tavily.com/search", {}, body)  # it does not take the two together
     return _rows(d.get("results"), "url", "title", "content")
 
 

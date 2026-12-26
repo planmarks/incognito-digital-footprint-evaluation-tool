@@ -102,6 +102,9 @@ def load():
             d["marks"][k], d["removed"][k] = "gone", {**{a: b for a, b in x.items() if a != "removed"}, "time": x["removed"]}
     d.setdefault("added", [])  # pages you added yourself
     d.setdefault("results", {})
+    for x in (d["results"].get("usernames") or {}).get("items", []):  # before 2026-12-27 a robot check of these two counted as an account
+        x["sites"] = [s for s in x.get("sites", []) if _host_key(s["url"]) not in ("pypi.org", "last.fm") or set(s.get("by") or ["Built-in check"]) != {"Built-in check"}
+                      or "account/" + s["url"] in d["marks"]]
     d.setdefault("seen", {})
     d.setdefault("brokers", {})
     d.setdefault("advice", {})  # {page: what your AI assistant thinks of it}, see assistant.py
@@ -1154,8 +1157,8 @@ def _page(r):
            r.get("page_title") or r.get("title") or r["url"], " · ".join(x for x in (host, r.get("quote") or "") if x), url=r["url"])
 
 
-def _look(urls, who, t, s, known=None, tell=True, had=()):
-    """Opens the pages, four at a time, and says for each whether you are named there."""
+def _look(urls, who, t, s, known=None, tell=True, had=(), most=None):
+    """Opens the pages, four at a time, and says for each whether you are named there. most: how many are opened; the known ones do not count."""
     from concurrent.futures import ThreadPoolExecutor
     terms = _terms(t)
     # what a page may give away about you, and what to call it
@@ -1170,6 +1173,7 @@ def _look(urls, who, t, s, known=None, tell=True, had=()):
             out[u] = {f: k[f] for f in ("on", "quote", "where", "also", "shows", "date", "gone", "why", "read", "sig", "page_title") if f in k}
         else:
             todo.append(u)
+    todo = todo[:most]
 
     def one(u):
         if tell and _run["stop"]:
@@ -1213,7 +1217,7 @@ def _check(rows, urls, d, t, who, earlier):
     s, terms = d["settings"]["pages"], _terms(t)
     known = {u: x for u, x in _known(d).items() if x["read"] > (d["removed"].get(u) or {}).get("time", 0)}  # removed since: read it again
     before = {r["url"]: dict(r) for r in earlier if r.get("on") == "yes"}
-    read = _look(urls[:MOST], who, t, s, known, had=before)
+    read = _look(urls, who, t, s, known, had=before, most=MOST)
     told = {u for u, r in read.items() if r["on"] == "yes" and known.get(u, {}).get("read") != r.get("read")}  # shown while reading
     for r in rows:
         was = before.get(r["url"])
