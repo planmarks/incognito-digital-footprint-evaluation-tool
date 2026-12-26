@@ -6,6 +6,7 @@ Passwords never come here: only the first 5 letters of a password's SHA-1 finger
 
 Only Incognito knows the key, so other programs on the computer cannot use this one.
 """
+import contextvars
 import hashlib
 import hmac
 import json
@@ -21,6 +22,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from . import watch
 from .netguard import FetchError, fetch
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -41,7 +43,19 @@ async def guard(req: Request, call_next):
         return JSONResponse({"detail": "Not allowed"}, 403)
     if req.method != "POST" or not req.headers.get("content-type", "").startswith("application/json"):
         return JSONResponse({"detail": "JSON only"}, 415)
+    watch.check.set(req.url.path.strip("/"))
     return await call_next(req)
+
+
+class Since(BaseModel):
+    boot: str = Field("", max_length=20)
+    after: int = Field(0, ge=0)
+
+
+@app.post("/log")
+def log(b: Since):
+    """What this program did since then, for the logs in Settings. See watch.py for what is noted."""
+    return watch.since(b.boot, b.after)
 
 
 def _get(url, headers=None, kinds=("text/", "xml", "json")):
@@ -219,8 +233,9 @@ def username(b: Username):
         except Exception:  # one odd site must not stop the rest
             found = None
         return {"site": name, "url": page.format(u=u), "found": found}
+    here = [contextvars.copy_context() for _ in SITES]  # so that the log knows which check these belong to
     with ThreadPoolExecutor(8) as pool:
-        rows = list(pool.map(one, SITES))
+        rows = list(pool.map(lambda c, s: c.run(one, s), here, SITES))
     return {"sites": rows, "by_hand": [{"site": n, "url": p.format(u=u)} for n, p in BY_HAND]}
 
 
@@ -354,6 +369,7 @@ def _run(cmd, out_dir, seconds):
     """(exit code, last lines of output). The program gets a clean environment and an empty folder."""
     import subprocess
     env = {"HOME": str(_home()), "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "PYTHONIOENCODING": "utf-8", "NO_COLOR": "1", "TERM": "dumb"}
+    began, name = time.time(), _name(cmd)
     p = subprocess.Popen([str(c) for c in cmd], cwd=out_dir, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL)
     _scans.add(p)
     try:
@@ -361,10 +377,21 @@ def _run(cmd, out_dir, seconds):
     except subprocess.TimeoutExpired:
         p.kill()
         p.wait()
+        watch.program(name, began, p.returncode, late=True)
         raise HTTPException(504, "It took too long and was stopped.")
     finally:
         _scans.discard(p)
-    return p.returncode, (out + err).decode("utf-8", "replace")[-2000:]
+    said = (out + err).decode("utf-8", "replace")[-2000:]
+    watch.program(name, began, p.returncode, out=said)
+    return p.returncode, said
+
+
+def _name(cmd):
+    """The program behind a command, by the folder that the installer gave it."""
+    try:
+        return Path(cmd[0]).relative_to(OSINT).parts[0]
+    except (ValueError, IndexError):
+        return Path(cmd[0]).name
 
 
 def _run_all(cmd, cwd, seconds, env):
@@ -374,6 +401,7 @@ def _run_all(cmd, cwd, seconds, env):
     import subprocess
     import tempfile
     base = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1", "TERM": "dumb"}
+    began = time.time()
     with tempfile.TemporaryFile() as out:
         p = subprocess.Popen([str(c) for c in cmd], cwd=cwd, env={**base, **env}, stdout=out, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, start_new_session=True)
         late = False
@@ -381,6 +409,7 @@ def _run_all(cmd, cwd, seconds, env):
             p.wait(seconds)
         except subprocess.TimeoutExpired:
             late = True
+        code = p.poll()  # before what it left behind is ended
         if hasattr(os, "killpg"):
             try:
                 os.killpg(p.pid, signal.SIGKILL)  # also what it left behind
@@ -390,7 +419,9 @@ def _run_all(cmd, cwd, seconds, env):
             p.kill()
         p.wait()
         out.seek(0)
-        return out.read(30_000_000).decode("utf-8", "replace"), late
+        said = out.read(30_000_000).decode("utf-8", "replace")
+        watch.program(_name(cmd), began, code, late=late, out=said)
+        return said, late
 
 
 class Nothing(BaseModel):

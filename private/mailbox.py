@@ -7,7 +7,7 @@ import re
 import time
 
 from . import business as biz
-from . import files
+from . import files, log
 from . import incognito as inc
 
 # people write from these, so mail from them says nothing about an account
@@ -220,4 +220,4 @@ def note_done(read, sure, users, emails):
         text = f"{read} mailbox{'es' * (read != 1)} read. Found {found}. Look in Incognito."
         notify.record(f"mailbox:{inc._person.get()}:{time.time_ns()}", title, text, "mailbox")
     except Exception as e:  # the read still finished; the bell just misses it
-        print("mailbox notify:", type(e).__name__)
+        log.problem("mailbox notify", e)

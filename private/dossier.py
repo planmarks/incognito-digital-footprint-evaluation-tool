@@ -10,7 +10,7 @@ from datetime import date
 from urllib.parse import urlsplit
 
 from . import business as biz
-from . import company, files, household, leaks, letters, pdf, platforms
+from . import company, files, household, leaks, letters, log, pdf, platforms
 from . import incognito as inc
 
 
@@ -415,7 +415,7 @@ def _devices(d, link):
             if mac:
                 devs.setdefault(mac, {"title": dev.get("label") or mac, "mine": bool(dev.get("known"))})
     except Exception as e:  # the home network is optional, and shared: the dossier still draws without it
-        print("dossier devices:", type(e).__name__)
+        log.problem("dossier devices", e)
     for m in (d.get("details") or {}).get("macs") or []:  # the MAC addresses you listed yourself, in More details
         mac = norm(m)
         if mac:

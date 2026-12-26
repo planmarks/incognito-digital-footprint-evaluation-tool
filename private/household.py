@@ -16,7 +16,7 @@ from pathlib import Path
 import httpx
 
 from . import business as biz
-from . import files
+from . import files, log
 from . import incognito as inc
 
 LAN = os.environ.get("INCOGNITO_LAN", "http://127.0.0.1:8095")
@@ -53,9 +53,12 @@ def _key():
 
 
 def lan(path, body, seconds=30):
+    began = time.time()
     try:
         r = httpx.post(LAN + path, json=body, headers={"x-lan-key": _key()}, timeout=seconds, trust_env=False)
-    except httpx.HTTPError:
+        log.add("network", f"Home network check: {path} answered {r.status_code} after {time.time() - began:.1f} s", r.status_code != 200)
+    except httpx.HTTPError as e:
+        log.add("problem", f"Home network check: {path} did not answer ({type(e).__name__})", True)
         raise files.Bad("The home network check is not running. Run the installer again, or restart the computer.")
     if r.status_code != 200:
         try:
@@ -212,6 +215,7 @@ def _wigle():
 
 
 def _step(t):
+    log.add("step", t)
     with _lock:
         _run["step"] = t
 
@@ -224,7 +228,7 @@ def _go(jobs):
         except (files.Bad, inc.Off) as e:
             problems.append(str(e))
         except Exception as e:  # the page must always learn that it ended
-            print("household:", type(e).__name__)
+            log.problem("household", e)
             problems.append("Something went wrong. Try again.")
     new = sum(1 for n in load()["news"] if n["at"] >= began)  # devices or flaws found this run that were not there before
     with _lock:
@@ -239,7 +243,7 @@ def _note_check(new):
         text = f"Found {new} new {'thing' if new == 1 else 'things'}. Look in Incognito." if new else "Nothing new this time."
         notify.record(f"home:{time.time_ns()}", "🏠 Home network check finished", text, "home")
     except Exception as e:  # the check still finished; the bell just misses it
-        print("household notify:", type(e).__name__)
+        log.problem("household notify", e)
 
 
 def start(what, ids=(), mac="", mine=False, auto=False):
@@ -306,7 +310,7 @@ def forever():
         try:
             weekly()
         except Exception as e:
-            print("household weekly:", type(e).__name__)
+            log.problem("household weekly", e)
 
 
 # ---------- what it means, and what to do

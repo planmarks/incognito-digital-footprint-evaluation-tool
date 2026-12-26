@@ -7,6 +7,8 @@ from urllib.parse import quote, urljoin, urlsplit
 
 import httpcore
 
+from . import watch
+
 AGENT = "Mozilla/5.0 (compatible; LocalAI-reader/1.0)"
 NAT64 = ipaddress.ip_network("64:ff9b::/96")
 
@@ -72,14 +74,17 @@ def fetch(url, headers=None, max_bytes=3_000_000, kinds=("text/", "xml", "json")
             raise FetchError("Only normal web addresses are allowed")
         h = {"User-Agent": AGENT, "Accept-Encoding": "gzip, identity", **(headers or {})}
         t = {"connect": 8, "read": 12, "write": 8, "pool": 15}
+        began, note = time.time(), {"method": "POST" if sent is not None else "GET", "url": clean, "status": 0, "type": "", "size": 0, "error": ""}
         try:
             with _pool.stream("POST" if sent is not None else "GET", clean, headers=h, content=sent,
                               extensions={"timeout": t}) as r:
                 rh = {k.decode().lower(): v.decode("latin1") for k, v in r.headers}
+                note.update(status=r.status, type=rh.get("content-type", "").split(";")[0][:60], wait=rh.get("retry-after", "")[:40])
                 if sent is not None and 300 <= r.status < 400:
                     raise FetchError("Redirect refused")
                 if r.status in (301, 302, 303, 307, 308) and "location" in rh:
                     nxt = urljoin(url, rh["location"])
+                    note["to"] = nxt
                     if headers and urlsplit(nxt).netloc != u.netloc:
                         raise FetchError("Redirect refused")  # never pass a key to another site
                     if u.scheme == "https" and urlsplit(nxt).scheme == "http":
@@ -98,15 +103,20 @@ def fetch(url, headers=None, max_bytes=3_000_000, kinds=("text/", "xml", "json")
                 body = b""
                 for chunk in r.iter_stream():
                     body += un.decompress(chunk, max_bytes + 1 - len(body)) if un else chunk
+                    note["size"] = len(body)
                     if len(body) > max_bytes:
                         raise FetchError("Page is too big")
                     if time.monotonic() > end:
                         raise FetchError("Page is too slow")
                 return body, url
-        except FetchError:
+        except FetchError as e:
+            note["error"] = str(e)
             raise
         except Exception as e:
+            note["error"] = f"{type(e).__name__}: {e}"[:200]
             raise FetchError(f"Could not open {u.hostname} ({type(e).__name__})")
+        finally:
+            watch.web(began, **note)
     raise FetchError("Too many redirects")
 
 

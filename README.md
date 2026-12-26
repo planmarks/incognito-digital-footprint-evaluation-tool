@@ -1,22 +1,29 @@
-# 🕵️ Incognito
+# Incognito
+
+![Incognito: see what the internet knows about you, then take it down](docs/banner.png)
 
 **See where your personal information is exposed online — and take it down.**
 
 Incognito scans the open web for traces of you: leaked passwords, data breaches, accounts tied to your usernames, pages that mention you by name, data brokers selling your details, forgotten sign-ups in your old mailboxes, and weak spots in your home network. It then helps you clean them up with ready-made removal letters and request forms.
 
-Everything runs **on your own computer**. Your name, emails, passwords and results never go to us or to any server we control — the one table below shows exactly what each check sends, and to whom.
+Everything runs **on your own computer**. Your name, emails, passwords and results never go to us or to any server we control. [What each check sends, and to whom](#what-is-sent-and-to-whom) is listed below.
 
 > ⚠️ Incognito looks for *your own* information so you can protect it. Please use it only on yourself, your family (with their consent), or people you are authorised to help.
 
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue) ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey) ![Privacy](https://img.shields.io/badge/data-stays%20local-brightgreen)
+
+![The dashboard: leaked passwords, leaked emails, accounts, pages and data brokers, with a Privacy Score at the side](docs/dashboard.png)
+
+<sub>All pictures show sample data of an invented person.</sub>
 
 ---
 
 ## Why use it
 
 - **Find your digital footprint** — one tool that checks leaks, accounts, public mentions, brokers and more, instead of a dozen separate websites.
-- **Actually remove things** — it writes the GDPR letters and search-removal requests for you and tracks the deadlines.
-- **Private by design** — the part of the app that holds your data has no internet access at all. Online lookups run in a separate helper that can't see your files.
+- **Know where to start** — a Privacy Score shows what hurts most, and the Dossier turns it into a to-do list with plain-language advice.
+- **Actually remove things** — it writes the GDPR letters and search-removal requests for you, marks what you have already sent, and tracks the deadlines.
+- **Private by design** — the part of the app that holds your data never goes online. Lookups run in a separate helper, and the full install walls the two off from each other.
 - **Free and open** — it uses free services and open-source tools; no subscription.
 
 ## What it checks
@@ -34,6 +41,11 @@ Everything runs **on your own computer**. Your name, emails, passwords and resul
 | 🏠 Home network | Devices, open ports and Wi-Fi safety on your own network (Linux) |
 
 You review each result and mark it **Correct**, **False** or **Removed**. What you confirm builds a personal **dossier** — a map of everything tied to you and a printable, prioritised to-do list.
+
+| | |
+|---|---|
+| ![Review: passwords found in leaks, with buttons to mark each one](docs/results.png)<br>**Review** what each check found | ![Map: emails, usernames, accounts and leaks connected to one person](docs/map.png)<br>**Map** how it all connects |
+| ![Vault: every password has a score and a reason](docs/vault.png)<br>**Score** the passwords in your vault | ![Recommendations: short questions and answers](docs/recommendations.png)<br>**Recommendations** that fit your results |
 
 ---
 
@@ -71,7 +83,7 @@ venv/bin/python start.py
 
 **4. Open [http://localhost:8091](http://localhost:8091)** in your browser and choose a password. That's it.
 
-Your data is saved in a `data` folder here (Git ignores it). This mode is great for trying Incognito, but a few deep-scan tools and the home-network check aren't included — for the full experience, use Option B.
+Your data is saved in a `data` folder here (Git ignores it). This mode is great for trying Incognito, but the deep-scan tools, the home-network check and the walls between the parts of the app aren't included — for the full experience, use Option B.
 
 ### Option B — Full install (Linux, all features)
 
@@ -109,17 +121,48 @@ The pages are simple:
 | **New Scan** | Run scans, watch them live, and review every result |
 | **Extra tools** | Home network, business domains, data brokers, search removal, removal letters |
 | **Dossier** | Your map, the platforms you're on, a printable report, and recommendations |
-| **Settings** | What to look for, the password vault with a score for each password, family members, and scan options |
+| **Settings** | What to look for, the password vault with a score for each password, family members, scan options, and logs |
 
-On wide screens the sidebar shows a **Privacy Score** for the person whose results you are looking at. Click it to see what lowers it.
+**Privacy Score** — on wide screens the sidebar shows a score from 0 to 100 for the person whose results you are looking at. Click it to see what lowers it most and go straight there. It is a rule of thumb, not a measurement.
+
+**Password scores** — each password in the vault gets a score with a short reason: leaked, used more than once, too short, or too common. The scores are worked out on the page and never saved.
+
+**Fix Security** — when a password has leaked, this button lists what to do: change it, turn on two-step sign-in, and use a security key. The key it suggests is 2FAK, which is made by us (Muru Global). Any FIDO2 key does the job.
+
+**Recommendations** — a tab in the Dossier with short answers and steps on passwords, leaks, scams, phones and family. Questions that fit your own results come first.
+
+**Logs** — when something does not work, look in Settings. **System** shows scans, programs and problems, and which tools are installed. **Requests** shows every request the online helper made and how the website answered (status, size and time, never the content). Tools such as Sherlock make their own requests, so they appear in System as one line each. Lines are kept for 14 days, on your computer only.
+
+You can export both logs to send to somebody who helps you. Names, emails, phone numbers, usernames and other details from Settings are replaced before anything is saved, and passwords and keys are never noted. An export does name websites where something was found, so read it before you send it.
 
 ### Your privacy
 
 | Part of the app | Internet? | Sees your data? |
 |---|---|---|
 | The page (`incognito`) | ❌ No | Yes — stored only on your computer |
-| Online helper (`incognito-check`) | ✅ Yes | Only the one value a single check needs |
+| Online helper (`incognito-check`) | ✅ Yes | Only what the check at hand needs. It saves no results; for the logs it remembers its newest requests until it restarts |
 | Home-network check (`incognito-lan`) | ❌ Local network only | No |
+
+The full install (Option B) enforces these walls. With `start.py` the parts are separate programs, but nothing stops them from reaching further.
+
+#### What is sent, and to whom
+
+| Check | What is sent | To |
+|---|---|---|
+| Leaked passwords | The first 5 characters of the password's SHA-1 fingerprint, never the password | Have I Been Pwned |
+| Leaked emails | Your email address | XposedOrNot, or Have I Been Pwned if you add your own key |
+| Infected computers | Your email address | Hudson Rock (can be switched off) |
+| Where your emails show | Your email address, or a fingerprint of it | Gravatar and GitHub. A Deep Scan also asks about 250 websites through user-scanner and Holehe (each can be switched off) |
+| Google accounts | Your email address | Google, through GHunt, if you set it up |
+| Accounts | Your username | The websites that are checked |
+| Pages about you | Your name, emails, phone numbers and usernames, as search words | DuckDuckGo, Bing News and Apple Podcasts, or a paid search service if you add your own key. Pages that are found are then opened to look for you in them |
+| Old copies of removed pages | The address of the page | Internet Archive |
+| Home network | Maker and model of the devices you enter. For the view from outside, your public IP address | NVD, CISA, ipify and Shodan |
+| Company domains | The domain | Public sources, through theHarvester and SpiderFoot |
+| Newsletters | The unsubscribe request, when you press the button | The sender of the newsletter |
+| Data brokers, letters, mailboxes | Nothing. You send the letters yourself, and mailbox files are read on your computer | — |
+
+As with any visit to a website, those services also see your IP address.
 
 Passwords live in an optional **vault**, encrypted with its own password (scrypt + AES-GCM). If you forget that password, nobody — including us — can open it.
 
@@ -130,7 +173,7 @@ Passwords live in an optional **vault**, encrypted with its own password (scrypt
 | Problem | Fix |
 |---|---|
 | Restart it (full install) | `sudo systemctl restart incognito incognito-check incognito-lan` |
-| See errors | `journalctl -u incognito -n 50` |
+| See errors | **Settings → System**, or `journalctl -u incognito -n 50` if the page does not open |
 | Forgot your password (full install) | `sudo rm /var/lib/incognito/auth.json`, then run the installer again. Your data stays |
 | A file won't open or save | Run the installer again |
 
@@ -142,6 +185,7 @@ Made with care by **[Muru Global](https://muru.global)**.
 
 - 🌐 Website — [muru.global](https://muru.global)
 - 📸 Instagram — [@papathought](https://instagram.com/papathought)
+- 🔑 2FAK security key — [store.muru.global/2fak](https://store.muru.global/2fak)
 
 The interface font is **Inter** by Rasmus Andersson, used under the SIL Open Font License and loaded from your own computer, never the internet.
 

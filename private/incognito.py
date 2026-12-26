@@ -18,7 +18,7 @@ from urllib.parse import quote, urlsplit
 import httpx
 
 from . import business as biz
-from . import files, vault
+from . import files, log, vault
 
 CHECK = os.environ.get("INCOGNITO_CHECK", "http://127.0.0.1:8092")
 PARTS = {"passwords": "Passwords in leaks", "breaches": "Emails in leaks", "stealers": "Infected computers", "accounts": "Where your emails show",
@@ -134,11 +134,17 @@ def call(path, body, seconds=180):
         except (httpx.ReadTimeout, httpx.WriteTimeout):  # the request itself stalled: only this check failed, the scan goes on
             if until:
                 raise Late("There was no time left.")
+            log.add("problem", f"Online helper: no answer to {path} within {seconds:.0f} seconds", True)
             raise files.Bad("The online check took too long and was stopped.")
         except httpx.HTTPError:  # the helper was not reachable; a deep scan retries before giving the whole scan up
+            log.add("problem", f"Online helper: cannot be reached for {path}, try {attempt + 1} of {tries}", True)
             if attempt + 1 >= tries or _run["stop"]:
                 raise Off("The online check helper is not running. Run the installer again, or restart the computer.")
             time.sleep(backoff[attempt])
+        finally:
+            log.asked()
+    if r.status_code != 200:
+        log.add("problem", f"Online helper: {path} answered {r.status_code}: {r.text[:300]}", True)
     if r.status_code == 403:
         raise Off("The online check helper did not accept Incognito. Run the installer again.")
     if r.status_code != 200:
@@ -485,7 +491,11 @@ def _next():
         with person(pid):
             start(chosen, browser, depth)
     except files.Bad as e:
-        print("incognito next:", e)
+        log.problem("incognito next", e)
+
+
+def _scan_name(depth, browser=False):
+    return "Check of results from your browser" if browser else {"quick": "Quick Scan", "deep": "Deep Scan"}.get(depth, "Scan")
 
 
 def start(chosen, browser=False, depth=""):
@@ -497,6 +507,7 @@ def start(chosen, browser=False, depth=""):
             raise files.Bad("Checks are running already.")
         _run.update(running=True, step="Starting", done=0, total=0, errors=[], started=time.time(), live={}, events=[], last=0, depth=depth, stop=False,
                     person=pid, name=name, parts=[{"id": p, "state": "waiting", "done": 0, "total": 0} for p in parts_])
+    log.add("scan", f"{_scan_name(depth, browser)} started: " + ", ".join(PARTS[p] for p in parts_))
     _hold_awake()
     threading.Thread(target=_all, args=(parts_, browser, pid, depth), daemon=True).start()
 
@@ -528,6 +539,8 @@ def _release_awake():
 
 
 def _step(text, add=0):
+    if text and text != _run["step"]:
+        log.add("step", text)
     with _lock:
         if text and text != _run["step"]:
             _event("step", text)
@@ -548,6 +561,8 @@ def _more(n):
 
 def _part(p, state, why=""):
     """A check begins, ends or is skipped."""
+    how = {"now": "started", "done": "finished"}.get(state, "skipped")
+    log.add("problem" if why else "scan", f"{PARTS[p]}: {how}" + (f" ({why})" if why else ""), bool(why))
     d = load() if state == "now" and p in ("usernames", "accounts") else None
     with _lock:
         for x in _run["parts"]:
@@ -665,12 +680,13 @@ def _all(parts, browser=False, pid="", depth=""):
         if not browser and not _run["stop"]:  # tell the bell the scan finished, and how much new it found
             _note_scan(pid, depth, prev, now_sum)
     except Exception as e:  # the page must always learn that it ended
-        print("incognito:", type(e).__name__)
+        log.problem("incognito", e)
         with _lock:
             _run["errors"].append("Something went wrong. Try again.")
     finally:
         _depth.set("")
         _until.set(0.0)
+        log.add("scan", f"{_scan_name(depth, browser)} {'was stopped' if _run['stop'] else 'finished'} after {time.time() - began_all:.0f} seconds")
         with _lock:
             _run.update(running=False, step="", parts=[p if p["state"] == "done" else {**p, "state": "skipped"} for p in _run["parts"]])
             more = bool(_queue or _given)  # another person or browser results still to run: stay awake for them
@@ -750,7 +766,7 @@ def _note_scan(pid, depth, prev, now_sum):
         text = f"Found {new} new {'thing' if new == 1 else 'things'}. Look in Incognito." if new else "Nothing new this time."
         notify.record(f"scan:{pid}:{time.time_ns()}", title, text, "scan")
     except Exception as e:  # the scan still finished; the bell just misses it
-        print("incognito notify:", type(e).__name__)
+        log.problem("incognito notify", e)
 
 
 def _passwords(_):
@@ -1349,7 +1365,7 @@ def forever():
         try:
             weekly()
         except Exception as e:
-            print("incognito weekly:", type(e).__name__)
+            log.problem("incognito weekly", e)
 
 
 # ---------- data brokers: companies that collect and sell personal details

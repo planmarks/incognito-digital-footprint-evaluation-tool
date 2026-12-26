@@ -134,7 +134,7 @@ nav button.cog, button.bell-btn { width:42px; padding:0; }
 .inc-spark .line { fill:none; stroke:var(--accent); stroke-opacity:.85; stroke-width:2; stroke-linejoin:round; stroke-linecap:round; }
 .inc-spark .dot { fill:var(--accent); }
 .inc-tilebar { display:flex; width:100%; height:12px; margin-top:auto; border-radius:7px; overflow:hidden; background:var(--raise); gap:2px; }
-.inc-tilebar .seg { height:100%; }
+.inc-tilebar .seg { height:100%; margin:0; }
 .inc-tilebar .seg.found { background:var(--red); } .inc-tilebar .seg.asked { background:var(--bar); } .inc-tilebar .seg.removed { background:var(--good-fill); }
 .inc-tilebar .seg.none { background:var(--off); } .inc-tilebar .seg.empty { width:100%; background:transparent; }
 .inc-tile dl { display:grid; grid-template-columns:auto 1fr; gap:5px 20px; margin:4px 0 0; font-weight:300; }
@@ -384,6 +384,15 @@ dialog h2 { font-size:24px; } #ask { max-width:480px; } dialog summary, .dos sum
 .tour-bar { display:flex; align-items:center; justify-content:space-between; gap:10px; }
 .tour-count { font-size:14px; color:var(--soft); } .tour-skip { font-size:14px; }
 .tour-help { font-size:21px; font-weight:500; }
+
+/* ---------- the logs in Settings */
+.lgs-now > div { display:flex; flex-wrap:wrap; gap:6px 24px; margin:12px 0; } .lgs-is { font-size:15px; } .lgs-is small { color:var(--soft); font-size:14px; }
+.lgs .dot { display:inline-block; width:9px; height:9px; margin-right:8px; border-radius:50%; background:var(--off); } .lgs .dot.good { background:var(--good-fill); }
+.lgs-rows { max-height:560px; overflow:auto; margin:10px 0 18px; border-top:1px solid var(--line); }
+.lgs-row { display:grid; grid-template-columns:118px 78px minmax(0,1fr); gap:4px 14px; padding:7px 4px; border-bottom:1px solid var(--line); font-size:14px; }
+.lgs-row time { color:var(--soft); font-variant-numeric:tabular-nums; } .lgs-tag { color:var(--soft); } .lgs-row.bad .lgs-tag { color:var(--hot); font-weight:500; }
+.lgs-row > div { overflow-wrap:anywhere; white-space:pre-wrap; } .lgs-row small { display:block; color:var(--soft); font-size:13px; }
+@media (max-width:640px) { .lgs-row { grid-template-columns:auto 1fr; } .lgs-row > div { grid-column:1 / -1; } }
 
 /* ---------- site footer */
 #site-footer { margin:110px 0 0; padding:32px 2px 0; border-top:1px solid var(--line); }

@@ -9,7 +9,7 @@ import time
 from urllib.parse import urlsplit
 
 from . import business as biz
-from . import files
+from . import files, log
 from . import incognito as inc
 
 _run = {"running": False, "step": "", "error": "", "domain": "", "time": 0.0}
@@ -65,6 +65,7 @@ def domains():
 
 
 def _step(t):
+    log.add("step", t)
     with _lock:
         _run["step"] = t
 
@@ -115,7 +116,7 @@ def _go(todo):
     except (files.Bad, inc.Off) as e:
         problems.append(str(e))
     except Exception as e:  # the page must always learn that it ended
-        print("company:", type(e).__name__)
+        log.problem("company", e)
         problems.append("Something went wrong. Try again.")
     with _lock:
         _run.update(running=False, step="", domain="", error=" ".join(dict.fromkeys(problems)), time=time.time())

@@ -69,7 +69,7 @@ window.addEventListener("beforeunload", (ev) => { if (setDirty || vaultDirty || 
 
 // ---------- settings
 
-const SETS = { about: "About me", details: "More details", firms: "Companies", vault: "Password vault", family: "Family", checks: "Scans", tell: "Notifications" };
+const SETS = { about: "About me", details: "More details", firms: "Companies", vault: "Password vault", family: "Family", checks: "Scans", tell: "Notifications", system: "System", requests: "Requests" };
 let setShown = "about";  // one part of the settings shows at a time; what is typed in the others stays
 async function showSettings() {
   if (setDirty || vaultDirty) { showSet(setShown); return; }  // typed but not saved: keep it on the screen
@@ -77,7 +77,7 @@ async function showSettings() {
   vault.dataset.part = "vault";
   bar.setAttribute("role", "tablist"); bar.setAttribute("aria-label", "Settings");
   for (const [k, name] of Object.entries(SETS)) { const t = btn(name, () => showSet(k)); t.dataset.set = k; t.setAttribute("role", "tab"); bar.append(t); }
-  box.replaceChildren(bar, personal(m), vault, telling(n));
+  box.replaceChildren(bar, personal(m), vault, telling(n), lgsPanel("system"), lgsPanel("requests"));
   await showScanSets();
 }
 async function showScanSets() {  // the parts that come from Incognito: more details, the family and how scans are done
@@ -95,6 +95,7 @@ function showSet(k) {
   setShown = k;
   for (const t of $("settings").querySelectorAll("[data-set]")) t.setAttribute("aria-selected", t.dataset.set === k);
   for (const e of $("settings").querySelectorAll("[data-part]")) e.hidden = !e.dataset.part.split(" ").includes(k);
+  if (LGS[k]) lgsLoad(k);
 }
 
 function personal(m) {

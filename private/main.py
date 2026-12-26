@@ -1,4 +1,5 @@
 """Incognito: the web server for the page. The system blocks this program from the internet (see system/incognito.service)."""
+import platform
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -12,7 +13,7 @@ from pydantic import BaseModel, Field
 from app import auth
 
 from . import business as biz
-from . import files, household, incognito, notify, vault
+from . import files, household, incognito, log, notify, vault
 from .incognito_api import api
 
 auth.AGE = 12 * 3600
@@ -24,9 +25,16 @@ PORT = 8091
 
 @asynccontextmanager
 async def start(_):
+    log.add("start", f"Incognito started: {platform.platform()}, Python {platform.python_version()}")
+    threading.Thread(target=log.forever, daemon=True).start()
     threading.Thread(target=incognito.forever, daemon=True).start()
     threading.Thread(target=household.forever, daemon=True).start()
     yield
+    log.add("start", "Incognito stopped")
+    try:
+        log.flush()
+    except (files.Bad, OSError) as e:
+        print("log:", type(e).__name__)
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=start)
 
@@ -55,7 +63,11 @@ async def guard(req: Request, call_next):
                 return JSONResponse({"detail": "Too long"}, 413)
             if not req.headers.get("content-type", "").startswith("application/json"):
                 return JSONResponse({"detail": "JSON only"}, 415)
-    r = await call_next(req)
+    try:
+        r = await call_next(req)
+    except Exception as e:
+        log.problem(f"{req.method} {path}", e)
+        raise
     r.headers["Content-Security-Policy"] = ("default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; "
                                             "img-src blob: data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
     r.headers["X-Content-Type-Options"] = "nosniff"
@@ -194,6 +206,30 @@ def notify_settings():
 @app.post("/api/notify/settings")
 def notify_settings_save(b: Show):
     return {**notify.save_settings(b.desktop), "running": notify.running()}
+
+
+# ---------- the logs in Settings
+
+class Which(BaseModel):
+    what: Literal["system", "requests"]
+
+
+@app.get("/api/log/{what}")
+def log_rows(what: Literal["system", "requests"], problems: bool = False, find: str = "", most: int = 200):
+    up = log.flush(collect=True)
+    more = {"services": log.services(up), "programs": log.programs()} if what == "system" else {}
+    return {**log.rows(what, problems, find[:100], min(max(most, 1), 5000)), "days": log.DAYS, **more}
+
+
+@app.get("/api/log/{what}/export")
+def log_export(what: Literal["system", "requests"]):
+    return log.export(what)
+
+
+@app.post("/api/log/clear")
+def log_clear(b: Which):
+    log.clear(b.what)
+    return {"ok": True}
 
 
 app.include_router(api)
