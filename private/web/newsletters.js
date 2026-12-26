@@ -140,22 +140,26 @@ function nwsDraw() {
     go.textContent = `Unsubscribe from all unwanted (${n})`; go.disabled = !n || nws.busy;
     chips.replaceChildren(...NWS_LISTS.map(([k, name]) => { const b = btn(`${name} ${incNum(all.filter((x) => nwsIn(x) === k).length)}`, () => { nws.show = k; nws.step = ""; nws.more = 30; nwsDraw(); }, "chip"); b.setAttribute("aria-pressed", String(nws.show === k)); return b; }));
   };
-  nws.count = count; count();
+  count();
   const find = el("input", undefined, "nws-find"), tools = el("div", undefined, "inc-bar nws-tools"), each = el("span", undefined, "inc-bar");
   find.type = "search"; find.placeholder = "Search senders"; find.value = nws.q; find.setAttribute("aria-label", "Search senders");
   const rows = () => { const q = nws.q.toLowerCase(); return all.filter((x) => nwsIn(x) === nws.show && (!nws.to || x.to === nws.to) && (nws.show !== "stuck" || !nws.step || x.way === nws.step) && (!q || `${x.name} ${x.sender} ${x.to} ${x.subject}`.toLowerCase().includes(q))); };
   const fill = () => {
     const some = rows();
-    list.replaceChildren(...some.slice(0, nws.more).map((x) => nwsRow(x, count)));
+    list.replaceChildren(...some.slice(0, nws.more).map((x) => nwsRow(x, nws.count)));
     if (!some.length) list.append(el("p", nws.q || nws.to || nws.step ? "No sender fits." : nws.show ? "None here." : "Every sender has a tag."));
     if (some.length > nws.more) list.append(incSmall(`Show more (${incNum(some.length - nws.more)} left)`, () => { nws.more += 100; fill(); }));
-    const wrote = some.filter((x) => x.wrote);
-    each.replaceChildren(...(nws.show === "stuck" && some.length ? [...(wrote.length ? [incSmall(`Read and send ${incNum(wrote.length)} ${wrote.length === 1 ? "mail" : "mails"}`, () => cldSend(wrote), "main")] : []), ...nwsOut(some, wrote.length)] : []));
+    puts();
+  };
+  const puts = () => {  // what can be done with all that are shown: follows each tag, and what your assistant did
+    const some = rows(), wrote = some.filter((x) => x.wrote), drafts = some.filter((x) => x.draft);
+    each.replaceChildren(...(drafts.length > 1 ? [incSmall(`I sent all ${incNum(drafts.length)} drafts`, () => nwsSent(drafts), "main")] : []), ...(nws.show === "stuck" && some.length ? [...(wrote.length ? [incSmall(`Read and send ${incNum(wrote.length)} ${wrote.length === 1 ? "mail" : "mails"}`, () => cldSend(wrote), "main")] : []), ...nwsOut(some, wrote.length + drafts.length)] : []));
     if (some.length > 1 && !nws.show) for (const [k, name] of [["keep", "Keep"], ["unwanted", "Unwanted"]]) each.append(incSmall(`Tag all ${incNum(some.length)} ${name}`, async () => {
       if (!await question({ title: `Tag ${incNum(some.length)} senders ${name}?`, text: `${nws.q || nws.to ? `All without a tag${nws.to ? ` that write to ${nws.to}` : ""}${nws.q ? ` and fit “${nws.q}”` : ""}.` : "All senders without a tag."} This only sets the tag.`, ok: "Tag them" })) return;
       try { await post(incUrl("/subs/tag"), { ids: some.map((x) => x.id), tag: k }); await nwsLoad(); } catch (e) { await question({ title: "Not saved", text: e.message, ok: "OK" }); }
     }));
   };
+  nws.count = () => { count(); puts(); };
   find.oninput = () => { nws.q = find.value.trim(); nws.more = 30; fill(); };
   tools.append(find);
   const tos = Object.entries(all.reduce((n, x) => { if (x.to) n[x.to] = (n[x.to] || 0) + 1; return n; }, {})).sort((a, b) => b[1] - a[1]).slice(0, 30);
@@ -208,6 +212,7 @@ function nwsRow(x, count) {
   if (x.again) t.append(el("small", "Still wrote more than 10 days after you unsubscribed", "hh-bad"));
   if (x.fail && at === "stuck") t.append(el("small", `Couldn’t unsubscribe: ${x.fail}`, "hh-bad"));
   if (x.helper && at !== "done" && at !== "closed") t.append(el("small", `Your assistant tried their page and could not: ${x.helper}`, "hh-bad"));
+  if (x.nomail && at !== "done" && at !== "closed") t.append(el("small", `Your assistant could not write to them: ${x.nomail}`, "hh-bad"));
   if (x.forged && x.way !== "block" && at !== "closed") t.append(el("small", "The mail server could not prove who sent this, so it is not done automatically", "hh-bad"));
   const act = (outcome, label) => incSmall(label, async () => { try { await post(incUrl("/subs/done"), { ids: [x.id], outcome }); await nwsLoad(); } catch (e) { await question({ title: "Not saved", text: e.message, ok: "OK" }); } });
   const draw = () => {
@@ -216,6 +221,7 @@ function nwsRow(x, count) {
     if (at === "closed") { if (x.done) { t.append(el("small", `Blocked in your mail program on ${dosDay(x.done)}`)); acts.append(act("", "Undo")); } else t.append(el("small", "It did not work, but they stopped writing")); return; }
     if (x.tag === "keep") return;
     if (x.wrote) acts.append(incSmall("Read and send", () => cldSend([x]), "main"));
+    if (x.draft) { acts.append(act("sent", "I sent it"), incSmall("I deleted it", async () => { try { await post("/api/incognito/subs/unwrite", { id: x.id }); await nwsLoad(); } catch (e) { await question({ title: "Not saved", text: e.message, ok: "OK" }); } })); return; }
     if (x.way === "block") { acts.append(act("blocked", "I blocked it"), act("done", "I did it"), act("", "Try again")); return; }
     if (x.way === "auto") { const b = incSmall("Unsubscribe", () => nwsLeave([x])); b.title = `Automatic: asks ${x.goes} to stop`; b.disabled = nws.busy; acts.append(b); return; }
     const a = incLink(x.way === "page" ? "Unsubscribe on their page" : "Write the mail", x.way === "page" ? x.link : x.mail);
@@ -232,8 +238,9 @@ function nwsRow(x, count) {
     }, "small " + cls);
     b.setAttribute("aria-pressed", String(x.tag === k)); tags.append(b);
   }
-  if (at === "unwanted") t.append(el("small", `Unsubscribe: ${NWS_WAY[x.way]}${x.way === "page" ? `, opens ${x.goes}` : ""}`));
-  if (at === "stuck") t.append(el("small", "Next: " + { page: `open their page at ${x.goes}`, mail: "send a mail, which does not need their website", block: "block them in your mail program, no other way is left" }[x.way], "nws-next"));
+  if (x.draft) t.append(el("small", `Your assistant left a draft to them in your mailbox on ${dosDay(x.draft)}. Read it there and send it.`, "ast-says"));
+  else if (at === "unwanted") t.append(el("small", `Unsubscribe: ${NWS_WAY[x.way]}${x.way === "page" ? `, opens ${x.goes}` : ""}`));
+  if (at === "stuck" && !x.draft) t.append(el("small", "Next: " + { page: `open their page at ${x.goes}`, mail: "send a mail, which does not need their website", block: "block them in your mail program, no other way is left" }[x.way], "nws-next"));
   if (x.wrote) t.append(el("small", `Claude wrote a mail to them: “${x.wrote.subject}”`, "ast-says"));
   draw(); row.dataset.tag = at; row.dataset.sub = x.id; row.append(t, tags, acts);
   return row;
@@ -244,6 +251,10 @@ async function nwsSave(some, kind) {  // a file to take along -> true when it is
     a.href = u; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 120000);
     return true;
   } catch (e) { await question({ title: "Not saved", text: e.message, ok: "OK" }); return false; }
+}
+async function nwsSent(some) {  // drafts of your assistant that you sent in your mail program
+  if (!await question({ title: `Did you send all ${incNum(some.length)} drafts?`, text: "Your assistant left them in your mailbox. Press the button only when you have sent them there. The senders then go to Unsubscribed, with 10 days to stop.", ok: "I sent them all" })) return;
+  try { await post(incUrl("/subs/done"), { ids: some.map((x) => x.id), outcome: "sent" }); await nwsLoad(); } catch (e) { await question({ title: "Not saved", text: e.message, ok: "OK" }); }
 }
 async function nwsBlock(some) {
   const who = incPerson, n = hhMany(some.length, "sender"), boxes = new Set(some.map((x) => x.to).filter(Boolean)).size;

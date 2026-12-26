@@ -184,14 +184,17 @@ This is off until you turn it on, and Incognito works fully without it. In **Set
 | **Pages about you**: search with extra words, read the pages found, and suggest which are about you and why | Accept or refuse each suggestion |
 | **Removal letters**: pick the right letter and fill it in | Read it and send it yourself |
 | **Newsletters**: open a sender's page and unsubscribe there when the automatic request did not work. It needs a browser of its own | Tag the sender Unwanted first, and try the pages it could not manage |
+| **Mails to newsletters**: write to unwanted senders from your own mailbox and ask them to stop, also where unsubscribing did not work | Connect your mailbox in the assistant first. Read and send the drafts, or tell it to send |
 
 Then ask it, for example: *"Use Incognito to go through the pages about me, then prepare the removal letters."*
 
+For the mails, connect the mailbox in your assistant, not in Incognito. In Claude that is the Gmail connector. Then ask: *"Use Incognito to write to the unwanted newsletters from my Gmail. Leave drafts."* Say *"send them"* instead if you do not want to read each one first. Claude asks before it sends, unless you changed that in the settings of the connector. Each sender gets one mail, from the address that gets the newsletter, and at most 100 are written in a day, because many similar mails at once can get a mailbox blocked. Senders that may be forged and "no-reply" addresses are left out.
+
 What it does shows on the open Incognito page within seconds. When it is done, the bell tells you what is waiting for you.
 
-It cannot mark a page, send a letter, change a setting, or see the password vault or your family's results. What it reads goes to the company that runs it, unless its AI model runs on your own computer. Your emails, phone numbers, usernames and address are replaced by words such as `[email 1]`, with two exceptions: a web address can contain them, and for newsletters it needs to know which of your emails to type.
+It cannot mark a page, send a removal letter, change a setting, or see the password vault or your family's results. What it reads goes to the company that runs it, unless its AI model runs on your own computer. Your emails, phone numbers, usernames and address are replaced by words such as `[email 1]`, with two exceptions: a web address can contain them, and for newsletters it needs to know which of your emails they write to.
 
-Web pages can contain text written to trick an AI. That is why it only suggests and prepares. If it finds a contact address that does not belong to the website, Incognito says so and leaves it out of the letter.
+Web pages can contain text written to trick an AI. That is why it only suggests and prepares, except for the newsletters above. Incognito cannot see or limit what an assistant does in your mailbox, so read what it asks you before you allow it. If it finds a contact address that does not belong to the website, Incognito says so and leaves it out of the letter.
 
 ### Your privacy
 
@@ -217,7 +220,7 @@ The full install (Option B) enforces these walls. With `start.py` the parts are 
 | Old copies of removed pages | The address of the page | Internet Archive |
 | Home network | Maker and model of the devices you enter. For the view from outside, your public IP address | NVD, CISA, ipify and Shodan |
 | Company domains | The domain | Public sources, through theHarvester and SpiderFoot |
-| Your AI assistant, if you connect one | Your name, the words about you, the pages found and their text, and the letters it prepares. For newsletters also the senders, their links and the email address each one writes to | The company that runs your assistant |
+| Your AI assistant, if you connect one | Your name, the words about you, the pages found and their text, and the letters it prepares. For newsletters also the senders, their links, the subject of their last mail and the email address each one writes to | The company that runs your assistant |
 | The Claude buttons, if you switch them on | The same as for an assistant, and also the saved mails about your accounts. Your emails, phone numbers, usernames and address in them are replaced, and so are other email addresses. Passwords that were recognised are hidden, but other private things in a mail can stay | Anthropic, the company that makes Claude |
 | Newsletters | The unsubscribe request, when you press the button | The sender of the newsletter |
 | Data brokers, letters, mailboxes | Nothing. You send the letters yourself, and mailbox files are read on your computer | — |

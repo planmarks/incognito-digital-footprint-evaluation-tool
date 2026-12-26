@@ -28,7 +28,7 @@ def live(c):  # noqa: F811
 
 
 def test_page_learns_of_suggestions(c, on, later):  # noqa: F811
-    assert live(c) == {"active": False, "pages": 0, "letters": 0, "newsletters": 0, "mail": 0, "write": 0, "claude": None} == c.get("/api/incognito").json()["assistant"]
+    assert live(c) == {"active": False, "pages": 0, "letters": 0, "newsletters": 0, "mails": 0, "mail": 0, "write": 0, "claude": None} == c.get("/api/incognito").json()["assistant"]
     i = ids(on)
     assert live(c)["active"] and not live(c)["pages"]  # reading changes nothing
     say = lambda k, v: on("suggest", pages=[{"id": i[P[k]], "verdict": v, "why": "Because"}])  # noqa: E731

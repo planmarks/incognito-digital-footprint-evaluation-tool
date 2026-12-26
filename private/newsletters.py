@@ -3,7 +3,7 @@
 Three ways out, as the sender offers them:
 auto: the sender takes a "one-click" request (RFC 8058, the same as the button in Gmail). The online helper sends it, when you press the button.
 page: a page of the sender that you open and confirm yourself. Your own AI assistant can try it before you, if you allowed that (assistant.py).
-mail: a mail that you send yourself.
+mail: a mail that you send yourself, or that your assistant writes in your own mailbox, if you allowed that and connected it there.
 When one does not work, the next one is offered. When none is left, the sender can be blocked in your own mail program (a file for that is made here).
 A sender that did not work but has not written for a year either is put away by itself: there is nothing left to stop.
 The links hold a code that belongs to you, so they are kept in a hidden file and only sent to the sender they came from.
@@ -20,10 +20,11 @@ from xml.sax.saxutils import quoteattr
 from . import business as biz
 from . import files
 from . import incognito as inc
-from .mailbox import EMAIL
+from .mailbox import EMAIL, same_email
 
 MOST = 10_000
 PATIENCE = 10  # days a sender gets to stop
+A_DAY = 100  # mails that an assistant may write in a day: many alike at once can get a mailbox blocked
 SAID = "You said this did not work"  # in lists from before each way was remembered on its own
 LABEL = "Blocked newsletters"  # in Gmail
 
@@ -75,7 +76,7 @@ def add(rows):
                 if o["last"] > x["last"]:
                     x.update({f: o[f] for f in ("last", "name", "subject")})
                 x.update(n=max(o["n"], x["n"]), first=min(o["first"], x["first"]))
-                x.update({f: o[f] for f in ("tag", "done", "how", "helper", "wrote", "asked") if o.get(f)})
+                x.update({f: o[f] for f in ("tag", "done", "how", "helper", "wrote", "asked", "draft", "nomail") if o.get(f)})
                 x["alt"] = x["alt"] or o.get("alt", "")
                 tried = _tried(o)
                 if tried:
@@ -88,6 +89,9 @@ def add(rows):
             all_ = dict(sorted(all_.items(), key=lambda t: (bool(t[1].get("tag")), t[1]["last"]), reverse=True)[:MOST])
         biz._write(_file(), json.dumps(all_, ensure_ascii=False))
     return {"subs": len(all_)}
+
+
+OPEN = ("unwanted", "stuck")  # the lists with senders that still have to stop
 
 
 def _again(x):
@@ -160,7 +164,7 @@ def state():
         (way, url), again = _way(x), _again(x)
         out.append({"id": k, **{f: x[f] for f in ("sender", "to", "name", "subject", "n", "first", "last", "forged")}, "tag": x.get("tag", ""), "way": way, "link": url if way == "page" else "", "mail": x["mail"],
                     "goes": (urlsplit(url).hostname or "").removeprefix("www.") if way in ("auto", "page") else "", "done": 0 if again else x.get("done", 0), "how": x.get("how", ""), "again": again, "fail": x.get("fail", ""),
-                    "helper": x["helper"]["why"] if _was_helped(x) else "", "wrote": x.get("wrote") if _place(x, newest) == "stuck" else None, "quiet": _quiet(x, newest)})
+                    "helper": x["helper"]["why"] if _was_helped(x) else "", "wrote": x.get("wrote") if _place(x, newest) == "stuck" else None, "draft": x.get("draft", 0) if _place(x, newest) in OPEN else 0, "nomail": x.get("nomail", ""), "quiet": _quiet(x, newest)})
     return {"items": sorted(out, key=lambda x: (-x["n"], x["sender"], x["to"]))}
 
 
@@ -197,14 +201,15 @@ def tag(ids, value):
 
 def done(ids, outcome):
     """You unsubscribed (done), tried it and it did not work (failed), blocked the sender in your mail program (blocked), sent
-    the mail that Claude wrote (sent), or take the last one back ("")."""
+    the mail that Claude wrote or left as a draft (sent), or take the last one back ("")."""
     if outcome not in ("", "done", "failed", "blocked", "sent"):
         raise files.Bad("Choose an outcome.")
 
     def one(x):
         kind, url = _way(x)
         if outcome == "sent":
-            if x.pop("wrote", None):
+            if x.pop("draft", None) or x.get("wrote"):
+                x.pop("wrote", None)
                 x.update(tag="unwanted", done=time.time(), how="mail", asked=time.time())
             return
         if outcome == "failed":
@@ -236,7 +241,7 @@ def to_help():
     rows, waiting, all_ = [], 0, biz._load(_file(), {})
     newest = _newest(all_)
     for k, x in all_.items():
-        if _place(x, newest) not in ("unwanted", "stuck"):
+        if _place(x, newest) not in OPEN or x.get("draft"):  # a mail to them is on its way
             continue
         way, url = _way(x)
         if way == "auto":
@@ -291,8 +296,80 @@ def wrote(rows):
 def unwrite(k):
     def one(x):
         x.pop("wrote", None)
+        x.pop("draft", None)
         x["asked"] = time.time()  # you did not want it, so it is not written again
     _change([k], one)
+
+
+# ---------- mails that your assistant writes in your own mailbox (assistant.py)
+
+def _mailable(x, newest):
+    """Each sender gets one mail. Never one that may be forged, and none to an address that nobody reads, unless they ask for a mail there."""
+    way = _way(x)[0]
+    return _place(x, newest) in OPEN and way != "auto" and bool(x["to"]) and not x["forged"] and not x.get("asked") and not x.get("draft") \
+        and (way == "mail" or not NOBODY.search(x["sender"].partition("@")[0]))
+
+
+def to_mail(box, which=OPEN):
+    """For the mailbox with this address: (senders to write to, those with a draft that was not sent yet, how many take an automatic request
+    first, how many may still be written to today, {other address of yours: how many wait there})."""
+    all_, box, now = biz._load(_file(), {}), same_email(box), time.time()
+    newest = _newest(all_)
+    rows, drafts, waiting, others = [], [], 0, {}
+    today = sum(1 for x in all_.values() if x.get("asked", 0) > now - 86400 and (x.get("draft") or x.get("done")))
+    for k, x in all_.items():
+        place = _place(x, newest)
+        if place not in which or not x["to"]:
+            continue
+        mine, ok = same_email(x["to"]) == box, _mailable(x, newest)
+        if not mine:
+            if ok:
+                others[x["to"]] = others.get(x["to"], 0) + 1
+        elif ok:
+            rows.append((k, x, place))
+        elif x.get("draft"):
+            drafts.append((k, x))
+        elif _way(x)[0] == "auto":
+            waiting += 1
+    rows.sort(key=lambda r: (r[2] != "stuck", -r[1]["n"]))
+    return rows, drafts, waiting, max(0, A_DAY - today), others
+
+
+def mail_of(x):
+    """(to, subject, text) of the mail to write. The last two are empty when the assistant has to find the words."""
+    if _way(x)[0] == "mail":  # the sender said what the mail must be: a program reads it
+        to, _, q = x["mail"][7:].partition("?")
+        q = {k: v[0] for k, v in parse_qs(q).items()}
+        return unquote(to), q.get("subject", "unsubscribe"), q.get("body", "unsubscribe")
+    w = x.get("wrote") or {}
+    return x["sender"], w.get("subject", ""), w.get("text", "")
+
+
+def mailed(rows):
+    """{id: (draft, sent or could_not, why)}: what your assistant did in your mailbox. All or nothing is saved."""
+    with files._lock:
+        all_ = biz._load(_file(), {})
+        newest, now = _newest(all_), time.time()
+        for k, (what, why) in rows.items():
+            x = all_.get(k)
+            if not x or not (_mailable(x, newest) or (x.get("draft") and _place(x, newest) in OPEN) or (what == "could_not" and x.get("tag") == "unwanted" and x.get("how") == "mail")):
+                raise files.Bad(f"{k} is not in the list of senders to write to.")
+            way, url = _way(x)
+            for f in ("wrote", "draft", "nomail"):
+                x.pop(f, None)
+            x["asked"] = now
+            if what == "draft":
+                x["draft"] = now
+            elif what == "sent":
+                x.update(done=now, how="mail")
+            else:  # the next way is offered
+                x.pop("done", None)
+                x.pop("how", None)
+                if way == "mail":
+                    x.update(tried=[*_tried(x), _key(way, url)], fail=biz.line(why, 200))
+                else:
+                    x["nomail"] = biz.line(why, 200)
+        biz._write(_file(), json.dumps(all_, ensure_ascii=False))
 
 
 # ---------- files to take along: to block senders in your mail program, or to ask for help

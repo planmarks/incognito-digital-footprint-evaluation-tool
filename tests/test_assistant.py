@@ -34,7 +34,7 @@ def on(c, empty):  # noqa: F811
         {"url": P["a"], "title": "News", "text": "", "on": "yes", "quote": "Kim Õun, kim.private@mail.ee, tel 5123 4567, of Acme Rockets", "also": ["kim.private@mail.ee", "Acme Rockets"], "shows": ["email"]},
         {"url": P["b"], "title": "Results", "text": "Kim Oun 3:59", "on": "yes"}, {"url": P["c"], "title": "Other", "text": "", "on": "no"}, {"url": P["d"], "title": "Closed", "text": "Kim", "on": "unknown"}]}]}
     inc._save(d)
-    c.post("/api/assistant/settings", json={"pages": True, "letters": True, "newsletters": True})
+    c.post("/api/assistant/settings", json={"pages": True, "letters": True, "newsletters": True, "mails": True})
     key = json.loads(c.post("/api/assistant/connect", json={}).json()["config"])["mcpServers"]["incognito"]["env"]["INCOGNITO_KEY"]
 
     def ask(tool, status=200, **args):
@@ -175,6 +175,57 @@ def test_newsletters(on, c):  # noqa: F811
     assert on("newsletters_to_leave")["senders"] == []
     c.post("/api/incognito/subs", json={"items": [{**row, "sender": "a@shop.example", "link": "https://shop.example/newer", "at": "2026-12-20", "last": "2026-12-20"}]})
     assert [x["page"] for x in on("newsletters_to_leave")["senders"]] == ["https://shop.example/newer"]  # a newer link is worth another try
+
+
+def test_mails_to_senders(on, c, monkeypatch):  # noqa: F811
+    me, row = "kim.tamm@gmail.com", {"n": 3, "first": "2026-01-01", "last": "2026-12-01", "at": "2026-12-01"}
+    def give(s, **k):
+        return {**row, "to": me, "sender": s, "subject": "Hi [x] Kim", **k}
+    c.post("/api/incognito/subs", json={"items": [
+        give("page@a.example", link="https://a.example/u"), give("news@b.example", mail="mailto:out+7@b.example?subject=stop%207"), give("auto@c.example", post="https://c.example/u"),
+        give("noreply@d.example", link="https://d.example/u"), give("fake@e.example", link="https://e.example/u", forged=True), give("keep@f.example", link="https://f.example/u"),
+        give("stuck@g.example", link="https://g.example/u"), give("other@h.example", link="https://h.example/u", to="kim@work.example"), give("open@i.example", link="https://i.example/u")]})
+    now = lambda: {x["sender"].split("@")[1][0]: x for x in c.get("/api/incognito/subs").json()["items"]}  # noqa: E731
+    k = {a: x["id"] for a, x in now().items()}
+    c.post("/api/incognito/subs/tag", json={"ids": [k[a] for a in "abcdegh"], "tag": "unwanted"})
+    c.post("/api/incognito/subs/tag", json={"ids": [k["f"]], "tag": "keep"})
+    c.post("/api/incognito/subs/done", json={"ids": [k["g"]], "outcome": "failed"})
+    ask = lambda **a: on("senders_to_mail", **{"mailbox": "Kimtamm@googlemail.com", **a})  # the same mailbox, written in another way  # noqa: E731
+    got = ask()
+    assert [x["id"] for x in got["senders"]] == [k["g"], k["a"], k["b"]] and got["to_do_by_the_person_first"].startswith("1 more")  # not the automatic, unread, forged, kept, undecided ones or those of another mailbox
+    by = {x["id"]: x for x in got["senders"]}
+    assert (by[k["b"]]["to"], by[k["b"]]["subject"], by[k["b"]]["text"]) == ("out+7@b.example", "stop 7", "unsubscribe")  # a program reads it, so exactly this
+    assert by[k["a"]]["to"] == "page@a.example" and "text" not in by[k["a"]] and by[k["a"]]["address_that_gets_the_mails"] == me
+    assert [x["id"] for x in ask(which="could_not")["senders"]] == [k["g"]] and {x["id"] for x in ask(which="unwanted")["senders"]} == {k["a"], k["b"]}
+    other = on("senders_to_mail", mailbox="nobody@x.example")
+    assert other["senders"] == [] and other["waiting_in_other_mailboxes"] == {me: 3, "kim@work.example": 1}
+    for no in "cdefi":  # and then nothing of it is saved
+        on("mail_result", 400, mails=[{"id": k["a"], "result": "sent"}, {"id": k[no], "result": "sent"}])
+    assert not now()["a"]["done"]
+    on("mail_result", mails=[{"id": k["a"], "result": "draft"}, {"id": k["g"], "result": "sent"}, {"id": k["b"], "result": "draft"}])
+    x = now()
+    assert x["a"]["draft"] and not x["a"]["done"] and x["g"]["done"] and x["g"]["how"] == "mail"
+    got = ask()
+    assert got["senders"] == [] and {d["to"] for d in got["drafts_not_sent_yet"]} == {"page@a.example", "out+7@b.example"} and got["may_still_be_written_today"] == newsletters.A_DAY - 3
+    assert k["a"] not in {x["id"] for x in on("newsletters_to_leave")["senders"]}  # a mail is on its way
+    c.post("/api/incognito/subs", json={"items": [give("page@a.example", link="https://a.example/new", at="2026-12-20", last="2026-12-20")]})
+    assert now()["a"]["draft"]  # a newer mailbox file does not lose it
+    c.post("/api/incognito/subs/done", json={"ids": [k["a"]], "outcome": "sent"})  # you sent it
+    on("mail_result", mails=[{"id": k["b"], "result": "sent"}])  # the assistant saw it in the sent mails
+    assert now()["a"]["how"] == now()["b"]["how"] == "mail" and not now()["a"]["draft"] and ask()["drafts_not_sent_yet"] == []
+    on("mail_result", mails=[{"id": k["b"], "result": "could_not", "why": "Address not found"}, {"id": k["g"], "result": "could_not", "why": "It came back"}])
+    x = now()
+    assert x["b"]["fail"] == "Address not found" and x["b"]["way"] == "block" and not x["b"]["done"]  # they are open again, with the next way
+    assert x["g"]["nomail"] == "It came back" and x["g"]["fail"] and not x["g"]["done"]
+    assert ask()["senders"] == []  # nobody gets a second one
+    monkeypatch.setattr(newsletters, "A_DAY", 1)
+    c.post("/api/incognito/subs/tag", json={"ids": [k["i"]], "tag": "unwanted"})
+    assert ask()["senders"] == [] and ask()["left_after_these"] == 1 and ask()["may_still_be_written_today"] == 0  # enough for a day
+
+
+def test_mails_need_their_own_switch(on, c):  # noqa: F811
+    c.post("/api/assistant/settings", json={"pages": True, "letters": True, "newsletters": True})
+    assert not {"senders_to_mail", "mail_result"} & assistant.may(on.key) and on("senders_to_mail", 404, mailbox="kim@x.example")
 
 
 def test_page_text(monkeypatch):

@@ -238,6 +238,7 @@ class Can(BaseModel):
     pages: bool = False
     letters: bool = False
     newsletters: bool = False
+    mails: bool = False
 
 
 @app.get("/api/assistant/settings")

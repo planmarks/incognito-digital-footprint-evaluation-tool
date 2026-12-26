@@ -4,6 +4,7 @@ const AST_CAN = [
   ["pages", "Pages about you", "Searches, reads the pages found, and suggests which are about you. You accept or refuse.", "Sees your name, the words about you, and the addresses and text of the pages found."],
   ["letters", "Removal letters", "Picks the right letter and fills it in. You read it and send it yourself.", "Sees the pages you marked Correct, which data brokers have your data, and which of them did not answer."],
   ["newsletters", "Newsletters", "Unsubscribes on the sender’s page when the automatic request did not work, before you have to. Only from senders you tagged Unwanted. Your assistant needs a browser of its own for this.", "Sees those senders, their unsubscribe links, and which of your email addresses each one writes to."],
+  ["mails", "Mails to newsletters", "Writes to senders you tagged Unwanted and asks them to stop, also where unsubscribing did not work. It does this in your own mailbox, so connect that in your assistant first, for example with Gmail in Claude. It leaves drafts, and sends only if you tell it to.", "Sees those senders, the subject of their last mail, and which of your email addresses each one writes to. Incognito cannot see your mailbox or what your assistant does there."],
 ];
 
 function astPanel(d) {
@@ -83,7 +84,7 @@ async function astLive(now) {  // now: when it last changed something of each ki
       if (fresh("letters")) astLetters();
       ast.seen.pages = now.pages; ast.seen.letters = now.letters;
     }
-    if ((fresh("newsletters") || fresh("write")) && await nwsNews()) Object.assign(ast.seen, { newsletters: now.newsletters, write: now.write });
+    if ((fresh("newsletters") || fresh("write") || fresh("mails")) && await nwsNews()) Object.assign(ast.seen, { newsletters: now.newsletters, write: now.write, mails: now.mails });
   } catch { /* the next question tries again */ } finally { ast.busy = false; }
 }
 function astLetters() {
