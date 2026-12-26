@@ -17,6 +17,7 @@ MAIL = {"inforegister": "andmekaitse@ir.ee", "ekrediidiinfo": "andmekaitse@credi
         "hunter": "privacy@hunter.io", "kaspr": "privacy@kaspr.io", "experian": "uk.dpo@experian.com", "liveramp": "cil@liveramp.com",
         "pimeyes": "dpo@pimeyes.com", "clearview": "privacy-requests@clearview.ai", "pipl": "privacy@pipl.com", "spokeo": "privacy@spokeo.com",
         "beenverified": "privacy@beenverified.com"}
+MAIL.update({b["id"]: b["to"] for b in inc.MORE.values() if b["to"]})
 COMPLAIN = "https://www.aki.ee/meist/vota-uhendust/kaebus-isikuandmete-kaitse-asjas"  # Estonia's Data Protection Inspectorate
 KINDS = {"erase": "Removal letter", "access": "Ask what they have", "remind": "Reminder", "complain": "Complaint"}
 ARCHIVE = {"name": "Internet Archive", "site": "archive.org", "to": "info@archive.org"}  # from its help page, read on 23/12/2026
@@ -76,7 +77,7 @@ def _firm(d, bid):
     """The saved entry of a company, to change it."""
     if bid in d["asks"]:
         return d["asks"][bid]
-    if bid not in {b[0] for b in inc.BROKERS}:
+    if bid not in inc.KNOWN:
         raise files.Bad("Unknown company or letter.")
     return d["brokers"].setdefault(bid, {"status": "", "note": "", "time": 0})
 
@@ -92,7 +93,7 @@ def whom(name):
     return host or name, host
 
 
-def sent(bid, kind, to="", now=None, name="", found="", leak="", lang="", show=None, copy="", about_key=""):
+def sent(bid, kind, to="", now=None, name="", found="", leak="", lang="", show=None, copy="", about_key="", draft=""):
     """You sent it: the clock starts. Without a company's id it is a letter to a website, which gets its own place in the list."""
     if kind not in KINDS or (not bid and kind not in ("erase", "access")):
         raise files.Bad("Unknown company or letter.")
@@ -129,6 +130,7 @@ def sent(bid, kind, to="", now=None, name="", found="", leak="", lang="", show=N
             b.update(status="asked", time=now)
         if to and to != MAIL.get(bid):
             b["to"] = to
+        d["drafts"].pop(draft, None)
         inc._save(d)
         return bid
 

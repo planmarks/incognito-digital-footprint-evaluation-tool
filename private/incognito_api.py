@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from . import business as biz
-from . import company, delist, dossier, household, leaks, letters, mailbox, newsletters, score, vault
+from . import assistant, company, delist, dossier, household, leaks, letters, mailbox, newsletters, score, vault
 from . import incognito as inc
 
 async def whose(person: str = ""):
@@ -101,7 +101,7 @@ def incognito():
             "marks": d["marks"], "state": d["state"], "copies": [x["url"] for x in inc.old_copies(d)], "back": {k: x["time"] for k, x in d["back"].items()}, "plan": len(inc.searches(t, d["settings"]["pages"], d)),
             "browser": list(dict.fromkeys(q for q, _ in inc.searches(t, d["settings"]["pages"], d))),
             "installed": inc.installed(), "summary": inc.summary(d["results"], d["marks"]), "leaked": leaks.leaked(d["results"], d["marks"], t), "unchecked": leaks.unchecked(d["results"], t), "score": score.score(d, t), "history": d["history"][-12:],
-            "brokers": letters.brokers(), "asks": letters.asks(), "delist": {"names": delist.names(), "reasons": {k: v[0] for k, v in delist.REASONS.items()}}, "statuses": inc.STATUS, "vault": vault.state(), "given": inc.given(t), "given_all": inc.given_all()}
+            "brokers": letters.brokers(), "asks": letters.asks(), "advice": d["advice"], "drafts": assistant.drafts(d), "delist": {"names": delist.names(), "reasons": {k: v[0] for k, v in delist.REASONS.items()}}, "statuses": inc.STATUS, "vault": vault.state(), "given": inc.given(t), "given_all": inc.given_all()}
 
 
 class Run(BaseModel):
@@ -323,11 +323,22 @@ def incognito_letter(b: Letter):
 class Sent(Letter):
     to: str = Field("", max_length=200)
     about: str = Field("", max_length=200)  # the finding this removal request is about, so the dashboard can close it
+    draft: str = Field("", max_length=20)  # it was prepared by your assistant
 
 
 @api.post("/incognito/letter/sent")
 def incognito_letter_sent(b: Sent):
-    return {"ok": True, "id": letters.sent(b.id, b.kind, b.to, None, b.name, b.found, b.leak, b.lang, b.show, b.copy_of, b.about)}
+    return {"ok": True, "id": letters.sent(b.id, b.kind, b.to, None, b.name, b.found, b.leak, b.lang, b.show, b.copy_of, b.about, b.draft)}
+
+
+class Draft(BaseModel):
+    id: str = Field(max_length=20)
+
+
+@api.post("/incognito/draft/remove")
+def incognito_draft_remove(b: Draft):
+    assistant.drop(b.id)
+    return {"ok": True}
 
 
 class Settle(BaseModel):

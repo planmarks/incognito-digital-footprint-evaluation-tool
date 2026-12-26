@@ -35,7 +35,7 @@ Everything runs **on your own computer**. Your name, emails, passwords and resul
 | 💻 Infected computers | Whether a password-stealing virus ever captured your logins |
 | 👤 Accounts | Profiles tied to your usernames across hundreds of sites |
 | 🔎 Pages about you | News, blogs and pages that mention you by name |
-| 🗂️ Data brokers | ~30 companies that sell personal data, with removal links and letters |
+| 🗂️ Data brokers | 30 or more companies that sell personal data, depending on your country, with removal links and letters |
 | 📨 Old mailboxes | Sites you once signed up for, found in a copy of your email |
 | 📰 Newsletters | Every sender you can unsubscribe from, in one place, and a way to block those that will not let you go |
 | 🏠 Home network | Devices, open ports and Wi-Fi safety on your own network (Linux) |
@@ -121,7 +121,7 @@ The pages are simple:
 | **New Scan** | Run scans, watch them live, and review every result |
 | **Extra tools** | Home network, business domains, data brokers, search removal, removal letters |
 | **Dossier** | Your map, the platforms you're on, a printable report, and recommendations |
-| **Settings** | What to look for, the password vault with a score for each password, family members, scan options, and logs |
+| **Settings** | What to look for, the password vault with a score for each password, family members, scan options, your AI assistant, and logs |
 
 **Privacy Score** — on wide screens the sidebar shows a score from 0 to 100 for the person whose results you are looking at. Click it to see what lowers it most and go straight there. It is a rule of thumb, not a measurement.
 
@@ -131,9 +131,27 @@ The pages are simple:
 
 **Recommendations** — a tab in the Dossier with short answers and steps on passwords, leaks, scams, phones and family. Questions that fit your own results come first.
 
+**AI assistant** — if you already use an AI assistant that supports MCP, it can do some of the slow work. See [Connecting your AI assistant](#connecting-your-ai-assistant).
+
 **Logs** — when something does not work, look in Settings. **System** shows scans, programs and problems, and which tools are installed. **Requests** shows every request the online helper made and how the website answered (status, size and time, never the content). Tools such as Sherlock make their own requests, so they appear in System as one line each. Lines are kept for 14 days, on your computer only.
 
 You can export both logs to send to somebody who helps you. Names, emails, phone numbers, usernames and other details from Settings are replaced before anything is saved, and passwords and keys are never noted. An export does name websites where something was found, so read it before you send it.
+
+### Connecting your AI assistant
+
+This is off until you turn it on, and Incognito works fully without it. In **Settings → Assistant**, tick what it may help with and press **Connect**. Then copy the text shown into your assistant's MCP settings and restart it. The assistant must run on the same computer as Incognito.
+
+| It can | You still |
+|---|---|
+| **Pages about you**: search with extra words, read the pages found, and suggest which are about you and why | Accept or refuse each suggestion |
+| **Removal letters**: pick the right letter and fill it in | Read it and send it yourself |
+| **Newsletters**: open a sender's page and unsubscribe there when the automatic request did not work. It needs a browser of its own | Tag the sender Unwanted first, and try the pages it could not manage |
+
+Then ask it, for example: *"Use Incognito to go through the pages about me, then prepare the removal letters."*
+
+It cannot mark a page, send a letter, change a setting, or see the password vault or your family's results. What it reads goes to the company that runs it, unless its AI model runs on your own computer. Your emails, phone numbers, usernames and address are replaced by words such as `[email 1]`, with two exceptions: a web address can contain them, and for newsletters it needs to know which of your emails to type.
+
+Web pages can contain text written to trick an AI. That is why it only suggests and prepares. If it finds a contact address that does not belong to the website, Incognito says so and leaves it out of the letter.
 
 ### Your privacy
 
@@ -159,6 +177,7 @@ The full install (Option B) enforces these walls. With `start.py` the parts are 
 | Old copies of removed pages | The address of the page | Internet Archive |
 | Home network | Maker and model of the devices you enter. For the view from outside, your public IP address | NVD, CISA, ipify and Shodan |
 | Company domains | The domain | Public sources, through theHarvester and SpiderFoot |
+| Your AI assistant, if you connect one | Your name, the words about you, the pages found and their text, and the letters it prepares. For newsletters also the senders, their links and the email address each one writes to | The company that runs your assistant |
 | Newsletters | The unsubscribe request, when you press the button | The sender of the newsletter |
 | Data brokers, letters, mailboxes | Nothing. You send the letters yourself, and mailbox files are read on your computer | — |
 
@@ -186,6 +205,8 @@ Made with care by **[Muru Global](https://muru.global)**.
 - 🌐 Website — [muru.global](https://muru.global)
 - 📸 Instagram — [@papathought](https://instagram.com/papathought)
 - 🔑 2FAK security key — [store.muru.global/2fak](https://store.muru.global/2fak)
+
+The extra data brokers for Estonia, Latvia, Lithuania, Finland, Sweden, Germany and the United Kingdom come from **[f-ck_data_brokers](https://github.com/gary23w/f-ck_data_brokers)** (MIT licence, included in `private/brokers.json`). Only its list is used, none of its code runs here.
 
 The interface font is **Inter** by Rasmus Andersson, used under the SIL Open Font License and loaded from your own computer, never the internet.
 

@@ -24,7 +24,7 @@ from . import files
 LOGS = {"system": "System", "requests": "Requests"}
 DAYS, BIG = 14, 2_000_000  # how long lines are kept, and how big a file may get
 STARTED = time.time()
-HOST_ONLY = ("page", "archive", "unsubscribe", "pwned-range")  # checks whose addresses say who you are, or a part of a password's fingerprint: only the website is noted
+HOST_ONLY = ("page", "page-text", "archive", "unsubscribe", "pwned-range")  # checks whose addresses say who you are, or a part of a password's fingerprint: only the website is noted
 DETAIL = "[detail]"  # a word about you: where you worked, your companies, number plates, extra search words
 FINE = (200, 301, 302, 303, 307, 308, 404, 410)  # "there is no such page" is an answer, not a problem
 _new, _some = deque(maxlen=5000), threading.Event()
@@ -43,7 +43,7 @@ def _place():
 # ---------- writing
 
 def add(kind, text, bad=False):
-    """kind: start, scan, step, program, network or problem."""
+    """kind: start, scan, step, program, network, assistant or problem."""
     _new.append({"t": time.time(), "kind": kind, "text": str(text)[:2000], **({"bad": True} if bad else {})})
     _some.set()
 

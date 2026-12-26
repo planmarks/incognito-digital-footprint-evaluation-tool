@@ -82,6 +82,12 @@ def _html(raw):
     return title, about, date, main, whole, code
 
 
+def text(raw):
+    """(title, text) of a page: its main part, or all of it when that is hardly anything."""
+    title, _, _, main, whole, _ = _pdf(raw) if raw[:5] == b"%PDF-" else _html(raw)
+    return re.sub(r"\s+", " ", title).strip(), re.sub(r"[ \t]*\n\s*", "\n", main if len(main) > 300 else re.sub(r"[ \t\r\f\v]+", " ", whole)).strip()
+
+
 def _passage(text, m):
     a, b = max(0, m.start() - 140), min(len(text), m.end() + 140)
     s = re.sub(r"\s+", " ", text[a:b]).strip()

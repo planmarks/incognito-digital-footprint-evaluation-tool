@@ -340,6 +340,24 @@ def page(b: Page):
         return {"on": "unknown", "gone": False, "why": f"The page could not be read ({type(e).__name__})."}
 
 
+class Read(BaseModel):
+    url: str = Field(min_length=8, max_length=500, pattern="^https?://")
+
+
+@app.post("/page-text")
+def page_text(b: Read):
+    """The text of one found page, for the user's own AI assistant to judge it."""
+    from . import pages
+    try:
+        raw, _ = fetch(b.url, kinds=("text/", "xml", "json", "pdf"), seconds=20, max_bytes=pages.BIG)
+        title, text = pages.text(raw)
+    except FetchError as e:
+        return {"title": "", "text": "", "why": str(e)[:200]}
+    except Exception as e:  # an odd page
+        return {"title": "", "text": "", "why": f"The page could not be read ({type(e).__name__})."}
+    return {"title": title[:200], "text": text[:12_000], "why": ""}
+
+
 # ---------- Sherlock, Maigret, GHunt, user-scanner, theHarvester and SpiderFoot: free OSINT programs, each in its own folder
 # They run here, so they too have internet but no files. Only names and emails that passed the checks above are
 # given to them, after "--", so nothing can look like an option.

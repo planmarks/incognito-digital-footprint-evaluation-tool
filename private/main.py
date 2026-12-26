@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from app import auth
 
 from . import business as biz
-from . import files, household, incognito, log, notify, vault
+from . import assistant, files, household, incognito, log, notify, vault
 from .incognito_api import api
 
 auth.AGE = 12 * 3600
@@ -55,6 +55,9 @@ async def guard(req: Request, call_next):
         if path == "/api/desktop":  # the desktop notifier, with its own key: titles, nothing else
             if not notify.allowed(req.headers.get("x-notify-key", "")):
                 return JSONResponse({"detail": "Not allowed"}, 403)
+        elif path in ("/api/assistant", "/api/assistant/tools"):  # your AI assistant, with its own key, which opens nothing else
+            if not assistant.allowed(req.headers.get("x-assistant-key", "")):
+                return JSONResponse({"detail": "Incognito does not accept this key. Make a new one in Settings, Assistant."}, 403)
         elif path != "/api/login" and not auth.valid(token(req)):
             return JSONResponse({"detail": "Please log in"}, 401)
         if req.method == "POST":
@@ -206,6 +209,51 @@ def notify_settings():
 @app.post("/api/notify/settings")
 def notify_settings_save(b: Show):
     return {**notify.save_settings(b.desktop), "running": notify.running()}
+
+
+# ---------- your AI assistant
+
+class Use(BaseModel):
+    tool: str = Field(max_length=50)
+    args: dict = {}
+
+
+@app.get("/api/assistant/tools")
+def assistant_tools():
+    return assistant.tools()
+
+
+@app.post("/api/assistant")
+def assistant_use(b: Use):
+    if b.tool not in assistant.TOOLS or not assistant.settings()["can"][assistant.TOOLS[b.tool]["can"]]:
+        raise HTTPException(404, f"Unknown tool: {b.tool}")
+    return {"result": assistant.use(b.tool, b.args)}
+
+
+class Can(BaseModel):
+    pages: bool = False
+    letters: bool = False
+    newsletters: bool = False
+
+
+@app.get("/api/assistant/settings")
+def assistant_settings():
+    return assistant.settings()
+
+
+@app.post("/api/assistant/settings")
+def assistant_save(b: Can):
+    return assistant.save(b.model_dump())
+
+
+@app.post("/api/assistant/connect")
+def assistant_connect():
+    return assistant.connect()
+
+
+@app.post("/api/assistant/disconnect")
+def assistant_disconnect():
+    return assistant.disconnect()
 
 
 # ---------- the logs in Settings

@@ -1,0 +1,72 @@
+"use strict";
+// Your own AI assistant: connecting it in Settings, and what it suggested or prepared (private/assistant.py). Names start with ast.
+const AST_CAN = [
+  ["pages", "Pages about you", "Searches, reads the pages found, and suggests which are about you. You accept or refuse.", "Sees your name, the words about you, and the addresses and text of the pages found."],
+  ["letters", "Removal letters", "Picks the right letter and fills it in. You read it and send it yourself.", "Sees the pages you marked Correct, which data brokers have your data, and which of them did not answer."],
+  ["newsletters", "Newsletters", "Unsubscribes on the sender’s page when the automatic request did not work, before you have to. Only from senders you tagged Unwanted. Your assistant needs a browser of its own for this.", "Sees those senders, their unsubscribe links, and which of your email addresses each one writes to."],
+];
+
+function astPanel(d) {
+  const p = el("div", undefined, "panel ast"), body = el("div"), msg = el("p"); p.dataset.part = "assistant"; msg.setAttribute("role", "status");
+  const act = async (fn) => { msg.textContent = ""; try { await fn(); } catch (e) { msg.className = "error"; msg.textContent = e.message; } };
+  const draw = (made = "") => {
+    body.textContent = "";
+    for (const [k, name, does, sees] of AST_CAN) {
+      const l = el("label", undefined, "ast-can"), i = el("input"), t = el("span"); i.type = "checkbox"; i.checked = d.can[k];
+      i.onchange = () => act(async () => { try { d = await post("/api/assistant/settings", { ...d.can, [k]: i.checked }); } finally { i.checked = d.can[k]; } msg.className = "hint"; msg.textContent = d.on ? "Saved. Restart your assistant to see the change." : "Saved."; });
+      t.append(el("b", name), el("small", does), el("small", sees, "ast-sees")); l.append(i, t); body.append(l);
+    }
+    const bar = el("div", undefined, "tools"), connect = async () => {
+      if (d.on && !await question({ title: "Make a new key?", text: "The key your assistant has now stops working.", ok: "Make a new key" })) return;
+      await act(async () => { const x = await post("/api/assistant/connect", {}); d = x; draw(x.config); });
+    };
+    bar.append(btn(d.on ? "Make a new key" : "Connect", connect, d.on ? "" : "main"));
+    if (d.on) bar.append(btn("Disconnect", async () => {
+      if (await question({ title: "Disconnect your assistant?", text: "It can no longer ask Incognito anything. What it suggested stays until you decide.", ok: "Disconnect", danger: true })) await act(async () => { d = await post("/api/assistant/disconnect", {}); draw(); });
+    }));
+    body.append(el("p", d.on ? `Connected. ${d.used ? `Last used ${new Date(d.used * 1000).toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short" })}.` : "Not used yet."}` : "Not connected.", "hint"));
+    if (made) {
+      const code = el("textarea"); code.readOnly = true; code.rows = 13; code.value = made; code.className = "ast-code"; code.setAttribute("aria-label", "Settings for your assistant");
+      body.append(el("p", "Add this to the MCP settings of your assistant, then restart it. The key in it is shown only now. Keep it to yourself: whoever has it can use the tools above on this computer."), code,
+        btn("Copy", async () => { await navigator.clipboard.writeText(made); msg.className = "hint"; msg.textContent = "Copied."; }));
+    }
+    body.append(bar);
+  };
+  p.append(el("h2", "Assistant"), el("p", "Let an AI assistant that you already use help with the slow parts. It works with any assistant that supports MCP and runs on this computer. It suggests and prepares; you decide.", "hint"),
+    el("p", "What it reads goes to the company that runs it, unless its AI model runs on your own computer. Your emails, phone numbers, usernames and address are replaced, for example by [email 1], except where a line below says so or they are part of a web address. It never sees your password vault or your family, and it works only on your own results."), body, msg);
+  draw();
+  return p;
+}
+
+// ---------- its suggestions for pages
+const AST_SAYS = { me: "probably about you", not: "probably somebody else", unsure: "not sure" };
+const astOf = (d, y) => (d.marks[y.url] ? null : d.advice?.[y.url]);
+function astNote(d, y) {
+  const a = astOf(d, y); if (!a) return [];
+  return [el("small", `Your assistant: ${incYou(AST_SAYS[a.value])}. ${a.why}`, "ast-says")];
+}
+function astBar(d, rows) {  // accept them all at once
+  const of = (v) => rows.filter((y) => astOf(d, y)?.value === v).map((y) => "page/" + y.url), me = of("me"), not = of("not");
+  if (!me.length && !not.length) return [];
+  const box = el("div", undefined, "inc-bar ast-bar");
+  const put = (keys, value, text) => { const b = incSmall(text, async () => { b.disabled = true; try { await dosSay(keys.filter((k) => !dos.d.marks[k.slice(5)]), value); b.remove(); if (!box.querySelector("button")) box.remove(); } catch (e) { b.disabled = false; await question({ title: "Not saved", text: e.message, ok: "OK" }); } }); box.append(b); };
+  box.append(el("span", "Your assistant’s suggestions:", "hint"));
+  if (me.length) put(me, "me", `Mark ${me.length} correct`);
+  if (not.length) put(not, "not", `Mark ${not.length} false`);
+  return [box];
+}
+
+// ---------- letters it prepared
+function astDrafts(d) {
+  if (!d.drafts?.length) return [];
+  const box = el("div", undefined, "ast-drafts"); box.append(el("h3", `Prepared by your assistant (${d.drafts.length})`), el("p", "Read each one before you send it. Nothing was sent.", "hint"));
+  for (const x of d.drafts) {
+    const row = el("div", undefined, "item inc-row"), t = el("span", `${LTR_KINDS[x.kind]}: ${x.title}`), acts = el("div", undefined, "acts"), page = x.copy || x.found.split("\n")[0];
+    if (page) t.append(el("small", page)); t.append(el("small", x.why));
+    if (x.to) t.append(el("small", `Your assistant found the address ${x.to}. ${x.odd ? "It does not belong to this website, so it was left out of the letter. Look for the right one on the website." : "Check it on their website before you send the letter."}`, x.odd ? "error" : ""));
+    acts.append(incSmall("Open the letter", () => ltrWrite(x.kind, [...d.brokers, ...d.asks].find((b) => b.id === x.bid) || null, { found: x.found, copy: x.copy, name: x.name, about: x.about, to: x.odd ? "" : x.to, lang: x.lang, show: x.show, draft: x.id }), "main"),
+      incSmall("Discard", async () => { try { await post(incUrl("/draft/remove"), { id: x.id }); await ltrFresh(); } catch (e) { await question({ title: "Not removed", text: e.message, ok: "OK" }); } }));
+    row.append(t, acts); box.append(row);
+  }
+  return [box];
+}

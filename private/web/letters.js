@@ -38,9 +38,9 @@ async function ltrAll(rows) {  // one company after another
 const ltrArchive = (url, opts) => ltrAsk("Letter to the Archive", () => ltrWrite("erase", null, { copy: url }), (d) => d.asks.find((b) => b.copy === url && b.status === "asked"), opts);
 const ltrLeak = (name, domain) => (/^([a-z0-9-]+\.)+[a-z][a-z0-9-]+$/i.test(domain || "") ? [ltrAsk("Ask what leaked", () => ltrWrite("access", null, { leak: name }), (d) => d.asks.find((b) => b.leak === name && b.status === "asked"))] : []);  // a list of many leaks has no company to ask
 // b: the company, or nothing for a letter to any website (name), about a leak (leak) or to the Internet Archive about a page (copy)
-async function ltrWrite(kind, b, { found = b?.found || "", count = "", leak = "", copy = "", name = "", about = "" } = {}) {
+async function ltrWrite(kind, b, { found = b?.found || "", count = "", leak = "", copy = "", name = "", about = "", to: known = "", lang = "", show = null, draft = "" } = {}) {
   if (!b && !name && found) try { name = new URL(found.trim().split("\n")[0]).hostname.replace(/^www\./, ""); } catch { /* not an address: you write it */ }
-  let d, show = null, lang = "", no = 0, skip = false;
+  let d, no = 0, skip = false;
   const ask = () => post(incUrl("/letter"), { kind, id: b?.id || "", lang, show, found, leak, copy_of: copy, name });
   try { d = await ask(); } catch (e) { await question({ title: "No letter", text: e.message, ok: "OK" }); return false; }
   const done = await openForm(count + (b ? b.name : leak ? `Ask ${d.company} what leaked` : copy ? "Old copies in the Internet Archive" : "Letter to a website"), "I sent it", (box) => {
@@ -88,7 +88,7 @@ async function ltrWrite(kind, b, { found = b?.found || "", count = "", leak = ""
     const copyIt = (name, what) => incSmall(name, async () => { await navigator.clipboard.writeText(what()); msg.className = "hint"; msg.textContent = "Copied."; });
     acts.append(mail, copyIt("Copy the text", () => body.value), copyIt("Copy the subject", () => subject.value), form);
     const toCopy = copyIt("Copy the address", () => to.value); acts.append(toCopy);
-    to.value = d.to;
+    to.value = d.to || known;
     const more = el("details"); more.append(el("summary", "Details of you in the letter"), el("p", "Give only what they need to find you. What you tick is told to the company.", "hint"), who);
     if (count) acts.append(incSmall("Skip this one", () => { skip = true; $("form").close(); }));
     const whereRow = field(leak ? "Anything to add" : "What you found, and where", where); whereRow.hidden = !!(copy || b?.copy);
@@ -98,7 +98,7 @@ async function ltrWrite(kind, b, { found = b?.found || "", count = "", leak = ""
     return () => ({ to: to.value.trim(), name: firm.value.trim() });
   }, async (read) => {
     const x = read();
-    await post(incUrl("/letter/sent"), { id: b?.id || "", kind, to: kind === "complain" ? "" : x.to, name: x.name, found, leak, copy_of: copy, about, lang: d.lang, show: d.choices.filter((c) => c.on).map((c) => c.value) });
+    await post(incUrl("/letter/sent"), { id: b?.id || "", kind, to: kind === "complain" ? "" : x.to, name: x.name, found, leak, copy_of: copy, about, draft, lang: d.lang, show: d.choices.filter((c) => c.on).map((c) => c.value) });
     return true;
   });
   if (done) await ltrFresh();
@@ -131,7 +131,8 @@ function ltrPanel(d) {
     else acts.append(incSmall(b.late && b.next === "complain" ? "Complain" : b.late ? "Send a reminder" : "Letters", () => ltrWrite(b.next || "remind", b), b.late ? "main" : ""), incSmall("They did it", () => settle(b, "done")));
     x.append(t, acts); return x;
   };
+  p.append(...astDrafts(d));
   p.append(...open.sort((a, b) => b.late - a.late || (a.due || 9e12) - (b.due || 9e12)).map(line));
   if (done.length) { const x = el("details"); x.append(el("summary", `Closed (${done.length})`), ...done.map(line)); p.append(x); }
-  return vwFold(p, open.length > 0);
+  return vwFold(p, open.length > 0 || !!d.drafts?.length);
 }

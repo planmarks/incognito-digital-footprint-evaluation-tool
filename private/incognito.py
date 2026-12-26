@@ -101,6 +101,8 @@ def load():
     d.setdefault("results", {})
     d.setdefault("seen", {})
     d.setdefault("brokers", {})
+    d.setdefault("advice", {})  # {page: what your AI assistant thinks of it}, see assistant.py
+    d.setdefault("drafts", {})  # letters it prepared, which you have not sent yet
     d.setdefault("asks", {})  # letters to other websites and companies, see letters.py
     d.setdefault("history", [])
     return d
@@ -1420,14 +1422,22 @@ def search_link(bid, name):
             "teatmik": f"https://www.teatmik.ee/et/search?q={quote(name)}"}.get(bid, "")
 
 
+# More companies, from a list that others keep and check: brokers.json says which, and tools/brokers.py makes it. Each is only shown to people
+# in the countries it is known to cover, because a letter to a company that does not have you only tells it who you are.
+MORE = {b["id"]: b for b in json.loads((Path(__file__).with_name("brokers.json")).read_text(encoding="utf-8"))["companies"]}
+KNOWN = {b[0] for b in BROKERS} | set(MORE)
+
+
 def brokers():
-    d, name = load()["brokers"], targets()["name"]
+    d = load()
+    here, d, name = d["settings"]["pages"]["region"][:2].replace("uk", "gb").upper(), d["brokers"], targets()["name"]
+    rows = [*BROKERS, *((b["id"], b["name"], "Your country", b["kind"], b["site"], b["removal"]) for b in MORE.values() if here in b["countries"] or d.get(b["id"], {}).get("status"))]
     return [{"id": i, "name": n, "where": w, "kind": k, "site": s, "removal": r, "search": search_link(i, name),
-             **{"status": "", "time": 0, "note": ""}, **d.get(i, {})} for i, n, w, k, s, r in BROKERS]
+             **{"status": "", "time": 0, "note": ""}, **d.get(i, {})} for i, n, w, k, s, r in rows]
 
 
 def set_broker(bid, status, note):
-    if bid not in {b[0] for b in BROKERS} or status not in STATUS:
+    if bid not in KNOWN or status not in STATUS:
         raise files.Bad("Unknown company or status.")
     with files._lock:
         d = load()

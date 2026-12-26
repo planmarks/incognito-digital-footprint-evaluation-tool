@@ -12,6 +12,11 @@ from private import incognito as inc
 DAY = 86400
 
 
+@pytest.fixture(autouse=True)
+def no_helper(monkeypatch):
+    monkeypatch.setattr(inc, "installed", lambda: None)  # asking for a program that is not running takes seconds on Windows
+
+
 @pytest.fixture()
 def kim(c, clean):  # noqa: F811
     me(c)
@@ -37,7 +42,7 @@ def firm(c, bid):  # noqa: F811
 
 
 def test_companies():
-    ids = {b[0] for b in inc.BROKERS}
+    ids = inc.KNOWN
     assert set(letters.MAIL) <= ids and all(letters.ADDRESS.fullmatch(m) for m in letters.MAIL.values())
     assert all(r == "" or r.startswith("https://") for *_, r in inc.BROKERS)
 

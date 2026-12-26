@@ -180,13 +180,14 @@ function nwsCount() {  // the statistics follow each tag
   const old = $("nws-chart");
   if (old) { if (n.total) old.replaceWith(nwsChart(n)); else old.remove(); }
 }
-const NWS_WAY = { auto: "automatic", page: "on their page", mail: "by mail" };
+const NWS_WAY = { auto: "automatic", page: "on their page", mail: "by mail", assistant: "by your assistant" };
 function nwsRow(x, count) {
   const row = el("div", undefined, "item inc-row"), t = el("span", x.name && x.name.toLowerCase() !== x.sender ? x.name : x.sender), acts = el("span", undefined, "inc-bar"), tags = el("span", undefined, "dos-say"), at = nwsIn(x);
   t.append(el("small", [x.name ? x.sender : "", hhMany(incNum(x.n), "mail").replace(/^1 mails$/, "1 mail"), `last ${incDate(x.last)}`, x.to && `to ${x.to}`].filter(Boolean).join(" · ")));
   if (x.subject) t.append(el("small", `“${x.subject.slice(0, 120)}”`));
   if (x.again) t.append(el("small", "Still wrote more than 10 days after you unsubscribed", "hh-bad"));
   if (x.fail && at === "stuck") t.append(el("small", `Couldn’t unsubscribe: ${x.fail}`, "hh-bad"));
+  if (x.helper && at !== "done" && at !== "closed") t.append(el("small", `Your assistant tried their page and could not: ${x.helper}`, "hh-bad"));
   if (x.forged && x.way !== "block" && at !== "closed") t.append(el("small", "The mail server could not prove who sent this, so it is not done automatically", "hh-bad"));
   const act = (outcome, label) => incSmall(label, async () => { try { await post(incUrl("/subs/done"), { ids: [x.id], outcome }); await nwsLoad(); } catch (e) { await question({ title: "Not saved", text: e.message, ok: "OK" }); } });
   const draw = () => {

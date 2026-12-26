@@ -617,11 +617,13 @@ function incPages(p, r, d) {
   const n = groups.me.length + groups.yes.length, fresh = [...groups.me, ...groups.yes].filter((y) => y.new).length;
   if (r.late) p.append(el("p", r.late, "error"));
   p.append(el("p", incYou(`${n} ${n === 1 ? "page names" : "pages name"} you${fresh ? `, ${fresh} new since the last check` : ""}. Each page was opened to see if your name is there. It can still be somebody with the same name: mark it False then.`), "hint inc-src"));
+  p.append(...astBar(d, [...groups.yes, ...groups.unknown]));
   const line = (y) => {
     const x = el("div", undefined, "item inc-row inc-page"), t = el("div", undefined, "inc-page-text"), host = (() => { try { return new URL(y.url).hostname.replace(/^www\./, ""); } catch { return ""; } })();
     const head = el("span"); head.append(...(y.new ? [incBadge("bad", "New"), " "] : []), y.page_title || y.title || y.url);
     t.append(head, el("small", [host, incDate(y.date), INC_WHERE[y.where] && incYou("Your name is ") + INC_WHERE[y.where]].filter(Boolean).join(" · ")));
     if (y.quote || y.text) t.append(el("small", y.quote || y.text, "inc-quote"));
+    t.append(...astNote(d, y));
     if (y.shows?.length) t.append(el("small", incYou("Shows your ") + y.shows.join(", "), "error"));
     if (y.also?.length) t.append(el("small", "Also on the page: " + y.also.join(", "), "inc-also"));
     if (d.marks[y.url] === "me" && y.on === "no") t.append(el("small", incYou("Your name was not found on this page.")));

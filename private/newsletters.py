@@ -2,7 +2,7 @@
 
 Three ways out, as the sender offers them:
 auto: the sender takes a "one-click" request (RFC 8058, the same as the button in Gmail). The online helper sends it, when you press the button.
-page: a page of the sender that you open and confirm yourself.
+page: a page of the sender that you open and confirm yourself. Your own AI assistant can try it before you, if you allowed that (assistant.py).
 mail: a mail that you send yourself.
 When one does not work, the next one is offered. When none is left, the sender can be blocked in your own mail program (a file for that is made here).
 A sender that did not work but has not written for a year either is put away by itself: there is nothing left to stop.
@@ -75,7 +75,7 @@ def add(rows):
                 if o["last"] > x["last"]:
                     x.update({f: o[f] for f in ("last", "name", "subject")})
                 x.update(n=max(o["n"], x["n"]), first=min(o["first"], x["first"]))
-                x.update({f: o[f] for f in ("tag", "done", "how") if o.get(f)})
+                x.update({f: o[f] for f in ("tag", "done", "how", "helper") if o.get(f)})
                 x["alt"] = x["alt"] or o.get("alt", "")
                 tried = _tried(o)
                 if tried:
@@ -160,7 +160,7 @@ def state():
         (way, url), again = _way(x), _again(x)
         out.append({"id": k, **{f: x[f] for f in ("sender", "to", "name", "subject", "n", "first", "last", "forged")}, "tag": x.get("tag", ""), "way": way, "link": url if way == "page" else "", "mail": x["mail"],
                     "goes": (urlsplit(url).hostname or "").removeprefix("www.") if way in ("auto", "page") else "", "done": 0 if again else x.get("done", 0), "how": x.get("how", ""), "again": again, "fail": x.get("fail", ""),
-                    "quiet": _quiet(x, newest)})
+                    "helper": x["helper"]["why"] if _was_helped(x) else "", "quiet": _quiet(x, newest)})
     return {"items": sorted(out, key=lambda x: (-x["n"], x["sender"], x["to"]))}
 
 
@@ -216,6 +216,42 @@ def done(ids, outcome):
         x.pop("done", None)
         x.pop("how", None)
     _change(ids, one)
+
+
+# ---------- what your AI assistant tried, before you have to
+
+def _was_helped(x):
+    """The assistant could not do it with the link that is next now. With a newer link it may try again."""
+    return bool(x.get("helper")) and x["helper"]["key"] == _key(*_way(x))
+
+
+def to_help():
+    """(senders with a page that the assistant can try, how many take an automatic request that was not sent yet). Never one that may be
+    forged: its page could be anybody's."""
+    rows, waiting, all_ = [], 0, biz._load(_file(), {})
+    newest = _newest(all_)
+    for k, x in all_.items():
+        if _place(x, newest) not in ("unwanted", "stuck"):
+            continue
+        way, url = _way(x)
+        if way == "auto":
+            waiting += 1
+        elif way == "page" and not x["forged"] and not _was_helped(x):
+            rows.append({"id": k, "sender": x["sender"], "name": x["name"], "page": url, "address_that_gets_the_mails": x["to"], "mails": x["n"]})
+    return sorted(rows, key=lambda r: -r["mails"]), waiting
+
+
+def helped(k, ok, why):
+    def one(x):
+        way, url = _way(x)
+        if x.get("tag") != "unwanted" or way != "page" or x["forged"] or (x.get("done") and not _again(x)):
+            raise files.Bad("That sender does not wait for you.")
+        if ok:
+            x.pop("helper", None)
+            x.update(done=time.time(), how="assistant")
+        else:
+            x["helper"] = {"key": _key(way, url), "why": biz.line(why, 200), "time": time.time()}
+    _change([k], one)
 
 
 # ---------- files to take along: to block senders in your mail program, or to ask for help
