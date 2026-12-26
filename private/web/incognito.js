@@ -365,6 +365,9 @@ function incCharts(d) {  // four columns of cards; the cards say what there is, 
     }
   }
   if (d.subs.total) cols[3].push(nwsChart(d.subs));
+  const waits = incRequests(d).length, gone = incRequestsDone(d).length, s = d.summary;
+  if (waits + gone) cols[3].push(incChart("Removal requests", "Active and successful requests", incShare([["Active", waits, "st-asked"], ["Removed", gone, "st-removed"]], waits ? btn("See the active ones", () => vwTo("dashboard", "inc-removals"), "link") : "")));
+  if (s.accounts_sure) cols[2].push(incChart("Account pulse", "Accounts marked Correct", incShare([["Active", s.accounts_active, "st-none"], ["Old", s.accounts_old, "st-stuck"], ["Not set yet", s.accounts_sure - s.accounts_active - s.accounts_old, "st-none-yet"]], btn("See the accounts", () => dosPlatforms(), "link"))));
   const full = cols.filter((c) => c.length);
   if (!full.length) return null;
   const g = el("div", undefined, "inc-charts");
@@ -424,19 +427,16 @@ function incColumns(cols, unit) {  // one column per year from one baseline
   return box;
 }
 
-function incStack(d) {  // one bar, a segment per status, with a legend: never colour alone
-  const box = el("div"), bar = el("div", undefined, "inc-stack"), key = el("div", undefined, "inc-key"), n = d.brokers.length;
-  for (const st of ["", "found", "asked", "public", "none", "removed"]) {
-    const name = d.statuses[st], c = d.brokers.filter((b) => b.status === st).length;
-    if (!c) continue;
-    const seg = incTip(el("span", undefined, "st-" + (st || "none-yet")), `${name}: ${c} of ${n}`);
-    seg.style.flexGrow = c;
-    bar.append(seg);
+const incStack = (d) => incShare(["", "found", "asked", "public", "none", "removed"].map((st) => [d.statuses[st], d.brokers.filter((b) => b.status === st).length, "st-" + (st || "none-yet")]).filter(([, n]) => n));
+function incShare(rows, more = "") {  // one bar, a segment per [name, how many, colour], with a legend: never colour alone
+  const box = el("div"), bar = el("div", undefined, "inc-stack"), key = el("div", undefined, "inc-key"), all = rows.reduce((a, [, n]) => a + n, 0);
+  for (const [name, n, cls] of rows) {
+    if (n) { const seg = incTip(el("span", undefined, cls), `${name}: ${incNum(n)} of ${incNum(all)}`); seg.style.flexGrow = n; bar.append(seg); }
     const k = el("span");
-    k.append(el("i", undefined, "st-" + (st || "none-yet")), name, el("b", incNum(c)));
+    k.append(el("i", undefined, cls), name, el("b", incNum(n)));
     key.append(k);
   }
-  box.append(bar, key);
+  box.append(bar, key, more);
   return box;
 }
 
@@ -444,9 +444,11 @@ function incStack(d) {  // one bar, a segment per status, with a legend: never c
 
 const incNow = (b) => b.late || !!b.refused;  // it is your turn: they did not answer in time, or refused
 const incHost = (b) => { if (b.host || !b.site) return b.host || ""; try { return new URL(b.site).hostname.replace(/^www\./, ""); } catch { return ""; } };
+const incRequests = (d) => [...d.brokers.filter((b) => b.status === "asked"), ...d.asks.filter((b) => b.status === "asked" && !b.engine)];
+const incRequestsDone = (d) => [...d.brokers.filter((b) => b.status === "removed"), ...d.asks.filter((b) => b.status === "done" && !b.engine && b.letters.some((x) => x.kind === "erase" || x.kind === "both"))];  // not a question that was answered
 function incRemovals(d) {
   const when = (b) => (incNow(b) ? b.due || 1 : b.due || 9e12), first = 10;
-  const reqs = [...d.brokers.filter((b) => b.status === "asked"), ...d.asks.filter((b) => b.status === "asked" && !b.engine)].sort((a, b) => incNow(b) - incNow(a) || when(a) - when(b));
+  const reqs = incRequests(d).sort((a, b) => incNow(b) - incNow(a) || when(a) - when(b));
   const sec = el("section", undefined, "inc-removals-sec"); sec.id = "inc-removals"; sec.hidden = !reqs.length;
   sec.append(vwTitle("Removal requests", "Time since you requested data removal"));
   const list = el("div", undefined, "inc-removals-list"), all = incShown.has("removals");

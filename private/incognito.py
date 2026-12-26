@@ -759,8 +759,8 @@ def counts(y, marks):
     return m == "me" or (m not in ("not", "gone") and y.get("on") != "no" and not y.get("gone"))
 
 
-def summary(res, marks=None):
-    """The numbers on the dashboard's tiles."""
+def summary(res, marks=None, state=None):
+    """The numbers on the dashboard's tiles. state: which of the accounts you marked correct are active or old."""
     from . import leaks as match
     def items(p):
         return (res.get(p) or {}).get("items") or []
@@ -777,10 +777,12 @@ def summary(res, marks=None):
         s |= {a["url"] for x in items("accounts") for a in x.get("accounts", []) if a.get("found") is True and real("account", a["url"]) and not (fresh and a.get("old"))}
         return s
     sites = accts()
+    sure = [k for k in ("account/" + u for u in sites) if marks.get(k) == "me"]
+    life = [(state or {}).get(k) for k in sure]
     pages = {y["url"]: y.get("new") for x in items("mentions") for y in x.get("results", []) if counts(y, marks)}
     said = {spelling(u) for u in pages if marks.get(u) == "me"}  # one page in two spellings counts once
     return {"passwords": sum(1 for w in match.leaked(res, marks, targets()) if real("password", w)), "passwords_total": len(pw), "breaches": len(leaks), "stealers": len({(x["email"], *stealer_key(y)) for x in items("stealers") for y in x["computers"] if real("stealer", "|".join((x["email"], *stealer_key(y))))}),
-            "accounts": len(sites), "accounts_now": len(accts(fresh=True)), "accounts_sure": sum(1 for u in sites if marks.get("account/" + u) == "me"),
+            "accounts": len(sites), "accounts_now": len(accts(fresh=True)), "accounts_sure": len(sure), "accounts_active": life.count("active"), "accounts_old": life.count("old"),
             "google": sum(1 for x in items("google") if x.get("found") and real("google", x["email"])),
             "pages": len(pages), "pages_new": sum(1 for v in pages.values() if v), "pages_sure": len(said), "pages_open": len({spelling(u) for u in pages if not marks.get(u)} - {spelling(u) for u, m in marks.items() if m})}
 

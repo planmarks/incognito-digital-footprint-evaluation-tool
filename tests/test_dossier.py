@@ -42,7 +42,7 @@ def say(c, keys, value="me", **k):  # noqa: F811
 
 def test_marks(full):
     r = full.get("/api/incognito").json()
-    assert r["summary"] == {"passwords": 1, "passwords_total": 2, "breaches": 2, "stealers": 0, "accounts": 3, "accounts_now": 3, "accounts_sure": 0, "google": 1, "pages": 2, "pages_new": 0, "pages_sure": 0, "pages_open": 2}
+    assert r["summary"] == {"passwords": 1, "passwords_total": 2, "breaches": 2, "stealers": 0, "accounts": 3, "accounts_now": 3, "accounts_sure": 0, "accounts_active": 0, "accounts_old": 0, "google": 1, "pages": 2, "pages_new": 0, "pages_sure": 0, "pages_open": 2}
     assert r["report"]["unmarked"] == 8 and r["report"]["tasks"] == [] and r["report"]["findings"] == []
     assert say(full, ["leak/Old", "account/https://github.com/kimo", "google/kim@x.ee", "password/mail"], "not").status_code == 200
     r = full.get("/api/incognito").json()
@@ -68,6 +68,19 @@ def test_account_tile_counts(full):  # dashboard shows only the correct ones; th
         inc._save(d)
     s = full.get("/api/incognito").json()["summary"]
     assert (s["accounts"], s["accounts_now"]) == (4, 3)
+
+
+def test_account_pulse(full):  # of the accounts you marked correct, how many are active and how many old
+    now = lambda: [full.get("/api/incognito").json()["summary"][k] for k in ("accounts_sure", "accounts_active", "accounts_old")]  # noqa: E731
+    keys = ["account/" + u for u in sorted({s["url"] for x in inc.load()["results"]["usernames"]["items"] for s in x["sites"] if s["found"]} | {a["url"] for x in inc.load()["results"]["accounts"]["items"] for a in x["accounts"] if a["found"]})]
+    live = lambda k, v: full.post("/api/incognito/state", json={"keys": [k], "value": v}).status_code  # noqa: E731
+    live(keys[0], "active")
+    assert now() == [0, 0, 0]  # not marked correct, so it does not count
+    say(full, keys[:2], "me")
+    assert now() == [2, 0, 0] and live(keys[0], "active") == live(keys[1], "old") == 200 and now() == [2, 1, 1]
+    assert live(keys[1], "") == 200 and now() == [2, 1, 0]
+    say(full, keys[:1], "gone")
+    assert now() == [1, 0, 0]
 
 
 def test_devices_on_the_map(full):  # the MAC addresses from More details, and the home network's devices, each once by its MAC
