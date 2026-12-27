@@ -484,15 +484,32 @@ const incNow = (b) => b.late || !!b.refused;  // it is your turn: they did not a
 const incHost = (b) => { if (b.host || !b.site) return b.host || ""; try { return new URL(b.site).hostname.replace(/^www\./, ""); } catch { return ""; } };
 const incRequests = (d) => [...d.brokers.filter((b) => b.status === "asked"), ...d.asks.filter((b) => b.status === "asked" && !b.engine)];
 const incRequestsDone = (d) => [...d.brokers.filter((b) => b.status === "removed"), ...d.asks.filter((b) => b.status === "done" && !b.engine && b.letters.some((x) => x.kind === "erase" || x.kind === "both"))];  // not a question that was answered
+const incReq = { find: "", who: "" };  // what is typed in the search, also after the list was drawn anew
+function incReqWords(d) {  // -> what a request can be found by: the company, its website and addresses, and the usernames and emails it is about
+  const by = new Map(), mails = d.targets.emails;
+  const own = (b) => { const show = b.show || [], n = show.filter((x) => mails.includes(x)).length; return show.filter((x) => mails.length < 2 || n < mails.length || !mails.includes(x)); };  // a letter that gives all your emails is not about one of them
+  for (const e of d.dossier.edges) if (/^(user|email|phone):/.test(e.a)) by.set(e.b, [...(by.get(e.b) || []), e.a.slice(e.a.indexOf(":") + 1)]);
+  return (b) => [b.name, incHost(b), b.site, b.to, ...(b.letters || []).map((x) => x.to), b.box, b.found, b.copy, b.leak, b.about, ...own(b),
+    ...[...(b.about || "").split("\n"), ...(b.found || "").split("\n").flatMap((u) => ["account/" + u.trim(), "page/" + u.trim()])].flatMap((k) => by.get(k) || [])].filter(Boolean).join("\n").toLowerCase();
+}
 function incRemovals(d) {
   const when = (b) => (incNow(b) ? b.due || 1 : b.due || 9e12), first = 10;
   const reqs = incRequests(d).sort((a, b) => incNow(b) - incNow(a) || when(a) - when(b));
   const sec = el("section", undefined, "inc-removals-sec"); sec.id = "inc-removals"; sec.hidden = !reqs.length;
   sec.append(vwTitle("Removal requests", "Time since you requested data removal"));
-  const list = el("div", undefined, "inc-removals-list"), all = incShown.has("removals");
-  list.append(...(all ? reqs : reqs.slice(0, first)).map(incRemoval));
-  if (!all && reqs.length > first) list.append(incSmall(`Show all ${reqs.length}`, (ev) => { incShown.add("removals"); ev.currentTarget.replaceWith(...reqs.slice(first).map(incRemoval)); }));
-  sec.append(list);
+  if (incReq.who !== incPerson) Object.assign(incReq, { find: "", who: incPerson });
+  const list = el("div", undefined, "inc-removals-list"), bar = el("div", undefined, "inc-bar inc-removals-find"), find = el("input", undefined, "nws-find"), said = el("span", "", "hint");
+  const words = incReqWords(d), text = new Map(), rows = new Map(), made = (b) => rows.get(b) || (rows.set(b, incRemoval(b)), rows.get(b));  // a row is made once, so its Undo lives on while you type
+  const draw = () => {
+    const w = incReq.find.toLowerCase().split(/\s+/).filter(Boolean), of = (b) => text.get(b) || (text.set(b, words(b)), text.get(b));
+    const fit = w.length ? reqs.filter((b) => w.every((x) => of(b).includes(x))) : reqs, all = w.length || incShown.has("removals");
+    list.replaceChildren(...(all ? fit : fit.slice(0, first)).map(made), ...(!all && fit.length > first ? [incSmall(`Show all ${fit.length}`, () => { incShown.add("removals"); draw(); })] : []));
+    list.hidden = !fit.length; said.textContent = !w.length ? "" : fit.length ? `${fit.length} of ${reqs.length} ${reqs.length === 1 ? "request" : "requests"}` : "No request fits this search";
+  };
+  find.type = "search"; find.id = "inc-req-find"; find.maxLength = 200; find.autocomplete = "off"; find.placeholder = "Username, website or email"; find.value = incReq.find;
+  find.setAttribute("aria-label", "Search the removal requests by username, website or email"); said.setAttribute("role", "status");
+  find.oninput = () => { incReq.find = find.value; draw(); };
+  bar.append(find, said); draw(); sec.append(bar, list);
   return sec;
 }
 function incRemovalDays(b) {  // [days, the words after it]. No number: there is nothing left for you to send

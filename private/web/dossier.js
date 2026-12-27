@@ -1,7 +1,9 @@
 "use strict";
 // Incognito's dossier: a map of how a person's details, accounts, leaks and pages hang together, the report of what to do,
 // and the buttons that say if a finding is correct. Loaded after incognito.js and uses its helpers. Names start with dos.
-const dos = { view: "map", sure: false, off: new Set(), pick: "", at: new Map(), who: null, d: null, box: null, types: new Set(), sites: new Set(), only: new Set() };
+const dos = { view: "map", sure: false, off: new Set(), pick: "", at: new Map(), who: null, d: null, box: null, types: new Set(), sites: new Set(), only: new Set(), by: { users: "", emails: "" }, map: null, saved: 0, n: 0, turn: 0, shown: 0, held: false };
+addEventListener("pointerdown", () => { dos.held = true; }, true);  // nothing is drawn anew under a click that is on its way
+for (const k of ["pointerup", "pointercancel", "blur"]) addEventListener(k, (ev) => { if (k !== "blur" || ev.target === window) setTimeout(() => { dos.held = false; }, 0); }, true);
 const DOS_KINDS = { name: "Names", email: "Emails", user: "Usernames", phone: "Phones", domain: "Domains", plate: "Number plates", stealer: "Infected computers", password: "Leaked passwords", google: "Google", leak: "Leaks", username: "Usernames found", address: "Emails found", account: "Accounts", sender: "Mail senders", page: "Pages", home: "Home network", device: "Device", broker: "Data broker" };
 const DOS_ICON = { me: "M12 8m-4 0a4 4 0 1 0 8 0a4 4 0 1 0-8 0M4 21c0-4 4-6.500 8-6.500s8 2.500 8 6.500", name: "M4 5h16v14H4zM8 10h8M8 14h5", email: "M3 6h18v12H3zM3 7l9 6 9-6", phone: "M7 3h10v18H7zM11 18h2",
   domain: "M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0-18 0M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18", plate: "M2 7h20v10H2zM6 10v4M10 10v4M14 10v4M18 10v4", leak: "M12 4 21 20H3zM12 10v4M12 17v.1", google: "M19 8a8 8 0 1 0 1 4h-7", page: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6",
@@ -18,17 +20,33 @@ async function dosSay(keys, value) {
   for (const k of keys) { const at = k.replace(/^page\//, ""); if (value) dos.d.marks[at] = value; else delete dos.d.marks[at]; if (value !== "me") delete dos.d.state[k]; }
   document.querySelectorAll("#incognito [data-key]").forEach((x) => { if (keys.includes(x.dataset.key)) x.dataset.mark = value; });
   document.querySelectorAll("#incognito .dos-say").forEach((x) => { if (keys.includes(x.dataset.for)) x.show(value); });
-  await dosFresh();
+  dosSoon();
 }
 async function dosLifeSay(key, value) {  // an account marked correct: active (still reachable) or old (gone/locked)
   await post(incUrl("/state"), { keys: [key], value });
   if (value) dos.d.state[key] = value; else delete dos.d.state[key];
   document.querySelectorAll("#incognito .dos-life").forEach((x) => { if (x.dataset.for === key && x.show) x.show(value); });
-  await dosFresh();
+  dosSoon();
 }
-async function dosFresh() {  // the numbers, charts and the dossier follow; the lists stay where they are
-  const who = incPerson, d = await vwFresh();
-  if (who !== incPerson || tab === "settings") return;
+const dosWait = (ms) => new Promise((r) => { setTimeout(r, ms); });
+let dosBusy = false;
+async function dosSoon() {  // after a click was saved: the numbers follow by themselves, once for several quick clicks, and nobody waits for them
+  dos.saved = Date.now(); dos.n++;
+  if (dosBusy) return;
+  dosBusy = true;
+  try {
+    for (let bad = 0, n = -1; n !== dos.n && bad < 3;) {
+      while (Date.now() - dos.saved < 400) await dosWait(100);
+      n = dos.n;
+      try { await dosFresh(() => n !== dos.n); } catch { bad++; n = -1; await dosWait(2000); }  // it is saved; only the numbers are late
+    }
+  } finally { dosBusy = false; }
+}
+async function dosFresh(late) {  // the numbers, charts and the dossier follow; the lists stay where they are. late: says if a newer click was saved meanwhile
+  const who = incPerson, turn = ++dos.turn, d = await vwFresh();
+  while (late && dos.held && !late()) await dosWait(30);
+  if (who !== incPerson || tab === "settings" || turn < dos.shown || late?.()) return;  // an answer that is older than what is shown is not used
+  dos.shown = turn;
   dos.d = d;
   document.querySelectorAll("#incognito .inc-tiles").forEach((x) => x.replaceWith(incTiles(d, x.dataset.page)));
   const old = $("inc-charts"), charts = incCharts(d);
@@ -39,7 +57,9 @@ async function dosFresh() {  // the numbers, charts and the dossier follow; the 
   astShow();
   document.querySelectorAll("#incognito .fix-tip.head").forEach((x) => { x.hidden = !d.summary.passwords; });
   $("inc-letters")?.replaceWith(ltrPanel(d)); $("inc-delist")?.replaceWith(dlsPanel(d));  // a removed page closes its letter
+  const at = document.activeElement?.id === "inc-req-find" && [document.activeElement.selectionStart, document.activeElement.selectionEnd];
   $("inc-removals")?.replaceWith(incRemovals(d));  // a sent request, or one marked removed, changes the tiles
+  if (at) { $("inc-req-find").focus({ preventScroll: true }); $("inc-req-find").setSelectionRange(...at); }  // you were typing in its search
   if (hh.d && hh.box?.isConnected) hhDraw();
   for (const k of INC_ORDER) { const s = document.querySelector(`#inc-${k} .when`); if (s) s.textContent = incPartNote(k, d); }
 }
@@ -111,7 +131,7 @@ function dosAll(keys) {  // for a whole username or email at once
 // ---------- the panel
 function dosPanel(d) {
   dos.d = d;
-  if (dos.who !== incPerson) { dos.who = incPerson; dos.pick = ""; dos.at.clear(); }
+  if (dos.who !== incPerson) { dos.who = incPerson; dos.pick = ""; dos.at.clear(); dos.map = null; dos.by = { users: "", emails: "" }; }
   dos.box = el("section", undefined, "dos");
   dos.box.id = "inc-dossier";
   dosDraw();
@@ -124,10 +144,16 @@ function dosDraw() {
   for (const [k, name] of [["map", "Map"], ["platforms", "Platforms"], ["report", "Report"], ["advice", "Recommendations"]]) {
     const b = btn(name, () => { dos.view = k; dosDraw(); }, "pill"); b.setAttribute("aria-pressed", String(dos.view === k)); tabs.push(b);
   }
-  dos.box.replaceChildren(vwTitle(incPerson ? "Dossier of " + incFirst() : "Dossier", about, ...tabs), box);
+  const head = vwTitle(incPerson ? "Dossier of " + incFirst() : "Dossier", about, ...tabs), there = dos.view === "map" && dos.map?.el.parentNode;
+  if (there && there.parentNode === dos.box) {  // the map stays as it is until you press Refresh; only what is around it follows
+    const news = document.createDocumentFragment();
+    dosNew(news, d.new); dos.box.firstChild.replaceWith(head); there.querySelector(":scope > .dos-new")?.remove(); there.prepend(news); dosMapOld();
+    return;
+  }
+  dos.box.replaceChildren(head, box);
   if (dos.view === "advice") { recDraw(box, d); return; }
   dosNew(box, d.new);
-  if (n.length || sure || d.report.tasks.length) { if (dos.view === "map") dosMap(box, d.dossier); else if (dos.view === "platforms") dosWhere(box, d.platforms); else dosReport(box, d.report); }
+  if (n.length || sure || d.report.tasks.length) { if (dos.view === "map") dosMap(box); else if (dos.view === "platforms") dosWhere(box, d.platforms); else dosReport(box, d.report); }
   if (!box.childNodes.length) box.append(el("p", "Nothing here yet.", "hint"));
 }
 
@@ -157,7 +183,7 @@ function dosPlace(nodes, edges) {
   let turn = 0;
   const total = ids.reduce((s, x) => s + 2 + near[ix.get(x.id)].length, 0) || 1, angle = new Map();
   for (const x of ids) { const w = 2 + near[ix.get(x.id)].length; angle.set(x.id, ((turn + w / 2) / total) * 2 * Math.PI); turn += w; }
-  nodes.forEach((x, i) => {
+  nodes.forEach((x, i) => {  // a place to start from
     const was = dos.at.get(x.id);
     if (was) { x.x = was.x; x.y = was.y; return; }
     if (x.id === "me") { x.x = 0; x.y = 0; return; }
@@ -170,15 +196,52 @@ function dosPlace(nodes, edges) {
   for (const x of nodes) dos.at.set(x.id, x);
   return ix;
 }
-function dosSettle(nodes, edges, ix, steps, held) {
-  for (let s = 0; s < steps; s++) {
-    const cool = 1 - s / steps, mx = nodes.map(() => 0), my = nodes.map(() => 0);
-    for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) {
+function dosPush(nodes, mx, my) {  // everything pushes everything else away that is nearer than 300
+  const n = nodes.length;
+  if (n <= 150) {
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
       const dx = nodes[i].x - nodes[j].x || 0.1, dy = nodes[i].y - nodes[j].y || 0.1, q = dx * dx + dy * dy;
       if (q > 90000) continue;
       const f = 2600 / Math.max(q, 60), l = Math.sqrt(q);
       mx[i] += dx / l * f; my[i] += dy / l * f; mx[j] -= dx / l * f; my[j] -= dy / l * f;
     }
+    return;
+  }
+  // many: put them in squares. A square next to yours counts circle by circle, one further away as a whole. That is nearly the same, and takes a second instead of ten
+  const size = 50, squares = new Map(), mine = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const cx = Math.floor(nodes[i].x / size), cy = Math.floor(nodes[i].y / size), k = cx * 100003 + cy;
+    let c = squares.get(k);
+    if (!c) squares.set(k, c = { cx, cy, x: 0, y: 0, all: [] });
+    c.x += nodes[i].x; c.y += nodes[i].y; c.all.push(i); mine[i] = c;
+  }
+  const list = [...squares.values()];
+  for (const c of list) { c.x /= c.all.length; c.y /= c.all.length; }
+  for (const c of list) {
+    const near = [], far = [];
+    for (const o of list) { const a = Math.abs(o.cx - c.cx), b = Math.abs(o.cy - c.cy); if (a <= 1 && b <= 1) near.push(o); else if (a <= 6 && b <= 6) far.push(o); }
+    for (const i of c.all) {
+      const x = nodes[i].x, y = nodes[i].y;
+      let fx = 0, fy = 0;
+      for (const o of near) for (const j of o.all) {
+        if (j === i) continue;
+        const dx = x - nodes[j].x || (i < j ? 0.1 : -0.1), dy = y - nodes[j].y || (i < j ? 0.1 : -0.1), q = dx * dx + dy * dy, f = 2600 / Math.max(q, 60) / Math.sqrt(q);
+        fx += dx * f; fy += dy * f;
+      }
+      for (const o of far) {
+        const dx = x - o.x, dy = y - o.y, q = dx * dx + dy * dy;
+        if (q > 90000) continue;
+        const f = 2600 * o.all.length / Math.max(q, 60) / Math.sqrt(q);
+        fx += dx * f; fy += dy * f;
+      }
+      mx[i] += fx; my[i] += fy;
+    }
+  }
+}
+function dosSettle(nodes, edges, ix, steps, held) {
+  for (let s = 0; s < steps; s++) {
+    const cool = 1 - s / steps, mx = new Float64Array(nodes.length), my = new Float64Array(nodes.length);
+    dosPush(nodes, mx, my);
     for (const e of edges) {
       const a = ix.get(e.a), b = ix.get(e.b), dx = nodes[b].x - nodes[a].x, dy = nodes[b].y - nodes[a].y, l = Math.hypot(dx, dy) || 1, f = (l - (e.a === "me" ? 140 : 85)) * (e.why ? 0.02 : 0.06);
       mx[a] += dx / l * f; my[a] += dy / l * f; mx[b] -= dx / l * f; my[b] -= dy / l * f;
@@ -190,15 +253,41 @@ function dosSettle(nodes, edges, ix, steps, held) {
     });
   }
 }
-function dosMap(box, g) {
-  const bar = el("div", undefined, "chips dos-chips"), count = {};
+function dosMap(box) {  // drawn when you first look at it, and then again only when you press Refresh
+  if (dos.map) { box.append(dos.map.el); dosMapOld(); return; }
+  const m = dos.map = { el: el("div", undefined, "dos-mapbox"), g: null };
+  m.el.append(el("p", "Drawing the map…", "hint")); box.append(m.el);
+  if (tab === "dossier") dosOpen();
+}
+function dosOpen() {  // you are looking at the dossier now
+  const m = dos.map;
+  if (dos.view !== "map" || !m || m.g || m.wait) return;
+  m.wait = setTimeout(() => { m.wait = 0; if (dos.map === m && !m.g) { m.g = dos.d.dossier; dosMapDraw(); } }, 30);  // the page itself is painted first
+}
+const dosSame = (a, b) => a === b || JSON.stringify([a.nodes, a.edges]) === JSON.stringify([b.nodes, b.edges]);
+function dosMapOld() {  // something changed since it was drawn: say so at the button
+  const m = dos.map, old = !!m?.g && !dosSame(m.g, dos.d.dossier);
+  m?.fresh?.classList.toggle("main", old);
+  if (m?.note) m.note.textContent = old ? "Something changed since this map was drawn" : "";
+}
+async function dosMapFresh() {
+  const m = dos.map;
+  m.fresh.disabled = true; m.note.textContent = "Refreshing…";
+  try { await dosFresh(); if (dos.map !== m) return; m.g = dos.d.dossier; dosMapDraw(); }
+  catch (e) { m.fresh.disabled = false; dosMapOld(); await question({ title: "Not refreshed", text: e.message, ok: "OK" }); }
+}
+function dosMapDraw() {
+  const m = dos.map, g = m.g, box = document.createDocumentFragment(), bar = el("div", undefined, "chips dos-chips"), count = {};
   for (const x of g.nodes) count[x.kind] = (count[x.kind] || 0) + 1;
   for (const [k, name] of Object.entries(DOS_KINDS)) {
     if (!count[k]) continue;
-    const b = btn(`${name} ${count[k]}`, () => { if (dos.off.has(k)) dos.off.delete(k); else dos.off.add(k); dosDraw(); }, "chip k-" + k);
+    const b = btn(`${name} ${count[k]}`, () => { if (dos.off.has(k)) dos.off.delete(k); else dos.off.add(k); dosMapDraw(); }, "chip k-" + k);
     b.setAttribute("aria-pressed", String(!dos.off.has(k))); b.title = dos.off.has(k) ? "Show" : "Hide"; bar.append(b);
   }
-  const only = btn("Only correct", () => { dos.sure = !dos.sure; dosDraw(); }, "chip"); only.setAttribute("aria-pressed", String(dos.sure)); bar.append(only);
+  const only = btn("Only correct", () => { dos.sure = !dos.sure; dosMapDraw(); }, "chip"); only.setAttribute("aria-pressed", String(dos.sure)); bar.append(only);
+  const turn = el("div", undefined, "inc-bar dos-fresh");
+  m.fresh = incSmall("Refresh", dosMapFresh); m.fresh.title = "Draw the map again with everything you marked and found since"; m.note = el("span", "", "hint"); m.note.setAttribute("role", "status");
+  turn.append(m.fresh, m.note);
   let nodes = g.nodes.filter((x) => !dos.off.has(x.kind) && (!dos.sure || x.mark === "me")).map((x) => ({ ...x }));
   const has = new Set(nodes.map((x) => x.id)), edges = g.edges.filter((e) => has.has(e.a) && has.has(e.b));
   const ix = dosPlace(nodes, edges), names = new Map(nodes.map((x) => [x.id, x]));
@@ -268,8 +357,9 @@ function dosMap(box, g) {
   for (const [t, name, fn] of [["+", "Zoom in", () => zoom(0.75)], ["−", "Zoom out", () => zoom(1.33)], ["⤢", "Show everything", () => { view = [...all]; zoom(1); }]]) { const b = btn(t, fn, "small"); b.title = name; b.setAttribute("aria-label", name); tools.append(b); }
   const frame = el("div", undefined, "dos-frame"), grid = el("div", undefined, "dos-grid");
   frame.append(svg, tools); grid.append(frame, side);
-  box.append(bar, grid);
+  box.append(turn, bar, grid);
   if (g.more) box.append(el("p", `${g.more} more findings are not drawn. Mark the false ones to make room.`, "hint inc-src"));
+  m.el.replaceChildren(box); dosMapOld();
   pick(dos.pick);
 }
 function dosSide(side, x, near, names, pick, g) {
@@ -303,7 +393,7 @@ const INC_FOUND = { password: 1, username: 1, address: 1, stealer: 1, google: 1,
 
 // ---------- the platforms: where the accounts are, by type
 function dosPlatforms(type) {  // from the statistics, with one type open
-  if (type) { dos.types.add(type); dos.sure = false; dos.only.clear(); }
+  if (type) { dos.types.add(type); dos.sure = false; dos.only.clear(); dos.by = { users: "", emails: "" }; }
   dos.view = "platforms"; dosDraw(); go("dossier");
 }
 const DOS_ONLY = {  // the filters of the platforms: name, which accounts, what it says when you point at it
@@ -318,11 +408,24 @@ function dosWhere(box, w) {
     const n = all.filter(is).length, b = btn(name + (n ? " " + incNum(n) : ""), () => { if (!dos.only.delete(k)) dos.only.add(k); dosDraw(); }, "chip");
     b.setAttribute("aria-pressed", String(dos.only.has(k))); b.title = tip; bar.append(b);
   }
-  const fits = (f) => (!dos.sure || f.mark === "me") && (!dos.only.size || [...dos.only].some((k) => DOS_ONLY[k][1](f)));
+  const pickers = el("div", undefined, "inc-bar dos-by"), order = { users: dos.d.targets.usernames, emails: dos.d.targets.emails };
+  for (const [k, every, name] of [["users", "All usernames", "Username"], ["emails", "All emails", "Email"]]) {  // only those that have accounts, in the order of the settings
+    const n = new Map(), at = (v) => { const i = order[k].indexOf(v); return i < 0 ? 999 : i; };
+    for (const f of all) for (const v of f[k]) n.set(v, (n.get(v) || 0) + 1);
+    if (!n.has(dos.by[k])) dos.by[k] = "";
+    if (!n.size) continue;
+    const s = el("select"); s.id = "dos-by-" + k; s.setAttribute("aria-label", name); s.append(Object.assign(el("option", every), { value: "" }));
+    for (const v of [...n.keys()].sort((a, b) => at(a) - at(b) || a.localeCompare(b))) s.append(Object.assign(el("option", `${v} (${incNum(n.get(v))})`), { value: v }));
+    s.value = dos.by[k]; s.classList.toggle("on", !!dos.by[k]);
+    s.onchange = () => { dos.by[k] = s.value; dosDraw(); $(s.id)?.focus(); };
+    pickers.append(s);
+  }
+  const by = dos.by, any = by.users || by.emails;  // both chosen: accounts of either
+  const fits = (f) => (!dos.sure || f.mark === "me") && (!any || f.users.includes(by.users) || f.emails.includes(by.emails)) && (!dos.only.size || [...dos.only].some((k) => DOS_ONLY[k][1](f)));
   const types = w.types.map((k) => ({ name: k.name, rows: k.platforms.map((x) => ({ name: x.name, finds: x.finds.filter(fits) })).filter((x) => x.finds.length) })).filter((k) => k.rows.length);
   const n = types.reduce((s, k) => s + k.rows.length, 0), max = Math.max(1, ...types.map((k) => k.rows.length));
-  if (w.count) box.append(bar);
-  if (!n) { box.append(el("p", w.count ? (dos.only.size ? `No account fits this: ${[...dos.only].map((k) => DOS_ONLY[k][0]).join(" or ")}.` : "No account is marked correct yet.") : "No accounts were found yet. Run the checks of usernames and emails, or upload a mailbox under New Scan, Advanced.")); return; }
+  if (w.count) box.append(bar, ...(pickers.childNodes.length ? [pickers] : []));
+  if (!n) { box.append(el("p", w.count ? (any ? `No account of ${[by.users, by.emails].filter(Boolean).join(" or ")} fits these filters.` : dos.only.size ? `No account fits this: ${[...dos.only].map((k) => DOS_ONLY[k][0]).join(" or ")}.` : "No account is marked correct yet.") : "No accounts were found yet. Run the checks of usernames and emails, or upload a mailbox under New Scan, Advanced.")); return; }
   box.append(el("p", `Accounts on ${incNum(n)} ${n === 1 ? "platform" : "platforms"}. Profiles that turned up as pages are here too, posts and articles are not. False and removed ones are left out.`, "hint inc-src"));
   for (const k of types) {
     const x = el("details", undefined, "dos-type"), s = el("summary"), track = el("span", undefined, "track"), fill = el("span", undefined, "fill"), names = k.rows.map((y) => y.name);

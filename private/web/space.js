@@ -146,6 +146,7 @@ async function go(k) {  // the four pages of Incognito are drawn together and st
   document.querySelectorAll("#incognito > [data-view]").forEach((x) => { x.hidden = x.dataset.view !== k; });
   if (from !== k) window.scrollTo(0, 0);
   window.tocBuild?.();  // the list on the left and the room for it come and go with the page, not only once everything has loaded
+  if (k === "dossier") window.dosOpen?.();
   if (k !== "settings" && !$("incognito").childNodes.length) $("incognito").append(waiting());
   try { if (k === "settings") await showSettings(); else if (from === "settings" || incWaiting || !$("incognito").querySelector("[data-view]")) await showIncognito(); } catch (e) { say(e.message, true); }
   window.tocBuild?.();

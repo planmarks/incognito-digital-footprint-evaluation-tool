@@ -428,3 +428,17 @@ def test_platform_list_is_sound():
     assert len(hosts) == len(set(hosts)) and all(dossier._site(h) == h for h in hosts)  # none twice, and each can be matched
     assert {k for k, _ in p.TAGS} <= set(p.KNOWN)
     assert p.which("x.com", "Twitter") == ("X (Twitter)", "Social media") and p.which("a.example", "A", ["ru"]) == ("A", "Other")
+
+
+def test_a_platform_says_which_username_and_email_led_to_it(full):
+    at = {f["key"]: f for k in full.get("/api/incognito").json()["platforms"]["types"] for x in k["platforms"] for f in x["finds"]}
+    assert (at["account/https://github.com/kimo"]["users"], at["account/https://github.com/kimo"]["emails"]) == (["kimo"], [])
+    assert (at["account/https://gravatar.com/x"]["users"], at["account/https://gravatar.com/x"]["emails"]) == ([], ["kim@x.ee"])
+
+
+def test_the_other_spellings_of_an_account_are_found_among_many_marks():
+    marks = {f"account/https://site{i}.ee/kimo": "not" for i in range(300)} | {"account/https://www.shop.ee/profile/kimo": "me", "account/https://shop.ee/u/other": "me"}
+    d = {"marks": marks, "state": {}, "removed": {}, "back": {}}
+    assert inc.others(d, "account/https://shop.ee/u/kimo", ["kimo", "other"]) == []  # this spelling is not marked itself
+    d["marks"]["account/https://shop.ee/u/kimo"] = "not"
+    assert inc.others(d, "account/https://shop.ee/u/kimo", ["kimo", "other"]) == ["account/https://www.shop.ee/profile/kimo"]

@@ -7,6 +7,7 @@ import io
 import re
 import time
 from datetime import date
+from functools import lru_cache
 from urllib.parse import urlsplit
 
 from . import business as biz
@@ -79,6 +80,7 @@ def save_details(v):
 
 # ---------- findings: one flat list. key is what a mark and a task are kept under.
 
+@lru_cache(30_000)
 def _host(url):
     try:
         return (urlsplit(url).hostname or "").removeprefix("www.")
@@ -86,6 +88,7 @@ def _host(url):
         return ""
 
 
+@lru_cache(30_000)
 def _site(host):
     """'m.shop.example.ee' -> 'example.ee', to see that a leak and an account are the same company."""
     p = host.lower().split(".")
@@ -444,6 +447,7 @@ def graph(d, t=None):
                     link(a["key"], b["key"], f"same site, {host}")
     # what a public profile says: another of your details, or the address of another account
     accounts = [f for f in rows if f["kind"] == "account"]
+    at = [(g, u) for g in accounts if "/" in (u := re.sub(r"^https?://(www\.)?", "", g["url"].lower()).rstrip("/"))]
     for f in accounts:
         said = " ".join(str(v) for v in f["info"].values()).lower()
         if not said:
@@ -451,9 +455,8 @@ def graph(d, t=None):
         for i in ids.values():
             if i["id"] not in f["by"] and len(i["title"]) > 4 and re.search(rf"(?<!\w){re.escape(i['title'].lower())}(?!\w)", said):
                 link(i["id"], f["key"], f"the profile at {f['title']} says it")
-        for g in accounts:
-            u = re.sub(r"^https?://(www\.)?", "", g["url"].lower()).rstrip("/")
-            if g is not f and "/" in u and u in said:
+        for g, u in at if "/" in said else ():
+            if g is not f and u in said:
                 link(f["key"], g["key"], f"the profile at {f['title']} links to it")
     dev_nodes = _devices(d, link)  # the home network and the MAC addresses in your details
     broker_nodes = _brokers(link)  # data brokers that have your data or that you are waiting on

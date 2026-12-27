@@ -12,6 +12,7 @@ import threading
 import time
 from contextlib import contextmanager
 from contextvars import ContextVar
+from functools import lru_cache
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
 
@@ -1093,6 +1094,7 @@ def _site_key(url):
 TRACKING = re.compile(r"utm_|mtm_|(?:fbclid|gclid|gclsrc|dclid|msclkid|yclid|igshid|igsh|mc_cid|mc_eid|_ga|_gl|srsltid|ref_src)(?:=|$)", re.I)  # says where a visitor came from, not which page
 
 
+@lru_cache(30_000)  # asked for the same few thousand addresses again and again
 def spelling(key):
     """The same for every way to write one address: with or without www, https, a last slash and tracking words, or at vk.ru for vk.com. key: "account/…", or
     "page/…" or a page's address alone. In the address of a page capital letters can matter."""
@@ -1108,6 +1110,7 @@ def spelling(key):
     return kind, platforms.TWINS.get(host, host) + (said.lower() if kind == "account" else said)
 
 
+@lru_cache(30_000)
 def _host_key(url):
     """One platform, by its host alone: the same site from several tools, or under different paths, counts once."""
     return urlsplit(url.lower()).netloc.removeprefix("www.") or _site_key(url)
@@ -1141,7 +1144,8 @@ def others(d, k, users):
     if not k.startswith("account/"):
         return []
     url = k.removeprefix("account/")
-    return ["account/" + x for (_, u), urls in _same(d["marks"], users).items() if u and url in urls for x in urls if x != url]
+    near = [m for m in d["marks"] if m.startswith("account/") and _host_key(m.removeprefix("account/")) == _host_key(url)]  # only the same platform can be the same account
+    return ["account/" + x for (_, u), urls in _same(near, users).items() if u and url in urls for x in urls if x != url]
 
 
 def _usernames(users):

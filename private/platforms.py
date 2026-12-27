@@ -113,6 +113,7 @@ def breakdown(finds, site_of):
         if x["type"] == OTHER:  # found by two programs, and only one of them knows what it is
             x["type"] = kind
         x["finds"].append({"key": f["key"], "url": f["url"], "with": [b.split(":", 1)[1] for b in f["by"] if not b.startswith("name:")], "mark": f["mark"],
+                           "users": [b[5:] for b in f["by"] if b.startswith("user:")], "emails": [b[6:] for b in f["by"] if b.startswith("email:")],
                            "page": f["kind"] == "page",
                            "profile": f["kind"] == "page" or any(b.startswith("user:") for b in f["by"]) and not f.get("mail")})  # found by its username, so also kim.example.com is one
     types = {}
