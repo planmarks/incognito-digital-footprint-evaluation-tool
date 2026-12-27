@@ -351,6 +351,20 @@ def life(keys, value):
         inc._save(d)
 
 
+def absent(urls, yes):
+    """The big sites that only you can look at: you are not there, so they leave the list, or they come back."""
+    with files._lock:
+        d = inc.load()
+        there = {s["url"] for x in (d["results"].get("usernames") or {}).get("items", []) for s in x.get("by_hand", [])}
+        if not set(urls) <= there:
+            raise files.Bad("That site is not in the list any more.")
+        d["absent"] = {u: t for u, t in d["absent"].items() if u in there and u not in urls}  # nothing stays about a username you removed
+        if yes:
+            d["absent"].update({u: time.time() for u in urls})
+        inc._save(d)
+        return list(d["absent"])
+
+
 def done(key, yes):
     """A task of the report, ticked or not."""
     with files._lock:

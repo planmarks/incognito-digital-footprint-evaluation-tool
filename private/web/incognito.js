@@ -44,6 +44,28 @@ async function showIncognito() {
   incPoll(d.progress.running, d.assistant.active);
 }
 
+function incByHand(x, row) {  // big sites that no program may look at. What you say is not there leaves the list
+  const hand = el("details", undefined, "inc-more"), all = x.by_hand;
+  const draw = () => {
+    const left = all.filter((s) => !dos.d.absent.includes(s.url)), away = all.filter((s) => dos.d.absent.includes(s.url));
+    hand.replaceChildren(el("summary", left.length ? `Check ${left.length} big ${left.length === 1 ? "site" : "sites"} yourself` : incYou("You are on none of the big sites you checked yourself")));
+    for (const s of left) {
+      const no = incSmall("Not there", () => say([s.url], true, left.indexOf(s)));
+      no.title = "The page says that it does not exist: take it off this list"; no.setAttribute("aria-label", `${s.site}: not there`);
+      hand.append(row(s.site, "", incLink("Open", s.url), no));
+    }
+    if (away.length) { const back = el("p", `Not there: ${away.map((s) => s.site).join(", ")}. `, "hint"); back.append(btn("Show again", () => say(away.map((s) => s.url), false, 0), "link")); hand.append(back); }
+  };
+  const say = async (urls, absent, at) => {
+    const who = incPerson;
+    try { const r = await post(incUrl("/absent"), { urls, absent }); if (who !== incPerson) return; dos.d.absent = r.absent; } catch (e) { return question({ title: "Not saved", text: e.message, ok: "OK" }); }
+    draw();
+    const nos = [...hand.querySelectorAll(".item button")]; (nos[Math.min(at, nos.length - 1)] || hand.firstChild).focus();  // on to the next one
+  };
+  draw();
+  return hand;
+}
+
 const incShown = new Set();  // which long lists are shown whole
 const incOpen = (k) => vwTo("scan", "inc-" + k);  // open one check's findings and go there
 
@@ -620,12 +642,7 @@ function incPartBody(p, k, r, d) {
     const about = (s) => [s.old && "From an earlier deep scan", `Found by ${(s.by || []).join(", ")}`, ...Object.entries(s.info || {}).map(([k, v]) => `${k.replace(/_/g, " ")}: ${v}`)].filter(Boolean).join(" · ");
     if (found.length > 1) p.append(dosAll(found.map((s) => "account/" + s.url)));
     some(p, found.map((s) => dosRow(row(s.site, about(s), dosButtons("account/" + s.url, { life: true }), incLink("Open", s.url)), "account/" + s.url)), 8);
-    if (x.by_hand?.length) {
-      const hand = el("details", undefined, "inc-more");
-      hand.append(el("summary", `Check ${x.by_hand.length} big ${x.by_hand.length === 1 ? "site" : "sites"} yourself`));
-      for (const s of x.by_hand) hand.append(row(s.site, "", incLink("Open", s.url)));
-      p.append(hand);
-    }
+    if (x.by_hand?.length) p.append(incByHand(x, row));
   }
   if (k === "google") for (const x of items) {
     if (x.error && !x.found) { p.append(row(x.email, x.error)); continue; }

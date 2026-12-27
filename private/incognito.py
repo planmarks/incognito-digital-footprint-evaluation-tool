@@ -95,6 +95,7 @@ def load():
     d["settings"]["skip"] = {k: [str(x) for x in v] for k, v in (d["settings"].get("skip") or {}).items() if k in ("emails", "phones", "usernames") and isinstance(v, list)}
     d.setdefault("marks", {})  # page: "me", "not" or "gone" (it was about you and was taken down), as you said
     d.setdefault("state", {})  # an account you marked correct: "active" or "old" (still reachable, or not), as you said
+    d.setdefault("absent", {})  # {address at a big site you look at yourself: when you said that you are not there}
     d.setdefault("removed", {})  # {what is marked "gone": when, and what it was}
     d.setdefault("back", {})  # {what a scan found again although you marked it "gone": when}. Your mark stays; you decide
     for k, x in d["back"].items():  # scans before 2026-12-27 changed "gone" to "me" by themselves. What you did not touch since is put back
@@ -602,14 +603,14 @@ def _rest(p, key, todo, rows):
         return {"items": rows}
     have = {r[key] for r in rows}
     old = {x[key]: x for x in (load()["results"].get(p) or {}).get("items", []) if key in x}
-    _say(f"{'Stopped' if _run['stop'] else 'Time is up'}: {len(left)} of {len(todo)} left for the next scan")
+    _say(f"{'Stopped' if _run['stop'] else 'Time is up' if _until.get() else 'Not everything worked'}: {len(left)} of {len(todo)} left for the next scan")
     return {"items": rows + [old[x] for x in left if x in old and x not in have], "left": left}
 
 
 def _cut(key, todo, rows):
-    """(rows, what is left for the next scan). One that Stop cut short keeps what was found, but is not done."""
-    done = {r[key] for r in rows if not r.get("cut")}
-    return [{k: v for k, v in r.items() if k != "cut"} for r in rows], [x for x in todo if x not in done]
+    """(rows, what is left for the next scan). One that Stop cut short, or where a program failed, keeps what was found, but is not done."""
+    done = {r[key] for r in rows if not r.get("cut") and not r.get("failed")}
+    return [{k: v for k, v in r.items() if k not in ("cut", "failed")} for r in rows], [x for x in todo if x not in done]
 
 
 def _checkpoint(p, key, todo, rows):
@@ -1067,18 +1068,26 @@ def _usernames(users):
     marks = load()["marks"]
     mine = _same(marks, targets()["usernames"])
 
-    def one(u):
+    def one(u, row=None):
+        """row: what was found until now, when only the programs that failed are tried again."""
         if _run["stop"]:
-            return None
-        _step(f"Looking for the username {u} on about 30 sites")
-        try:
-            got = call("/username", {"username": u})
-        except Late:
-            return None
-        told, ran, hidden = set(), set(), dict(before.get(u, {}).get("hidden") or {})
+            return row
+        got, todo = row, row["failed"] if row else ["sherlock", "maigret"]
+        if not row:
+            _step(f"Looking for the username {u} on about 30 sites")
+            try:
+                got = call("/username", {"username": u})
+            except Late:
+                return None
+        told, ran, failed, hidden = set(), {"sherlock", "maigret"} - set(todo), [], dict((row or before.get(u, {})).get("hidden") or {})
         # an account keeps the address you know it by, whatever this scan's tools write: your marks belong to that address
         known = {**hidden, **{_host_key(s["url"]): s["url"] for s in before.get(u, {}).get("sites", []) if s.get("found") is True}, **{h: urls[-1] for (h, who), urls in mine.items() if who == u.lower()}}
         sites, checked, errors = {}, {"Built-in check": f"{len(got['sites'])} sites"}, []
+
+        def broke(tool, name, e, began, most):
+            errors.append(f"{name}: {e}")
+            if time.time() - began < most / 2 and not _run["stop"]:  # one that ran out of time would do so again
+                failed.append(tool)
 
         def add(rows_, by):
             for s in rows_:
@@ -1103,8 +1112,14 @@ def _usernames(users):
                 x["info"].update(s.get("info") or {})
                 if s.get("tags"):
                     x["tags"] = s["tags"]
-        add(got["sites"], "Built-in check")
-        for s in before.get(u, {}).get("sites", []):  # keep what earlier scans found, and anything you judged, so nothing you confirmed is lost
+        if row:
+            sites, checked = {_host_key(s["url"]): s for s in row["sites"]}, dict(row["checked"])
+            known.update({k: s["url"] for k, s in sites.items()})
+            told.update(k for k, s in sites.items() if s["found"] is True and not s.get("old"))
+            errors += [e for e in row["errors"] if e.split(":")[0].lower() not in todo]
+        else:
+            add(got["sites"], "Built-in check")
+        for s in [] if row else before.get(u, {}).get("sites", []):  # keep what earlier scans found, and anything you judged, so nothing you confirmed is lost
             k = _host_key(s["url"])
             s = {**s, "url": known.get(k, s["url"])}
             mk = marks.get("account/" + s["url"], "")
@@ -1117,9 +1132,10 @@ def _usernames(users):
                 sites[k] = {**s, "old": True}
                 if s.get("found") is True:
                     _found(s["url"], "Account found", s["site"], u, url=s["url"], again=True)
-        if u in before:
+        if u in before and not row:
             checked = {**{k: v if "earlier" in v else v + ", earlier" for k, v in before[u].get("checked", {}).items()}, **checked}
-        if use.get("sherlock") and have.get("sherlock"):
+        began = time.time()
+        if use.get("sherlock") and have.get("sherlock") and "sherlock" in todo:
             # trim Sherlock only when Maigret truly sweeps its whole catalogue; on top-500, the overlap map would skip sites Maigret never checked
             trim = bool(use.get("maigret_all") and have.get("maigret"))
             _step(f"Looking for the username {u} with Sherlock ({'the sites Maigret does not cover' if trim else 'about 400 sites'})")
@@ -1129,39 +1145,58 @@ def _usernames(users):
                 checked["Sherlock"] = f"{r['checked']} sites"
                 ran.add("sherlock")
             except files.Bad as e:
-                errors.append(f"Sherlock: {e}")
-        if use.get("maigret") and have.get("maigret") and not _run["stop"]:
+                broke("sherlock", "Sherlock", e, began, 960)
+        began = time.time()
+        if use.get("maigret") and have.get("maigret") and "maigret" in todo and not _run["stop"]:
             full = bool(use.get("maigret_all"))
             n = "over 10,000" if full else "500"
             _step(f"Looking for the username {u} with Maigret ({n} sites, this can take a while)")
             try:
                 r = call("/maigret", {"username": u, "all": full}, 3660 if full else 1860)
                 add(r["sites"], "Maigret")
-                checked["Maigret"] = f"{n} sites"
+                checked["Maigret"] = f"{n} sites" + (f" without {r['skipped']:,} that did not answer the last times" if r.get("skipped") else "")
                 ran.add("maigret")
             except files.Bad as e:
-                errors.append(f"Maigret: {e}")
+                broke("maigret", "Maigret", e, began, 3660 if full else 1860)
         _step("", 1)
         if _run["stop"] and not quick and any(use.get(t) and have.get(t) and t not in ran for t in ("sherlock", "maigret")):  # you stopped it before every tool was done
             return {"username": u, "sites": list(sites.values()), "by_hand": got["by_hand"], "checked": checked, "errors": [], "hidden": hidden, "cut": True}
-        return {"username": u, "sites": list(sites.values()), "by_hand": got["by_hand"], "checked": checked, "errors": errors, "hidden": hidden}
+        return {"username": u, "sites": list(sites.values()), "by_hand": got["by_hand"], "checked": checked, "errors": errors, "hidden": hidden, **({"failed": failed} if failed else {})}
     if quick:  # three at a time
         with ThreadPoolExecutor(3) as pool:
             rows = list(pool.map(lambda job: job[0].run(one, job[1]), [(copy_context(), u) for u in users]))
     else:
-        rows = []
-        for i, u in enumerate(users, 1):
-            began = time.time()
+        rows, bad = [None] * len(users), 0
+
+        def turn(i, again=False):
+            nonlocal bad
+            u, began = users[i], time.time()
             if not _run["stop"]:
-                scanlog.at(f"username {i} of {len(users)}")
+                scanlog.at(f"username {i + 1} of {len(users)}" + (", again" if again else ""))
             try:
-                rows.append(one(u))
+                rows[i], bad = one(u, rows[i]), 0
             except Exception as e:
-                log.add("problem", f"Username {i} of {len(users)} ({u}) ended the check of all usernames after {time.time() - began:.0f} s, {len(users) - i} were not reached: {type(e).__name__}: {e}", True)
-                raise
+                bad += 1
+                if not isinstance(e, files.Bad) or (bad > 1 and not again and not _run["stop"]):  # two in a row: it is not about this username
+                    log.add("problem", f"Username {i + 1} of {len(users)} ({u}) ended the check of all usernames after {time.time() - began:.0f} s, {len(users) - i - 1 if not again else 0} were not reached: {type(e).__name__}: {e}", True)
+                    raise
+                if not _run["stop"]:
+                    _step("", 1)
+                    log.add("problem", f"Username {i + 1} of {len(users)} ({u}) could not be checked: {e}", True)
+                    if again:
+                        with _lock:
+                            _run["errors"].append(f"{PARTS['usernames']}: {u} could not be checked and comes first in the next scan. {e}")
             _checkpoint("usernames", "username", users, rows)  # keep each finished username, in case a long scan is cut short
-            scanlog.username(i, len(users), u, rows[-1], time.time() - began, before.get(u, {}))
-        done = sum(1 for r in rows if r and not r.get("cut"))
+            scanlog.username(i + 1, len(users), u, rows[i], time.time() - began, before.get(u, {}), again)
+        for i in range(len(users)):
+            turn(i)
+        once_more = [i for i, r in enumerate(rows) if not r or r.get("failed")]
+        if once_more and not _run["stop"]:
+            log.add("scan", f"Usernames: {len(once_more)} of {len(users)} did not work completely and {'is' if len(once_more) == 1 else 'are'} tried once more")
+            _more(len(once_more))
+            for i in once_more:
+                turn(i, True)
+        done = sum(1 for r in rows if r and not r.get("cut") and not r.get("failed"))
         log.add("scan", f"Usernames: {done} of {len(users)} done" + (f", {len(users) - done} left for the next scan" if done < len(users) else ""))
     return _rest("usernames", "username", users, [r for r in rows if r])
 

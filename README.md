@@ -140,7 +140,7 @@ When you first open Incognito, a short **guided setup** helps you fill in the ba
 - **Deep Scan** — every check with every tool, to its full extent. Can take hours.
 - **Stop** ends a running scan at any time; whatever was found is kept.
 
-A scan keeps running even if you close the browser. A long Deep Scan (many usernames, or Maigret set to all 10,000+ sites in Settings) is meant to run overnight: it saves each username and email as it finishes, so Stopping it — or a crash or power cut — keeps what is done and picks up the rest on the next scan. While a scan runs, Incognito keeps the computer from going to sleep on its own; closing the lid of a laptop still can. If that does not work on your computer, the installer and **Settings → System** say so: then turn off automatic sleep before an overnight scan.
+A scan keeps running even if you close the browser. A long Deep Scan (many usernames, or Maigret set to all 10,000+ sites in Settings) is meant to run overnight: it saves each username and email as it finishes, so Stopping it — or a crash or power cut — keeps what is done and picks up the rest on the next scan. If a program fails for one username, that username gets a second try at the end. Maigret leaves out sites that gave no answer at all in three searches in a row, and tries them again after two weeks. While a scan runs, Incognito keeps the computer from going to sleep on its own; closing the lid of a laptop still can. If that does not work on your computer, the installer and **Settings → System** say so: then turn off automatic sleep before an overnight scan.
 
 If a paid search service runs out of credits or refuses to search, the next one you have a key for takes over, then DuckDuckGo. The results say so.
 

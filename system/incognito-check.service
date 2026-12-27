@@ -42,6 +42,8 @@ RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
 MemoryMax=1500M
+# when the memory runs out only the program that used it is ended, not this helper with it: the scan goes on and tries that part again
+OOMPolicy=continue
 TasksMax=256
 
 [Install]

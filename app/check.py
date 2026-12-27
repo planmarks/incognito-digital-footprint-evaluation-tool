@@ -442,7 +442,7 @@ def _answers(folder):
     try:
         x = json.loads((Path(folder) / "progress.json").read_text(encoding="utf-8"))
         most = lambda d: ", ".join(f"{'username not allowed there' if k == 'illegal' else k} {v:,}" for k, v in d.items())  # noqa: E731
-        return (f"{x['done']:,} of {x['all']:,} sites checked: {x['found']:,} found, {x['absent']:,} not there, {x['unsure']:,} without a clear answer" + (f" ({most(x['why'])})" if x["why"] else "")
+        return (f"{x['done']:,} of {x['all']:,} sites checked" + (f" ({x['skipped']:,} more left out, they gave no answer the last times)" if x.get("skipped") else "") + f": {x['found']:,} found, {x['absent']:,} not there, {x['unsure']:,} without a clear answer" + (f" ({most(x['why'])})" if x["why"] else "")
                 + (f", refusals by number: {', '.join(f'{k} x {v:,}' for k, v in x['http'].items())}" if x["http"] else "") + (f", memory {x['mb']:,} MB" if x.get("mb") else ""))
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return ""
@@ -604,6 +604,10 @@ def maigret(b: Tool):
         if not f.is_file():
             raise HTTPException(502, "Maigret did not finish." + (" " + log.strip().splitlines()[-1][:200] if log.strip() else ""))
         data = json.loads(f.read_text(encoding="utf-8"))
+        try:
+            away = int(json.loads((Path(d) / "progress.json").read_text(encoding="utf-8"))["skipped"])
+        except (OSError, ValueError, KeyError, TypeError):
+            away = 0
     sites = []
     for name, r in data.items() if isinstance(data, dict) else []:
         st = (r.get("status") or {}) if isinstance(r, dict) else {}
@@ -613,7 +617,7 @@ def maigret(b: Tool):
         info = {k: _short(v) for k, v in list(ids.items())[:12] if not k.startswith("_") and v not in (None, "")} if isinstance(ids, dict) else {}
         tags = [t[:30] for t in st.get("tags") or [] if isinstance(t, str)][:10] if isinstance(st.get("tags"), list) else []  # what type of site it is
         sites.append({"site": _short(name)[:100], "url": str(st.get("url") or r.get("url_user") or "")[:500], "found": True, "info": info, **({"tags": tags} if tags else {})})
-    return {"sites": [s for s in sites if s["url"].startswith("http")]}
+    return {"sites": [s for s in sites if s["url"].startswith("http")], "skipped": away}
 
 
 # ---------- newsletters

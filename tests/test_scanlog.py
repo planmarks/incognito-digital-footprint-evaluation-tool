@@ -87,16 +87,138 @@ def test_who_stopped_it(c, said, monkeypatch):  # noqa: F811
     assert c.post("/api/incognito/stop", json={}).status_code == 200  # a page from before
 
 
-def test_one_username_that_ends_the_rest(c, said, monkeypatch):  # noqa: F811
+def items():
+    r = inc.load()["results"]["usernames"]
+    return {x["username"]: x for x in r["items"]}, r.get("left", [])
+
+
+def test_what_failed_is_tried_again_at_the_end(c, said, monkeypatch):  # noqa: F811
     me(c, usernames=["one", "two", "three"], social={})
+    asked = []
 
     def username(u):
+        asked.append(("built-in", u))
+        if u == "three" and asked.count(("built-in", u)) == 1:
+            raise inc.files.Bad("The check failed.")
+        return {"sites": [{"site": "GitHub", "url": f"https://github.com/{u}", "found": True}], "by_hand": []}
+
+    def maigret(u):
+        asked.append(("maigret", u))
+        if u == "one" and asked.count(("maigret", u)) == 1:
+            raise inc.files.Bad("Maigret did not finish. it was ended because the memory of the online helper ran out")
+        return {"sites": [{"site": "Vimeo", "url": f"https://vimeo.com/{u}", "found": True}], "skipped": 2900}
+    helper(monkeypatch, maigret, username)
+    scan()
+    assert asked == [("built-in", "one"), ("maigret", "one"), ("built-in", "two"), ("maigret", "two"), ("built-in", "three"), ("maigret", "one"), ("built-in", "three"), ("maigret", "three")]
+    rows, left = items()
+    assert not left and set(rows) == {"one", "two", "three"} and all({s["site"] for s in x["sites"]} == {"GitHub", "Vimeo"} and not x["errors"] and not any(s.get("old") for s in x["sites"]) and "failed" not in x for x in rows.values())
+    assert rows["one"]["checked"]["Maigret"] == "500 sites without 2,900 that did not answer the last times"
+    t = said()
+    assert "Usernames: 2 of 3 did not work completely and are tried once more" in t and "Usernames: 3 of 3 done" in t
+    assert any(x.startswith("Username 1 of 3 (one) is not complete") for x in t) and any(x.startswith("Username 1 of 3 (one, second try) is done") for x in t)
+    p = inc.progress()
+    assert p["done"] == p["total"] and not p["errors"]
+
+
+def test_what_fails_twice_comes_first_next_time(c, said, monkeypatch):  # noqa: F811
+    me(c, usernames=["one", "two", "three"], social={})
+
+    def maigret(u):
         if u == "two":
+            raise inc.files.Bad("Maigret did not finish.")
+        return {"sites": []}
+    helper(monkeypatch, maigret)
+    scan()
+    rows, left = items()
+    assert left == ["two"] and rows["two"]["errors"] == ["Maigret: Maigret did not finish."] and rows["two"]["sites"] and len(rows) == 3
+    assert "Usernames: 2 of 3 done, 1 left for the next scan" in said() and inc._due("usernames", ["one", "two", "three"])[0] == "two"
+
+
+def test_stop_during_the_second_try(c, said, monkeypatch):  # noqa: F811
+    me(c, usernames=["one", "two"], social={})
+    n = []
+
+    def maigret(u):
+        n.append(u)
+        if len(n) == 3:
+            inc.stop()
+        if u == "one":
+            raise inc.files.Bad("It did not finish.")
+        return {"sites": []}
+    helper(monkeypatch, maigret)
+    scan()
+    rows, left = items()
+    assert n == ["one", "two", "one"] and left == ["one"] and rows["one"]["sites"] and set(rows) == {"one", "two"}
+
+
+def test_two_in_a_row_end_the_check(c, said, monkeypatch):  # noqa: F811
+    me(c, usernames=["one", "two", "three", "four"], social={})
+
+    def username(u):
+        if u != "one":
             raise inc.files.Bad("The check failed.")
         return {"sites": [], "by_hand": []}
     helper(monkeypatch, username=username)
     scan()
-    assert any("Username 2 of 3 (two) ended the check of all usernames" in x and "1 were not reached: Bad: The check failed." in x for x in said())
+    assert any("Username 3 of 4 (three) ended the check of all usernames" in x and "1 were not reached: Bad: The check failed." in x for x in said())
+    assert items()[1] == ["two", "three", "four"]
+
+
+def test_big_sites_you_are_not_on(c, clean):  # noqa: F811
+    me(c, usernames=["one"], social={})
+    with inc.files._lock:
+        d = inc.load()
+        d["results"]["usernames"] = {"time": 5, "items": [{"username": "one", "sites": [], "by_hand": [{"site": "X", "url": "https://x.com/one"}, {"site": "TikTok", "url": "https://www.tiktok.com/@one"}]}]}
+        inc._save(d)
+    say = lambda urls, yes=True: c.post("/api/incognito/absent", json={"urls": urls, "absent": yes})  # noqa: E731
+    assert say(["https://x.com/one"]).json() == {"absent": ["https://x.com/one"]}
+    assert say(["https://www.tiktok.com/@one"]).status_code == 200
+    got = c.get("/api/incognito").json()
+    assert got["absent"] == ["https://x.com/one", "https://www.tiktok.com/@one"] and not got["marks"]  # not a judgement about an account
+    assert say(["https://evil.example/one"]).status_code == 400
+    assert say(["https://x.com/one"], False).json() == {"absent": ["https://www.tiktok.com/@one"]}
+    with inc.files._lock:
+        d = inc.load()
+        d["results"]["usernames"]["items"][0]["by_hand"].pop()
+        inc._save(d)
+    assert say(["https://x.com/one"]).json() == {"absent": ["https://x.com/one"]}  # nothing stays about what is gone
+
+
+def test_dead_sites_are_left_out_for_a_while(tmp_path, monkeypatch):
+    monkeypatch.setattr(maigretlog, "SILENT", str(tmp_path / ".maigret" / "silent.json"))
+    seen, dead, day = [], {"dead"}, [1_800_000_000.0]
+    monkeypatch.setattr(maigretlog, "time", NS(time=lambda: day[0]))
+
+    async def search(*, site_dict, output_container):
+        seen.append(set(site_dict))
+        for k in site_dict:
+            name, http = ("UNKNOWN", 0) if k in dead else ("UNKNOWN", 403) if k == "refuses" else ("ILLEGAL", "") if k == "picky" else ("AVAILABLE", 404)
+            output_container[k] = {"status": NS(status=NS(name=name), error=None), "http_status": http}
+        return output_container
+    every = [*"abcdefgh", "dead", "refuses", "picky"]
+
+    def go():
+        asyncio.run(maigretlog.follow(search, str(tmp_path / "progress.json"), 9)(site_dict=dict.fromkeys(every), output_container={}))
+    for _ in range(3):
+        go()
+    assert all(s == set(every) for s in seen)
+    go()
+    assert seen[-1] == set(every) - {"dead"} and json.loads((tmp_path / "progress.json").read_text())["skipped"] == 1
+    assert "10 of 10 sites checked (1 more left out, they gave no answer the last times)" in check._answers(tmp_path)
+    day[0] += 15 * 86400
+    go()
+    go()
+    assert "dead" in seen[-2] and "dead" not in seen[-1]  # tried again, still silent
+    day[0] += 15 * 86400
+    dead.clear()
+    go()
+    assert maigretlog.silent() == {}  # it is back
+    dead.update("abcdef")
+    go()
+    assert maigretlog.silent() == {}  # so many at once: the internet here was gone
+    (tmp_path / ".maigret" / "silent.json").write_text("[broken")
+    go()
+    assert seen[-1] == set(every)
 
 
 @pytest.mark.parametrize("told, boot, why", [(True, "a", "an update or a restart"), (True, "b", "restarted or turned off"), (False, "b", "without warning, for example a power cut"), (False, "a", "crashed, ran out of memory")])
@@ -175,7 +297,8 @@ def test_a_note_never_stops_a_scan(c, said, monkeypatch):  # noqa: F811
     assert "Usernames: 1 of 1 done" in said()
 
 
-def test_maigret_is_counted_and_unchanged(tmp_path):
+def test_maigret_is_counted_and_unchanged(tmp_path, monkeypatch):
+    monkeypatch.setattr(maigretlog, "SILENT", str(tmp_path / "home" / "silent.json"))
     def site(name, error="", http=200):
         return {"status": NS(status=NS(name=name), error=NS(type=error) if error else None), "http_status": http}
     all_ = {"a": site("CLAIMED"), "b": site("AVAILABLE", http=404), "c": site("UNKNOWN", "Request timeout", 0), "d": site("UNKNOWN", "Rate limited", 429), "e": site("ILLEGAL")}
@@ -190,7 +313,7 @@ def test_maigret_is_counted_and_unchanged(tmp_path):
     got = asyncio.run(maigretlog.follow(search, str(p), 0.01)(site_dict=dict.fromkeys("abcdefg"), output_container={}))
     assert got == all_
     assert {k: v for k, v in json.loads(p.read_text()).items() if k not in ("seconds", "mb")} == {
-        "all": 7, "done": 5, "found": 1, "absent": 1, "unsure": 3, "why": {"Request timeout": 1, "Rate limited": 1, "illegal": 1}, "http": {"429": 1}}
+        "all": 7, "skipped": 0, "done": 5, "found": 1, "absent": 1, "unsure": 3, "why": {"Request timeout": 1, "Rate limited": 1, "illegal": 1}, "http": {"429": 1}}
     assert check._answers(tmp_path).startswith("5 of 7 sites checked: 1 found, 1 not there, 3 without a clear answer (Request timeout 1, Rate limited 1, username not allowed there 1), refusals by number: 429 x 1")
     p.write_text("[1]")
     assert check._answers(tmp_path) == "" == check._answers(tmp_path / "none")
