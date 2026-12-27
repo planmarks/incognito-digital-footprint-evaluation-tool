@@ -30,7 +30,9 @@ function vwTop(d, k) {
   row.append(vwCard(d), vwCounts(d)); head.append(row, ...(k === "scan" ? [vwScope(d)] : []), ...vwNeeds(d));
   return head;
 }
-const VW_KINDS = ["emails", "usernames", "passwords", "phones"];
+const VW_KINDS = [["emails", "Emails", "Leaks, infected computers, Google accounts and platforms that know your emails"], ["usernames", "Usernames", "Accounts with your usernames"], ["passwords", "Passwords", "Only for you, from the password vault"],
+  ["phones", "Phone numbers", "Searched for among the pages that mention you (deep scan)"], ["domains", "Domains", "Other websites that write about your domains, searched for among the pages (deep scan)"],
+  ["plates", "Number plates", "Searched for among the pages that mention you (deep scan)"], ["pages", "Pages", "Pages, news and podcasts that mention you (deep scan)"], ["copies", "Old copies", "Copies of removed pages in the Internet Archive (deep scan)"]];
 let vwSaved = Promise.resolve();  // changes under "Look for" are saved one by one; a scan waits for them
 async function vwFresh() {  // everything about this person, never from before a click that was still being saved
   for (;;) {
@@ -41,19 +43,25 @@ async function vwFresh() {  // everything about this person, never from before a
   }
 }
 function vwScope(d) {  // New Scan: which kinds of detail the next scan looks for. Switched-off kinds are skipped and keep their last results
-  const wrap = el("div", undefined, "scan-scope chips"), chips = {}; let kept = d.settings.scope; wrap.append(el("span", "Look for", "scope-lab"));
-  for (const [k, label, tip] of [["emails", "Emails", ""], ["usernames", "Usernames", ""], ["passwords", "Passwords", "Only for you, from the password vault"], ["phones", "Phone numbers", "Searched for among the pages that mention you (deep scan)"]]) {
+  const wrap = el("div", undefined, "scan-scope chips"), chips = {}, note = el("span", undefined, "hint scope-note"); let kept = d.settings.scope; wrap.append(el("span", "Look for", "scope-lab"));
+  note.setAttribute("role", "status");
+  for (const [k, label, tip] of VW_KINDS) {
+    if (k === "plates" && !d.targets.plates.length) continue;  // few people have saved one
     const b = btn(label, () => {
-      show(VW_KINDS.filter((x) => (x === k) !== d.settings.scope.includes(x)));  // at once, so that the next click builds on this one
+      show(VW_KINDS.map(([x]) => x).filter((x) => (x === k) !== d.settings.scope.includes(x)));  // at once, so that the next click builds on this one
       vwSaved = vwSaved.then(async () => {
         const scope = d.settings.scope;
-        try { await post("/api/incognito/settings", { auto: d.settings.auto, scope }); kept = scope; } catch (e) { show(kept); question({ title: "Not saved", text: e.message, ok: "OK" }); }
+        try { await post("/api/incognito/settings", { scope }); kept = scope; } catch (e) { show(kept); question({ title: "Not saved", text: e.message, ok: "OK" }); }
       });
     }, "chip");
-    if (tip) b.title = tip; chips[k] = b; wrap.append(b);
+    b.title = incYou(tip); chips[k] = b; wrap.append(b);
   }
-  const show = (scope) => { d.settings.scope = scope; for (const k in chips) chips[k].setAttribute("aria-pressed", String(scope.includes(k))); };
-  show(kept);
+  const show = (scope) => {
+    d.settings.scope = scope; for (const k in chips) chips[k].setAttribute("aria-pressed", String(scope.includes(k)));
+    const lost = scope.includes("pages") ? [] : ["phones", "domains", "plates"].filter((k) => chips[k] && scope.includes(k)).map((k) => chips[k].textContent);  // these are only words to search pages with
+    note.textContent = lost.length ? `${lost.join(" and ")} are searched for among pages, so turn on Pages too.` : "";
+  };
+  wrap.append(note); show(kept);
   return wrap;
 }
 function vwCard(d) {
@@ -107,7 +115,7 @@ async function vwPick(d, kind, label) {  // choose which exact emails, phones or
     return () => rows.filter(([, cb]) => !cb.checked).map(([v]) => v);
   }, async (read) => {
     const next = { ...(d.settings.skip || {}), [kind]: read() };
-    await post("/api/incognito/settings", { auto: d.settings.auto, skip: next });
+    await post(incUrl("/settings"), { skip: next });
     d.settings.skip = next; document.querySelectorAll("#incognito .who-counts").forEach((x) => x.replaceWith(vwCounts(d)));
     return true;
   });
@@ -135,14 +143,17 @@ async function vwScan(depth) {
   if (tab !== "scan") go("scan");
   incStarted(g);
 }
-async function vwAdvanced() {  // mailboxes, read in this browser
-  const done = await openForm("Advanced", "Done", (box) => {
+async function vwAdvanced() {  // mailboxes, read in this browser, and how the scans are done
+  let sets, touched = false;
+  const done = await openForm("Advanced", "Done", (box, dirty) => {
     box.append(el("h3", "Mailboxes"), el("p", incYou("Old mail knows which websites you have an account at, which usernames you had, and which newsletters you are in. Choose one or more mailbox files. They are read here, in this browser."), "hint"));
     const bar = el("div", undefined, "inc-bar"); bar.append(...mbxPick("Upload mailboxes")); box.append(bar, mbxStatus(), ...mbxBoxes(dos.d.results.mailbox), mbxHow(!dos.d.results.mailbox));
     if (!incPerson && dos.d.claude) cldSetup(box);
-    box.append(el("h3", "How the scans work"), el("p", "Which tools are used, the words that tell pages about you from pages about others, and your own keys are in Settings.", "hint"), btn("Open the scan settings", () => { $("form").close(); openSettings("checks"); }, "small"));
+    sets = incSettingsTab(dos.d, () => { touched = true; $("form-ok").textContent = "Save"; dirty(); });
+    box.append(el("h3", "How the scans work"), sets);
     return () => null;
-  }, async () => true);
+  }, async () => { if (touched) await sets.save(); return true; });
+  if (done && touched) await showIncognito();
   if (done && mbx.note && !mbx.busy) { mbx.note = ""; mbxTell(""); }
 }
 

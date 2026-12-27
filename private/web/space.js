@@ -159,7 +159,7 @@ function skPage(k) {  // a page of Incognito, about as large as it will be
   const who = () => skBox("sk-who", skBox("who-card", sk("75%", 22), sk("60%", 16), sk("45%", 16)), skBox("who-counts", ...skMany(4, (i) => sk([130, 165, 120, 150][i], 50, "round"))));
   const tiles = () => skBox("sk-tiles", ...skMany(4, () => skBox("panel sk-tile", sk("55%", 16), sk(80, 54), sk("80%", 13), sk("65%", 13))));
   const live = () => skBox("panel sk-live", sk(170, 22), sk("40%", 14), sk("100%", 8), skRows(4));
-  const body = { dashboard: () => [who(), el("hr"), tiles(), tiles()], scan: () => [who(), skBox("sk-pills sk-kinds", ...[80, 88, 112, 112, 134].map((w) => sk(w, 30, "round"))), live(), tiles(), tiles(), ...folds(5)], tools: () => folds(6),
+  const body = { dashboard: () => [who(), el("hr"), tiles(), tiles()], scan: () => [who(), skBox("sk-pills sk-kinds", ...[80, 88, 112, 112, 134, 97, 77, 112].map((w) => sk(w, 30, "round"))), live(), tiles(), tiles(), ...folds(5)], tools: () => folds(6),
     dossier: () => [skBox("dos", skBox("panel", dos.view === "map" ? skMap() : skRows(8)))] }[k]();
   return [head, skWait(...body)];
 }

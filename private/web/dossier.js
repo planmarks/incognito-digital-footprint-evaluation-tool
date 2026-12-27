@@ -1,7 +1,7 @@
 "use strict";
 // Incognito's dossier: a map of how a person's details, accounts, leaks and pages hang together, the report of what to do,
 // and the buttons that say if a finding is correct. Loaded after incognito.js and uses its helpers. Names start with dos.
-const dos = { view: "map", sure: false, off: new Set(), pick: "", at: new Map(), who: null, d: null, box: null, types: new Set(), sites: new Set(), only: new Set(), by: { users: "", emails: "" }, map: null, list: null, saved: 0, n: 0, turn: 0, shown: 0, held: false };
+const dos = { view: "map", sure: false, off: new Set(), pick: "", at: new Map(), who: null, d: null, box: null, types: new Set(), sites: new Set(), only: new Set(), by: { users: "", emails: "" }, find: "", map: null, list: null, saved: 0, n: 0, turn: 0, shown: 0, held: false };
 addEventListener("pointerdown", () => { dos.held = true; }, true);  // nothing is drawn anew under a click that is on its way
 for (const k of ["pointerup", "pointercancel", "blur"]) addEventListener(k, (ev) => { if (k !== "blur" || ev.target === window) setTimeout(() => { dos.held = false; }, 0); }, true);
 const DOS_KINDS = { name: "Names", email: "Emails", user: "Usernames", phone: "Phones", domain: "Domains", plate: "Number plates", stealer: "Infected computers", password: "Leaked passwords", google: "Google", leak: "Leaks", username: "Usernames found", address: "Emails found", account: "Accounts", sender: "Mail senders", page: "Pages", home: "Home network", device: "Device", broker: "Data broker" };
@@ -131,7 +131,7 @@ function dosAll(keys) {  // for a whole username or email at once
 // ---------- the panel
 function dosPanel(d) {
   dos.d = d;
-  if (dos.who !== incPerson) { dos.who = incPerson; dos.pick = ""; dos.at.clear(); dos.map = null; dos.by = { users: "", emails: "" }; }
+  if (dos.who !== incPerson) { dos.who = incPerson; dos.pick = ""; dos.at.clear(); dos.map = null; dos.by = { users: "", emails: "" }; dos.find = ""; }
   dos.box = el("section", undefined, "dos");
   dos.box.id = "inc-dossier";
   dosDraw();
@@ -145,7 +145,12 @@ function dosStays(d) {  // you are going through what you have not looked at: th
   dosWhere(x, d.platforms);
   return JSON.stringify(dos.by) === was && [...x.children].filter((y) => y.matches(".dos-chips, .dos-by"));
 }
-function dosDraw(fresh) {  // fresh: only the numbers changed, you did not choose anything
+function dosDraw(fresh) {
+  const i = document.activeElement, at = i?.id === "dos-find" && [i.selectionStart, i.selectionEnd];
+  dosDrawn(fresh); dosFold();
+  if (at && $("dos-find")) { $("dos-find").focus({ preventScroll: true }); $("dos-find").setSelectionRange(...at); }  // you were typing in its search
+}
+function dosDrawn(fresh) {  // fresh: only the numbers changed, you did not choose anything
   const d = dos.d, box = el("div", undefined, "panel"), tabs = [];
   const n = d.dossier.nodes.filter((x) => x.id !== "me" && !(x.kind in { name: 1, email: 1, user: 1, phone: 1, domain: 1, plate: 1 })), sure = d.report.findings.length;
   const about = (n.length || sure ? `${sure} correct, ${d.report.unmarked} not looked at, ${d.report.false} false${d.report.removed.length ? `, ${d.report.removed.length} removed` : ""}` : "Run a scan first. What it finds is drawn here.");
@@ -167,8 +172,8 @@ function dosDraw(fresh) {  // fresh: only the numbers changed, you did not choos
   }
   dos.box.replaceChildren(head, box);
   if (dos.view === "advice") { recDraw(box, d); return; }
-  dosNew(box, d.new);
-  if (n.length || sure || d.report.tasks.length) { if (dos.view === "map") dosMap(box); else if (dos.view === "platforms") { dosWhere(box, d.platforms); dos.list = { box, keys: new Set(dosKeys(d.platforms)) }; } else dosReport(box, d.report); }
+  if (dos.view !== "report") dosNew(box, d.new);
+  if (n.length || sure || d.report.tasks.length) { if (dos.view === "map") dosMap(box); else if (dos.view === "platforms") { dosWhere(box, d.platforms); dos.list = { box, keys: new Set(dosKeys(d.platforms)) }; } else dosReport(box, d); }
   if (!box.childNodes.length) box.append(el("p", "Nothing here yet.", "hint"));
 }
 
@@ -408,7 +413,7 @@ const INC_FOUND = { password: 1, username: 1, address: 1, stealer: 1, google: 1,
 
 // ---------- the platforms: where the accounts are, by type
 function dosPlatforms(type) {  // from the statistics, with one type open
-  if (type) { dos.types.add(type); dos.sure = false; dos.only.clear(); dos.by = { users: "", emails: "" }; }
+  if (type) { dos.types.add(type); dos.sure = false; dos.only.clear(); dos.by = { users: "", emails: "" }; dos.find = ""; }
   dos.view = "platforms"; dosDraw(); go("dossier");
 }
 const DOS_ONLY = {  // the filters of the platforms: name, which accounts, what it says when you point at it
@@ -436,12 +441,32 @@ function dosWhere(box, w) {
     s.onchange = () => { dos.by[k] = s.value; dosDraw(); $(s.id)?.focus(); };
     pickers.append(s);
   }
-  const by = dos.by, any = by.users || by.emails;  // both chosen: accounts of either
+  const find = el("input", undefined, "nws-find"), fold = incSmall("Collapse all", () => {
+    const rows = [...dos.box.querySelectorAll(".dos-type")], open = !rows.some((x) => x.open);
+    for (const x of rows) { if (!open) x.querySelectorAll(".dos-site[open]").forEach((y) => { y.open = false; }); x.open = open; }
+  }), save = incSmall("Export", async () => { if (await incFile("platforms", save)) { save.textContent = "Saved to your downloads"; setTimeout(() => { save.textContent = "Export"; }, 3000); } });
+  find.type = "search"; find.id = "dos-find"; find.maxLength = 200; find.autocomplete = "off"; find.placeholder = "Search the platforms"; find.value = dos.find;
+  find.setAttribute("aria-label", "Search by platform, address, username or email");
+  let wait = 0; fold.id = "dos-fold";
+  find.oninput = () => { dos.find = find.value; clearTimeout(wait); wait = setTimeout(() => { if (list.isConnected) draw(); else dosDraw(); }, 150); };
+  save.title = "Save all platforms as a .csv file for a spreadsheet, whatever the filters show";
+  const list = el("div", undefined, "dos-list"), draw = () => { list.replaceChildren(); dosList(list, w); dosFold(); };
+  list.addEventListener("toggle", dosFold, true);
+  pickers.prepend(find); pickers.append(fold, save);
+  if (w.count) box.append(bar, pickers);
+  box.append(list); draw();
+}
+function dosFold() {  // what the button that folds the types would do now
+  const b = $("dos-fold"), rows = [...dos.box.querySelectorAll(".dos-type")];
+  if (b) { b.hidden = !rows.length; b.textContent = rows.some((x) => x.open) ? "Collapse all" : "Expand all"; }
+}
+function dosList(box, w) {  // the platforms that fit the filters and the search
+  const by = dos.by, any = by.users || by.emails, words = dos.find.toLowerCase().split(/\s+/).filter(Boolean);  // both chosen: accounts of either
+  const said = (f, text) => { const t = [text, f.url, ...f.users, ...f.emails, ...f.with].join("\n").toLowerCase(); return words.every((x) => t.includes(x)); };
   const fits = (f) => (!dos.sure || f.mark === "me") && (!any || f.users.includes(by.users) || f.emails.includes(by.emails)) && (!dos.only.size || [...dos.only].some((k) => DOS_ONLY[k][1](f)));
-  const types = w.types.map((k) => ({ name: k.name, rows: k.platforms.map((x) => ({ name: x.name, finds: x.finds.filter(fits) })).filter((x) => x.finds.length) })).filter((k) => k.rows.length);
+  const types = w.types.map((k) => ({ name: k.name, rows: k.platforms.map((x) => ({ name: x.name, finds: x.finds.filter((f) => fits(f) && (!words.length || said(f, k.name + "\n" + x.name))) })).filter((x) => x.finds.length) })).filter((k) => k.rows.length);
   const n = types.reduce((s, k) => s + k.rows.length, 0), max = Math.max(1, ...types.map((k) => k.rows.length));
-  if (w.count) box.append(bar, ...(pickers.childNodes.length ? [pickers] : []));
-  if (!n) { box.append(el("p", w.count ? (any ? `No account of ${[by.users, by.emails].filter(Boolean).join(" or ")} fits these filters.` : dos.only.size === 1 && dos.only.has("new") ? "You have looked at every account." : dos.only.size ? `No account fits this: ${[...dos.only].map((k) => DOS_ONLY[k][0]).join(" or ")}.` : "No account is marked correct yet.") : "No accounts were found yet. Run the checks of usernames and emails, or upload a mailbox under New Scan, Advanced.")); return; }
+  if (!n) { box.append(el("p", w.count ? (words.length ? `Nothing fits “${dos.find.trim()}”${any || dos.sure || dos.only.size ? " with these filters" : ""}.` : any ? `No account of ${[by.users, by.emails].filter(Boolean).join(" or ")} fits these filters.` : dos.only.size === 1 && dos.only.has("new") ? "You have looked at every account." : dos.only.size ? `No account fits this: ${[...dos.only].map((k) => DOS_ONLY[k][0]).join(" or ")}.` : "No account is marked correct yet.") : "No accounts were found yet. Run the checks of usernames and emails, or upload a mailbox under New Scan, Advanced.")); return; }
   box.append(el("p", `Accounts on ${incNum(n)} ${n === 1 ? "platform" : "platforms"}. Profiles that turned up as pages are here too, posts and articles are not. False and removed ones are left out.`, "hint inc-src"));
   for (const k of types) {
     const x = el("details", undefined, "dos-type"), s = el("summary"), track = el("span", undefined, "track"), fill = el("span", undefined, "fill"), names = k.rows.map((y) => y.name);
@@ -450,8 +475,8 @@ function dosWhere(box, w) {
     x.append(s);
     let drawn = false;
     const draw = () => { if (drawn) return; drawn = true; x.append(...k.rows.map(dosSite)); };
-    x.open = dos.types.has(k.name); if (x.open) draw();
-    x.ontoggle = () => { if (x.open) { dos.types.add(k.name); draw(); } else dos.types.delete(k.name); };
+    x.open = words.length && n <= 100 || dos.types.has(k.name); if (x.open) draw();  // a search opens what it found, unless that is a lot
+    x.ontoggle = () => { if (x.open) draw(); if (words.length) return; if (x.open) dos.types.add(k.name); else dos.types.delete(k.name); };
     box.append(x);
   }
 }
@@ -485,56 +510,114 @@ function dosTrace(x, f, named) {  // an email trace: the platform merely showed 
 
 // ---------- the report: only what is marked correct
 const DOS_LEVELS = { 1: "Do now", 2: "Do soon", 3: "Look through" };
-function dosReport(box, r) {
-  const bar = el("div", undefined, "inc-bar dos-tools"), msg = el("span", undefined, "hint");
-  msg.setAttribute("role", "status");
-  const pdf = async (print) => {
-    msg.className = "hint"; msg.textContent = "Making it…";
-    try {
-      const u = URL.createObjectURL(await (await call(incUrl("/report"), { method: "POST", body: "{}", headers: { "Content-Type": "application/json" } })).blob());
-      const a = el("a"); a.href = u;
-      if (print) a.target = "_blank"; else a.download = `Digital footprint - ${r.name || "me"} - ${new Date().toLocaleDateString("en-CA")}.pdf`;
-      a.click(); setTimeout(() => URL.revokeObjectURL(u), 120000);
-      msg.textContent = print ? "It opened in a new tab. Print it from there." : "Saved to your downloads.";
-    } catch (e) { msg.className = "error"; msg.textContent = e.message; }
-  };
-  bar.append(incSmall("Save as PDF (A4)", () => pdf(false), "main"), incSmall("Open to print", () => pdf(true)), msg);
-  box.append(bar);
-  if (r.unmarked) {
-    const p = el("p", `Only findings marked correct are in the report. ${r.unmarked} are not looked at yet. `, "hint");
-    p.append(btn("Look through them", () => incOpen(INC_ORDER.find((k) => dosLeft(k, dos.d)) || INC_ORDER[1]), "link")); box.append(p);
-  }
-  if (!r.findings.length && !r.tasks.length && !r.removed.length) { box.append(el("p", "Nothing is marked correct yet. Say Correct or False next to each finding, under New Scan or on the map.")); return; }
-  const left = r.tasks.filter((a) => !a.done).length, m = el("progress");
-  m.max = r.tasks.length || 1; m.value = r.tasks.length - left; m.setAttribute("aria-label", "Tasks done");
-  box.append(el("p", left ? `${left} of ${r.tasks.length} things left to do` : "Everything is done.", "dos-left"), m);
+const DOS_SUMS = [["given", "mail", "leaks", "ties"], [["found", "where", "social", "pulse"], ["brokers"], ["exposed", "emails"], ["score"]]];  // the groups side by side, then the columns under them
+const DOS_TIPS = { ties: "On the map. Connected: tied to more than one of your details, or to another account. Connected to leaks: the same website has leaked. Stand-alone: hangs from one detail only",
+  found: "What is not in Settings: emails, usernames, names and phone numbers that turned up at accounts of yours", leaks: "What leaked with your emails. The names are the leaks", emails: "Platforms that tell anyone that this email has an account there",
+  exposed: "Which pages and leaks show it", pulse: "Accounts you marked Active or Old", where: "Platforms with an account you marked correct" };
+function dosReport(box, d) {
+  const r = d.report, sums = new Map(d.overview.map((x) => [x.key, x])), first = el("p", "Only findings marked correct are in the report. ", "hint");
+  const part = (title, sub, ...inside) => { const x = el("section", undefined, "rep"); x.append(el("h3", title), el("p", sub, "hint"), ...inside); box.append(x); return x; };
+  if (r.unmarked) first.append(`${incNum(r.unmarked)} ${r.unmarked === 1 ? "is" : "are"} not looked at yet. `, btn("Look through them", () => incOpen(INC_ORDER.find((k) => dosLeft(k, dos.d)) || INC_ORDER[1]), "link"));
+  box.append(el("h2", "Report"), first);
+
+  const top = el("div", undefined, "rep-sums"), under = el("div", undefined, "rep-sums");
+  for (const k of DOS_SUMS[0]) top.append(dosSum(sums.get(k)));
+  for (const keys of DOS_SUMS[1]) { const col = el("div"); col.append(...keys.map((k) => dosSum(sums.get(k))).filter(Boolean)); under.append(col); }
+  part("Details", "A summary of discovered data", top, under);
+
+  const asked = sums.get("requests"), waits = asked.rows[0][1];
+  part("Removal requests", "A summary of ongoing data removal requests", dosSum(asked, true), ...(waits ? [btn("See the active ones", () => vwTo("dashboard", "inc-removals"), "link")] : []));
+
+  const todo = part("To Do", "What you should do next"), left = r.tasks.filter((a) => !a.done).length, m = el("progress"), did = r.tasks.filter((a) => a.done);
+  if (r.tasks.length) {
+    m.max = r.tasks.length; m.value = r.tasks.length - left; m.setAttribute("aria-label", "Tasks done");
+    todo.append(el("p", left ? `${left} of ${r.tasks.length} things left to do` : "Everything is done.", "dos-left"), m);
+  } else todo.append(el("p", "Nothing to do yet. Say Correct or False next to each finding first, under New Scan or on the map."));
   for (const lv of [1, 2, 3]) {
     const rows = r.tasks.filter((a) => a.level === lv && !a.done);
     if (!rows.length) continue;
-    const h = el("h3", `${DOS_LEVELS[lv]} (${rows.length})`, "lv" + lv); box.append(h);
+    todo.append(el("h4", `${DOS_LEVELS[lv]} (${rows.length})`, "lv" + lv));
     const show = lv === 3 ? 5 : 12;
-    rows.slice(0, show).forEach((a) => box.append(dosTask(a)));
-    if (rows.length > show) box.append(incSmall(`Show all ${rows.length}`, (ev) => ev.currentTarget.replaceWith(...rows.slice(show).map(dosTask))));
+    rows.slice(0, show).forEach((a) => todo.append(dosTask(a)));
+    if (rows.length > show) todo.append(incSmall(`Show all ${rows.length}`, (ev) => ev.currentTarget.replaceWith(...rows.slice(show).map(dosTask))));
   }
-  const did = r.tasks.filter((a) => a.done);
-  if (did.length) { const x = el("details"); x.append(el("summary", `Done (${did.length})`), ...did.map(dosTask)); box.append(x); }
-  if (r.exposed.length) {
-    box.append(el("h3", "What others can find out"));
-    const dl = el("dl", undefined, "dos-out");
-    for (const [what, where] of r.exposed) dl.append(el("dt", what), el("dd", where.slice(0, 8).join(", ") + (where.length > 8 ? ` and ${where.length - 8} more` : "")));
-    box.append(dl);
+  if (did.length) { const x = el("details"); x.append(el("summary", `Done (${did.length})`), ...did.map(dosTask)); todo.append(x); }
+
+  const files = el("div", undefined, "inc-bar");
+  for (const [name, rows, about] of [["Removed", r.removed, "You marked these Removed. Undo puts one back among those not looked at."], ["False", r.hidden, "You marked these False. Undo puts one back among those not looked at."]]) {
+    const b = btn(`${name} (${incNum(rows.length)})`, () => dosArchive(name, about, rows), "pill"); b.disabled = !rows.length; files.append(b);
   }
-  if (r.removed.length) {
-    const x = el("details"); x.append(el("summary", `Removed (${r.removed.length})`));
-    for (const y of r.removed) {
-      const row = el("div", undefined, "item inc-row"), t = el("span", y.title);
-      t.append(el("small", [dosName({ title: "", kind: y.kind }).trim().replace(/[()]/g, "") || "page", "marked " + dosDay(y.time), y.url].filter(Boolean).join(" · ")));
-      row.append(t, incSmall("Undo", async (ev) => { ev.currentTarget.disabled = true; try { await dosSay([y.key], ""); } catch (e) { await question({ title: "Not saved", text: e.message, ok: "OK" }); } }));
-      if (y.url) row.append(incLink("Open", y.url));
-      x.append(row);
+  part("Archive", "Findings that are hidden from dossier", files);
+  dosExport(box, r);
+}
+function dosSum(x, bare) {  // one group of the summary: names and numbers. A long list opens with a click
+  if (!x || !x.rows.length) return "";
+  const box = el("div", undefined, "rep-sum"), dl = el("dl"), few = 8, most = 12;
+  const line = ([name, v]) => {
+    const dd = el("dd");
+    if (!Array.isArray(v)) dd.textContent = typeof v === "number" ? incNum(v) : v;
+    else {
+      dd.textContent = v.slice(0, few).join("; ") || "–";
+      if (v.length > few) dd.append(" ", btn(`and ${v.length - few} more`, () => { dd.textContent = v.join("; "); }, "link"));
     }
-    box.append(x);
-  }
+    return [el("dt", incYou(name)), dd];
+  };
+  dl.append(...x.rows.slice(0, most).flatMap(line));
+  if (!bare) { const h = el("h4", x.title); if (DOS_TIPS[x.key]) h.title = incYou(DOS_TIPS[x.key]); box.append(h); }
+  box.append(dl);
+  if (x.rows.length > most) box.append(btn(`Show all ${x.rows.length}`, (ev) => { dl.append(...x.rows.slice(most).flatMap(line)); ev.currentTarget.remove(); }, "link"));
+  return box;
+}
+function dosArchive(name, about, rows) {  // what is hidden from the dossier, in a window of its own
+  return openForm(name, "Done", (box) => {
+    const line = (y) => {
+      const row = el("div", undefined, "item inc-row"), t = el("span", y.title), kind = DOS_KINDS[y.kind];
+      t.append(el("small", [kind, y.time && "marked " + dosDay(y.time), y.url].filter(Boolean).join(" · ")));
+      const undo = incSmall("Undo", async () => {
+        undo.disabled = true; $("form-msg").textContent = "";
+        try { await dosSay([y.key], ""); row.remove(); left--; $("form-title").textContent = `${name} (${incNum(left)})`; } catch (e) { $("form-msg").className = "error"; $("form-msg").textContent = e.message; undo.disabled = false; }
+      });
+      undo.setAttribute("aria-label", "Undo for " + y.title); row.append(t, undo); if (y.url) row.append(incLink("Open", y.url));
+      return row;
+    };
+    let left = rows.length; const most = 50;
+    $("form-title").textContent = `${name} (${incNum(left)})`;
+    box.append(el("p", about, "hint"), ...rows.slice(0, most).map(line));
+    if (rows.length > most) box.append(incSmall(`Show all ${incNum(rows.length)}`, (ev) => ev.currentTarget.replaceWith(...rows.slice(most).map(line))));
+    return () => null;
+  }, async () => true);
+}
+const DOS_FILES = [["all", "All"], ["details", "Details"], ["requests", "Removal requests (.csv)"], ["todo", "To Do"], ["advice", "Recommendations"], ["links", "Links to findings (.csv)"]];
+let dosSaved = "all";  // what was exported last
+function dosExport(box, r) {
+  const bar = el("div", undefined, "inc-bar rep-out"), msg = el("span", undefined, "hint"), hold = el("span", undefined, "rep-menu"), label = () => DOS_FILES.find(([k]) => k === dosSaved)[1];
+  msg.setAttribute("role", "status");
+  const save = async (what, name) => {
+    dosSaved = what; open.lastChild.textContent = name; open.disabled = true; msg.className = "hint"; msg.textContent = "Making it…";
+    try {
+      if (what === "requests" || what === "links") { msg.textContent = await incFile(what, open) ? "Saved to your downloads." : ""; return; }
+      const advice = what === "all" || what === "advice" ? recPaper(dos.d) : [];
+      const u = URL.createObjectURL(await (await call(incUrl("/report"), { method: "POST", body: JSON.stringify({ what, advice }), headers: { "Content-Type": "application/json" } })).blob()), a = el("a");
+      a.href = u; a.download = `${what === "all" ? "Digital footprint" : name} - ${(r.name || "me").replace(/[\\/:*?"<>|]/g, "")} - ${new Date().toLocaleDateString("en-CA")}.pdf`;
+      a.click(); setTimeout(() => URL.revokeObjectURL(u), 120000);
+      msg.textContent = "Saved to your downloads.";
+    } catch (e) { msg.className = "error"; msg.textContent = e.message; } finally { open.disabled = false; }
+  };
+  const open = btn("", () => dosMenu(hold, open, save), "pill"); open.append(el("i", "▼"), el("span", label())); open.id = "dos-export"; open.setAttribute("aria-pressed", "true");
+  open.setAttribute("aria-haspopup", "true"); open.setAttribute("aria-expanded", "false"); open.setAttribute("aria-label", "Export: choose what");
+  hold.append(open); bar.append(el("span", "Export:"), hold, msg);
+  const x = el("section", undefined, "rep last"); x.append(bar, el("p", "You can export: " + DOS_FILES.map(([, name]) => name).join("; ") + ". The others are PDF files (A4), ready to print.", "hint")); box.append(x);
+}
+function dosMenu(hold, open, pick) {
+  const was = hold.querySelector(".menu");
+  if (was) { was.shut(); return; }
+  const m = el("div", undefined, "menu");
+  m.shut = () => { m.remove(); open.setAttribute("aria-expanded", "false"); document.removeEventListener("click", away); document.removeEventListener("keydown", key); };
+  const away = (ev) => { if (!hold.contains(ev.target)) m.shut(); }, key = (ev) => { if (ev.key === "Escape") { m.shut(); open.focus(); } };
+  m.setAttribute("role", "menu");
+  for (const [k, name] of DOS_FILES) { const b = btn(name, () => { m.shut(); pick(k, name); }); b.setAttribute("role", "menuitem"); m.append(b); }
+  hold.append(m); open.setAttribute("aria-expanded", "true"); m.firstChild.focus();
+  document.addEventListener("click", away); document.addEventListener("keydown", key);
 }
 function dosTask(a) {
   const x = el("details", undefined, "dos-task lv" + a.level), s = el("summary"), c = el("input"), ul = el("ul");

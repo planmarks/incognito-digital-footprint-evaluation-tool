@@ -221,9 +221,9 @@ def test_scope_filters_the_scan(c, clean, monkeypatch):  # noqa: F811
     me(c)
     t = inc.targets()
     full = {"scope": list(inc.SCOPE), "skip": {}}
-    assert inc._searched(t, full) == {k: t[k] for k in ("emails", "phones", "usernames")}  # all kinds on, nothing unticked
+    assert inc._searched(t, full) == {k: t[k] for k in ("emails", "phones", "usernames", "domains", "plates")}  # all kinds on, nothing unticked
     assert inc._off_parts(t, full) == set()
-    assert inc._off_parts(t, {"scope": ["usernames"], "skip": {}}) == {"breaches", "stealers", "accounts", "google", "passwords"}  # only the username check stays
+    assert inc._off_parts(t, {"scope": ["usernames"], "skip": {}}) == set(inc.PARTS) - {"usernames"}  # only the username check stays
     assert inc._off_parts(t, {"scope": list(inc.SCOPE), "skip": {"emails": t["emails"]}}) == {"breaches", "stealers", "accounts", "google"}  # every email unticked
     vault.create("vault pass 1")
     vault.save([{"where": "mail", "password": "Secret-Hunter-77"}])

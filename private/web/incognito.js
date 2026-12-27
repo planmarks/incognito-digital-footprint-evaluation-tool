@@ -39,7 +39,7 @@ async function showIncognito() {
   const y = window.scrollY;  // now, not when it began to load: you may have scrolled since
   box.replaceChildren(
     vwPage("dashboard", vwTop(d, "dashboard"), el("hr"), incTiles(d, "dashboard"), stats, charts, incRemovals(d)),
-    vwPage("scan", vwTop(d, "scan"), state, incLive.box, incTiles(d, "scan"), vwTitle("Review results", "Mark results accordingly", ...incClear(d)), incCollapseAll(), ...INC_ORDER.filter((k) => d.parts[k]).map((k) => incPart(k, d.parts[k], incSince(d)[k], d)), mbxPanel(d), nwsPanel()),
+    vwPage("scan", vwTop(d, "scan"), state, incLive.box, incTiles(d, "scan"), vwTitle("Review results", "Mark results accordingly", ...incExport(d), ...incClear(d)), incCollapseAll(), ...INC_ORDER.filter((k) => d.parts[k]).map((k) => incPart(k, d.parts[k], incSince(d)[k], d)), mbxPanel(d), nwsPanel()),
     vwPage("tools", vwTitle("Extra tools", "Find more results"), home, mine && cmpPanel(), incBrokers(d), dlsPanel(d), ltrPanel(d)),
     vwPage("dossier", dossier));
   incShowProgress(d.progress, state); incLiveTiles(d.progress);
@@ -47,6 +47,21 @@ async function showIncognito() {
   incPoll(d.progress.running, d.assistant.active);
 }
 
+async function incFile(what, b) {  // a .csv file into the downloads. b: the button that was pressed
+  b.disabled = true;
+  try {
+    const { name, text } = await post(incUrl("/export"), { what }), u = URL.createObjectURL(new Blob([text], { type: "text/csv" })), a = el("a");
+    a.href = u; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 120000);
+    return name;
+  } catch (e) { await question({ title: "Not exported", text: e.message, ok: "OK" }); return ""; }
+  finally { b.disabled = false; }
+}
+function incExport(d) {  // everything New Scan found, as a file. There only when it shows something
+  if (!INC_ORDER.some((k) => incSince(d)[k]) && !d.results.mailbox) return [];
+  const b = btn("Export results", async () => { if (await incFile("findings", b)) { b.textContent = "Saved to your downloads"; setTimeout(() => { b.textContent = "Export results"; }, 3000); } }, "pill");
+  b.title = "Save all findings as a .csv file for a spreadsheet, with what you marked them"; b.id = "inc-export";
+  return [b];
+}
 function incClear(d) {  // empties New Scan, for a fresh start. There only when it shows something
   if (!INC_ORDER.some((k) => incSince(d)[k])) return [];
   const b = btn("Clear results", async () => {
@@ -917,25 +932,25 @@ function incBrokers(d) {
 
 // ---------- how scans are done, a part of Settings
 
-function incSettingsTab(d) {
+function incSettingsTab(d, changed) {  // changed: called when something was typed or chosen; then it has no Save button, and .save() of the answer saves it
   const p = el("div"), msg = el("p");
   msg.setAttribute("role", "status");
   const has = d.installed, tl = d.settings.tools;
   const maigretDepth = tl.maigret ? (tl.maigret_all ? "all" : "top") : "off";  // the two stored flags shown as one choice
   p.append(el("p", "Quick Scan only runs the fast built-in checks (up to two minutes). Deep Scan adds every tool below, at the depths you choose here, and can take hours. These settings are also used for the weekly check and for “Check again” on one card.", "hint"));
-  const fGen = fields(p, [["auto", "Check again every week", { type: "checkbox", note: "Passwords only while the vault is open." }]], { auto: d.settings.auto });
+  const fGen = fields(p, [["auto", "Check again every week", { type: "checkbox", note: "Passwords only while the vault is open." }]], { auto: d.settings.auto }, changed);
   p.append(el("h3", "Username tools"), el("p", "A built-in check (about 30 sites) always runs. These add more.", "hint"));
   const fUser = fields(p, [
     ["sherlock", "Sherlock (about 400 sites)", { type: "checkbox" }],
     ["maigret_depth", "Maigret", { options: [["off", "Don’t use Maigret"], ["top", "Top 500 sites"], ["all", "All 10,000+ sites — much slower, more false hits"]], note: "The full list is best left to an overnight Deep Scan. The 500 most popular sites are then searched first, for all your usernames, so you have results early." }]],
-  { sherlock: tl.sherlock, maigret_depth: maigretDepth });
+  { sherlock: tl.sherlock, maigret_depth: maigretDepth }, changed);
   p.append(el("h3", "Email tools"), el("p", "These send your email address to the sites or service they check. Switched off here, no scan uses them.", "hint"));
   const fEmail = fields(p, [
     ["userscanner", "user-scanner (about 150 sites)", { type: "checkbox", note: "Asks each site whether the email has an account there." }],
     ["holehe", "Holehe (about 120 sites)", { type: "checkbox", note: "Checks sign-up and password-reset forms to see where the email is registered." }],
     ["hudson", "Hudson Rock: did a virus copy my passwords?", { type: "checkbox", note: "Your emails are sent to this security company, which may keep them." }],
     ["hibp_key", "Have I Been Pwned key (optional)", { type: "password", max: 100, note: d.settings.hibp ? "A key is saved. Leave empty to keep it." : "Without a key, the free XposedOrNot checks your emails." }]],
-  { userscanner: tl.userscanner, holehe: tl.holehe, hudson: tl.hudson });
+  { userscanner: tl.userscanner, holehe: tl.holehe, hudson: tl.hudson }, changed);
   fEmail.inputs.hibp_key.autocomplete = "off";
   const pg = d.settings.pages, rows = (v) => v.split(/[\n,;]/).map((x) => x.trim()).filter(Boolean);
   p.append(el("h3", incYou("Finding pages about you")));
@@ -946,7 +961,7 @@ function incSettingsTab(d) {
     ["region", "Country for the search", { options: [["ee-et", "Estonia"], ["lv-lv", "Latvia"], ["lt-lt", "Lithuania"], ["fi-fi", "Finland"], ["se-sv", "Sweden"], ["ru-ru", "Russia"], ["de-de", "Germany"], ["uk-en", "United Kingdom"], ["us-en", "United States"], ["wt-wt", "No country"]] }],
     ["podcasts", "Look in podcasts (Apple's free directory)", { type: "checkbox" }],
     ["profile", "Use my work, projects and schools from About me as words about me", { type: "checkbox", note: d.targets.about?.length ? "Now: " + d.targets.about.join(", ") + ". They are sent to the search engines together with your name." : "Settings has none yet." }]].filter(([k]) => !incPerson || (k !== "words" && k !== "profile")),
-  { ...pg, names: pg.names.join("\n"), words: pg.words.join("\n"), sites: pg.sites.join("\n") });
+  { ...pg, names: pg.names.join("\n"), words: pg.words.join("\n"), sites: pg.sites.join("\n") }, changed);
   const sk = d.settings.search_keys || {}, keyNote = (e, hint) => (sk[e] ? "A key is saved. Leave empty to keep it." : hint);
   p.append(el("h3", "Search engines"),
     el("p", "DuckDuckGo is free and always used. Add a key for any engine below to search more and to keep going when DuckDuckGo asks for a human check. When one engine hits its limit, the next one takes over the rest of the searches.", "hint"));
@@ -955,25 +970,26 @@ function incSettingsTab(d) {
     ["serper", "Serper key — Google's results", { type: "password", max: 200, note: keyNote("serper", "From serper.dev. Google's results usually find the most. Free tier about 2,500 searches, but it may refuse the exact searches used here. The next engine then does them.") }],
     ["brave", "Brave Search key", { type: "password", max: 200, note: keyNote("brave", "From api.search.brave.com. Free tier about 2,000 searches a month.") }],
     ["tavily", "Tavily key", { type: "password", max: 200, note: keyNote("tavily", "From tavily.com. Free tier about 1,000 searches a month.") }]],
-  { paid_first: pg.paid_first });
+  { paid_first: pg.paid_first }, changed);
   for (const e of ["serper", "brave", "tavily"]) eng.inputs[e].autocomplete = "off";
   p.append(el("p", has === null ? "The online check helper is not running." :
     ["Sherlock", "Maigret", "GHunt", "user-scanner", "Holehe"].map((n) => `${n} ${has[n.toLowerCase().replace("-", "")] ? "✓" : "not installed"}`).join(" · ") +
     (has.ghunt ? (has.ghunt_signed_in ? " · GHunt signed in" : " · GHunt not signed in (see the README)") : ""), "hint"));
   const tools = el("div", undefined, "inc-bar");
-  tools.append(incSmall("Save settings", async () => {
+  p.save = async () => {
     const v = { ...fGen(), ...fUser(), ...fEmail() }, w = g(), e = eng(), search_keys = {};
     for (const name of ["serper", "brave", "tavily"]) if (e[name]) search_keys[name] = e[name];  // only what you typed; empty leaves a saved key as it is
-    try {
-      await post(incUrl("/settings"), { ...(Object.keys(search_keys).length ? { search_keys } : {}),
-        pages: { region: w.region, paid_first: e.paid_first, podcasts: w.podcasts, profile: w.profile ?? true, names: rows(w.names), words: rows(w.words || ""), sites: rows(w.sites) }, auto: v.auto, hibp_key: v.hibp_key || null, tools: { sherlock: v.sherlock, maigret: v.maigret_depth !== "off", maigret_all: v.maigret_depth === "all", userscanner: v.userscanner, holehe: v.holehe, hudson: v.hudson } });
-      msg.textContent = "Saved."; msg.className = ""; fEmail.inputs.hibp_key.value = eng.inputs.serper.value = eng.inputs.brave.value = eng.inputs.tavily.value = "";
-    } catch (err) { msg.textContent = err.message; msg.className = "error"; }
-  }, "main"));
+    await post(incUrl("/settings"), { ...(Object.keys(search_keys).length ? { search_keys } : {}),
+      pages: { region: w.region, paid_first: e.paid_first, podcasts: w.podcasts, profile: w.profile ?? true, names: rows(w.names), words: rows(w.words || ""), sites: rows(w.sites) }, auto: v.auto, hibp_key: v.hibp_key || null, tools: { sherlock: v.sherlock, maigret: v.maigret_depth !== "off", maigret_all: v.maigret_depth === "all", userscanner: v.userscanner, holehe: v.holehe, hudson: v.hudson } });
+    fEmail.inputs.hibp_key.value = eng.inputs.serper.value = eng.inputs.brave.value = eng.inputs.tavily.value = "";
+  };
+  const doing = (fn, said) => async (ev) => { const b = ev.currentTarget; b.disabled = true; try { await fn(b); msg.textContent = said; msg.className = ""; } catch (err) { msg.textContent = err.message; msg.className = "error"; } b.disabled = false; };
+  if (!changed) tools.append(incSmall("Save settings", doing(p.save, "Saved."), "main"));
+  const drop = (label, body, field, gone) => tools.append(incSmall(label, doing(async (b) => { await post(incUrl("/settings"), body); gone(); b.remove(); field.parentNode.querySelector(".hint").textContent = "The key is removed."; }, "Removed.")));  // what you typed in the other fields stays
   for (const [name, label] of [["serper", "Serper"], ["brave", "Brave"], ["tavily", "Tavily"]]) if (sk[name]) {
-    tools.append(incSmall(`Remove ${label} key`, async () => { try { await post(incUrl("/settings"), { auto: fGen().auto, search_keys: { [name]: "" } }); await showAgain(); } catch (err) { msg.textContent = err.message; msg.className = "error"; } }));
+    drop(`Remove ${label} key`, { search_keys: { [name]: "" } }, eng.inputs[name], () => { sk[name] = false; });
   }
-  if (d.settings.hibp) tools.append(incSmall("Remove the leak-check key", async () => { try { await post(incUrl("/settings"), { auto: fGen().auto, hibp_key: "" }); await showAgain(); } catch (e) { msg.textContent = e.message; msg.className = "error"; } }));
+  if (d.settings.hibp) drop("Remove the leak-check key", { hibp_key: "" }, fEmail.inputs.hibp_key, () => { d.settings.hibp = false; });
   p.append(tools, msg);
   return p;
 }

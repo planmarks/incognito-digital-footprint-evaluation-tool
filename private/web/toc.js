@@ -9,7 +9,7 @@ const TOC_PAGES = ["dashboard", "scan", "tools", "dossier"];
 function tocCollect(view) {
   const out = [];
   const add = (label, target, fold) => { label = (label || "").replace(/\s+/g, " ").trim(); if (label && target) out.push({ label, target, fold: !!fold }); };
-  const sel = ".page-head, .inc-live, .inc-tiles, .fold" + (tab === "dossier" ? ", .panel > h3" : "");
+  const sel = ".page-head, .inc-live, .inc-tiles, .fold" + (tab === "dossier" ? ", .panel > h3, .rep > h3" : "");
   view.querySelectorAll(sel).forEach((node) => {
     if (!node.getClientRects().length) return;  // not rendered (e.g. a hidden section)
     if (node.matches(".page-head")) add(node.querySelector("h1")?.textContent, node);

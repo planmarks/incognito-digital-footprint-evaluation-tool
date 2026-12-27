@@ -33,9 +33,10 @@ PAID = ["serper", "brave", "tavily"]  # the search engines you give a key for, b
 QUICK = ["passwords", "breaches", "stealers", "accounts", "usernames"]  # what the quick scan does
 QUICK_ENDS = {"usernames": 112}  # seconds after its start when a check of the quick scan must be over: two minutes for all of them
 QUICK_END = 70  # the same for the others, so that time is left for the usernames
-SCOPE = ["emails", "usernames", "passwords", "phones"]  # the kinds of detail a scan may look for; what you switch off is skipped and keeps its last results
-# which checks each kind feeds. Phones have no check of their own: they are only search terms for "mentions", so switching them off just drops them there
-SCOPE_PARTS = {"emails": ("breaches", "stealers", "accounts", "google"), "usernames": ("usernames",), "passwords": ("passwords",)}
+SCOPE = ["emails", "usernames", "passwords", "phones", "domains", "plates", "pages", "copies"]  # what a scan may look for; what you switch off is skipped and keeps its last results
+SCOPE_NEW = ("domains", "plates", "pages", "copies")  # could not be switched off before 2026-12-28, so a choice saved before that has them on
+# which checks each kind feeds. Phones, domains and number plates have no check of their own: they are only search terms for "mentions", so switching them off just drops them there
+SCOPE_PARTS = {"emails": ("breaches", "stealers", "accounts", "google"), "usernames": ("usernames",), "passwords": ("passwords",), "pages": ("mentions",), "copies": ("copies",)}
 WEEK = 7 * 86400
 GAP = 1.5  # seconds between questions to a free service
 _run = {"running": False, "step": "", "done": 0, "total": 0, "errors": [], "started": 0.0,
@@ -99,7 +100,7 @@ def load():
             d["settings"]["search_keys"].setdefault(svc, old)
     d["settings"]["pages"].pop("service", None)
     sc = d["settings"].get("scope")  # which kinds of detail scans look for; missing means all, an empty list means none
-    d["settings"]["scope"] = list(SCOPE) if sc is None else [k for k in SCOPE if k in sc]
+    d["settings"]["scope"] = list(SCOPE) if sc is None else [k for k in SCOPE if k in sc or k in SCOPE_NEW and not d["settings"].get("scope_full")]
     d["settings"]["skip"] = {k: [str(x) for x in v] for k, v in (d["settings"].get("skip") or {}).items() if k in ("emails", "phones", "usernames") and isinstance(v, list)}
     d.setdefault("marks", {})  # page: "me", "not" or "gone" (it was about you and was taken down), as you said
     d.setdefault("state", {})  # an account you marked correct: "active" or "old" (still reachable, or not), as you said
@@ -488,17 +489,17 @@ def bring(label, rows):
 
 
 def _searched(t, s):
-    """The emails, phones and usernames a scan actually looks for: the kind must be switched on in "scope", and the item not
-    unticked in the New Scan picker ("skip", each person's own)."""
+    """The emails, phones, usernames, domains and number plates a scan actually looks for: the kind must be switched on in "scope", and
+    the item not unticked in the New Scan picker ("skip", each person's own)."""
     skip = s.get("skip") or {}
-    return {k: ([] if k not in s["scope"] else [x for x in t[k] if x not in (skip.get(k) or [])]) for k in ("emails", "phones", "usernames")}
+    return {k: ([] if k not in s["scope"] else [x for x in t.get(k, []) if x not in (skip.get(k) or [])]) for k in ("emails", "phones", "usernames", "domains", "plates")}
 
 
 def _off_parts(t, s):
     """Checks to leave out of a scan: their kind is switched off, or every item they would look for is unticked. A left-out
     check is skipped and keeps what the last scan found."""
     eff = _searched(t, s)
-    off = set() if "passwords" in s["scope"] else set(SCOPE_PARTS["passwords"])
+    off = {p for k in ("passwords", "pages", "copies") if k not in s["scope"] for p in SCOPE_PARTS[k]}
     if not eff["emails"]:
         off |= set(SCOPE_PARTS["emails"])
     if not eff["usernames"]:
@@ -521,7 +522,7 @@ def start_all(people, chosen, depth=""):
             todo.append((pid, cats, depth))
     todo = [x for x in todo if x[1]]  # a person with every chosen kind switched off has nothing to check
     if not todo:
-        raise files.Bad("Turn on at least one thing to look for.")
+        raise files.Bad("This check is switched off under “Look for” on New Scan." if chosen and not depth else "Turn on at least one thing to look for.")
     with _lock:
         if _run["running"]:
             raise files.Bad("Checks are running already.")
@@ -1656,13 +1657,15 @@ def weekly():
     """Starts the check of everyone whose last one is a week old."""
     if _run["running"] or not load()["settings"].get("auto"):
         return
-    old = []
+    old, want = [], [p for p in PARTS if p != "passwords" or vault.state()["open"]]
     for pid in ["", *(m["id"] for m in family())]:
         with person(pid):
-            if time.time() - min((r.get("time", 0) for k, r in load()["results"].items() if k in PARTS), default=0) > WEEK:
+            d = load()
+            mine = set(want) & set(parts()) - _off_parts(targets(), d["settings"])  # what is left out stays old for ever: it must not start a check every hour
+            if mine and time.time() - min((r.get("time", 0) for k, r in d["results"].items() if k in mine), default=0) > WEEK:
                 old.append(pid)
     if old:
-        start_all(old, [p for p in PARTS if p != "passwords" or vault.state()["open"]])
+        start_all(old, want)
 
 
 def forever():

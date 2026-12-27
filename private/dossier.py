@@ -506,6 +506,7 @@ def _brokers(link):
 
 # ---------- the report: only what you marked as correct
 
+ONE_NAME = {"dates of birth": "date of birth", "phone numbers": "phone number"}  # leaks and pages have different words for the same thing
 SECRET = re.compile(r"passw|credential|pin\b|security question|parool", re.I)
 MONEY = re.compile(r"card|bank|payment|financ|credit", re.I)
 ID = re.compile(r"government|passport|national|social security|licen[cs]e|birth", re.I)
@@ -526,6 +527,7 @@ def report(d, t=None):
         tasks.append({"key": key, "level": level, "title": title, "why": why, "steps": steps, "url": url, "done": ticked.get(key, 0)})
 
     def shown(what, where):
+        what = ONE_NAME.get(what.lower(), what)
         rows = exposed.setdefault(what[:1].upper() + what[1:], [])
         if where not in rows:
             rows.append(where)
@@ -616,7 +618,8 @@ def report(d, t=None):
     return {"name": t["name"], "photo": more["photo"], "born": more["born"], "nationality": more["nationality"], "time": time.time(),
             "checked": max((r.get("time", 0) for r in d["results"].values()), default=0), "tasks": tasks,
             "removed": sorted(d["removed"].values(), key=lambda x: -x["time"]), "exposed": sorted(([k, v] for k, v in exposed.items()), key=lambda x: -len(x[1])), "findings": good,
-            "unmarked": sum(1 for f in every if not f["mark"]), "false": sum(1 for f in every if f["mark"] == "not")}
+            "unmarked": sum(1 for f in every if not f["mark"]), "false": sum(1 for f in every if f["mark"] == "not"),
+            "hidden": [{k: f[k] for k in ("key", "kind", "title", "url")} for f in every if f["mark"] == "not"]}
 
 
 def _by(f):
@@ -634,11 +637,19 @@ def _short(t, n):
     return t if len(t) <= n else t[:n - 1].rstrip() + "…"
 
 
-def make(d):
-    """The report as an A4 PDF, for printing: tasks have a box to tick, and addresses are written out as well as linked."""
-    r, g = report(d), graph(d)
+PAPERS = {"all": "Digital footprint", "details": "Details", "todo": "To do", "advice": "Recommendations"}  # what can be made as a PDF
+
+
+def make(d, what="all", advice=()):
+    """The report, or one part of it, as an A4 PDF for printing: tasks have a box to tick, and addresses are written out as well as linked.
+    advice: the Recommendations as the page shows them, [{name, items: [{q, a, do}]}]."""
+    from . import summary
+    t = inc.targets()
+    g = graph(d, t)
+    r, groups = summary.of(d, t, g)
+    whole = what == "all"
     p = pdf.Doc(format="A4")
-    p.words, p.number = {"page": "Page"}, f"Digital footprint: {r['name']}"
+    p.words, p.number = {"page": "Page"}, f"{PAPERS[what]}: {r['name']}"
     pdf.fonts(p)
     p.set_auto_page_break(False)
     p.set_margins(0, 0, 0)
@@ -684,13 +695,31 @@ def make(d):
     if r["photo"]:
         p.image(io.BytesIO(base64.b64decode(r["photo"].split(",", 1)[1])), x=left + width - 28, y=18, w=28, h=28, keep_aspect_ratio=True)
         side = 34
-    text("Digital footprint report", "", 11, color=(110, 110, 110), w=width - side)
+    text("Digital footprint report" + ("" if whole else ": " + PAPERS[what].lower()), "", 11, color=(110, 110, 110), w=width - side)
     text(r["name"] or "No name", "B", 22, w=width - side, gap=1)
     born = "/".join(reversed(r["born"].split("-"))) if r["born"] else ""
     text("   ".join(x for x in (f"Born {born}" if born else "", r["nationality"], f"Report made {_day(r['time'])}",
                                 f"Last check {_day(r['checked'])}" if r["checked"] else "") if x), "", 10, w=width - side)
     if side:
         y = max(y, 48)
+
+    def finish():
+        for part in advice:
+            head(part["name"])
+            for x in part["items"]:
+                room(min(90, sum(len(lines(s, width - 8, "", 9.5)) for s in (x["a"], *x["do"])) * 4.6 + 8))
+                text(x["q"], "B", 10.5)
+                text(x["a"], "", 9.5)
+                for i, s in enumerate(x["do"], 1):
+                    text(f"{i}. {s}", "", 9.5, x=left + 6)
+                y_gap(2.5)
+        return bytes(p.output())
+
+    def y_gap(h):
+        nonlocal y
+        y += h
+    if what == "advice":
+        return finish()
     count = {k: sum(1 for f in r["findings"] if f["kind"] == k) for k in KINDS}
     left_to_do = [a for a in r["tasks"] if not a["done"]]
     y += 3
@@ -698,9 +727,27 @@ def make(d):
          f". {len(left_to_do)} things to do, {sum(1 for a in left_to_do if a['level'] == 1)} of them now.", "B", 10.5)
     text("Only findings marked as correct are in this report." + (f" {r['unmarked']} more are not looked at yet." if r["unmarked"] else ""), "", 9, color=(110, 110, 110))
 
-    if r["tasks"]:
+    if whole or what == "details":
+        head("Details")
+        for x in groups:
+            if not x["rows"] or x["key"] in ("exposed", "where"):  # these two have a part of their own below
+                continue
+            room(min(60, len(x["rows"]) * 4.7 + 8))
+            text(x["title"], "B", 11, gap=0.5)
+            for name, v in x["rows"]:
+                say = "; ".join(v[:40]) + (f" and {len(v) - 40} more" if len(v) > 40 else "") if isinstance(v, list) else str(v)
+                room(4.6)
+                top = y
+                text(name, "", 9.5, w=64)
+                low, y = y, top
+                text(say or "–", "", 9.5, x=left + 68, color=(90, 90, 90))
+                y = max(y, low)
+            y += 3
+    if r["tasks"] and what != "details":
         head("What to do")
-    for lv in (1, 2, 3):
+    elif what == "todo":
+        text("Nothing to do.", "", 10)
+    for lv in (1, 2, 3) if what != "details" else ():
         rows = [a for a in r["tasks"] if a["level"] == lv]
         if rows:
             room(48)  # with its first task
@@ -722,6 +769,8 @@ def make(d):
             if a["url"]:
                 text(_short(a["url"], 110), "", 8.5, x=left + 8, color=(17, 85, 204), link=a["url"])
             y += 2.5
+    if what == "todo":
+        return finish()
 
     if r["exposed"]:
         head("What others can find out")
@@ -736,6 +785,8 @@ def make(d):
             text(f"{k['name']} ({len(k['platforms'])})", "B", 10)
             text(", ".join(x["name"] for x in k["platforms"][:60]) + (f" and {len(k['platforms']) - 60} more" if len(k["platforms"]) > 60 else ""), "", 9.5, gap=1.5)
 
+    if not whole:
+        return finish()
     home = household.load() if not inc._person.get() else {"scan": None, "devices": []}
     if home["scan"] or home["devices"]:
         head("Home network and devices")
@@ -799,6 +850,11 @@ def make(d):
             text(_short(x["title"], 140) + f"  ({_day(x['time'])})", "", 10, x=left + 4)
             if x["url"]:
                 text(_short(x["url"], 110), "", 8.5, x=left + 4, color=(110, 110, 110), gap=0.7)
-    return bytes(p.output())
+    waits, _ = summary.requests(letters.brokers(), letters.asks())
+    if waits:
+        head(f"Removal requests waiting for an answer ({len(waits)})")
+        for b in waits:
+            text(_short(b["name"], 120) + (f"  (answer due {_day(b['due'])})" if b["due"] else ""), "", 10, x=left + 4)
+    return finish()
 
 

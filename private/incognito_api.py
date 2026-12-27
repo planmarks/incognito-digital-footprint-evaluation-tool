@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from . import business as biz
-from . import assistant, claude, company, delist, dossier, firms, household, leaks, letters, mailbox, newsletters, removals, score, vault
+from . import assistant, claude, company, delist, dossier, export, firms, household, leaks, letters, mailbox, newsletters, removals, score, summary, vault
 from . import incognito as inc
 
 async def whose(person: str = ""):
@@ -97,13 +97,15 @@ def incognito():
     live = assistant.live()  # before the rest is read, so nothing that changes meanwhile is missed
     d = inc.load()
     t = inc.targets()
-    return JSONResponse({"targets": t, "queries": inc.queries(t), "parts": inc.parts(), "details": dossier.details(), "dossier": dossier.graph(d, t), "new": dossier.new(d, t), "subs": newsletters.counts(), "platforms": dossier.on_platforms(dossier.findings(d, t)), "report": dossier.report(d, t), "person": inc._person.get(), "family": inc.family(), "social_names": biz.SOCIAL, "results": d["results"], "progress": inc.progress(),
+    graph, report, points, total, given = dossier.graph(d, t), dossier.report(d, t), score.score(d, t), inc.summary(d["results"], d["marks"], d["state"]), inc.given(t)
+    brokers, asks = letters.brokers(), letters.asks()
+    return JSONResponse({"targets": t, "queries": inc.queries(t), "parts": inc.parts(), "details": dossier.details(), "dossier": graph, "overview": summary.make(d, t, graph, report, points, total, given, brokers, asks), "new": dossier.new(d, t), "subs": newsletters.counts(), "platforms": dossier.on_platforms(dossier.findings(d, t)), "report": report, "person": inc._person.get(), "family": inc.family(), "social_names": biz.SOCIAL, "results": d["results"], "progress": inc.progress(),
             "settings": {"auto": bool(d["settings"].get("auto")), "hibp": bool(d["settings"].get("hibp_key")), "tools": d["settings"]["tools"],
                          "pages": d["settings"]["pages"], "search_keys": {e: bool((d["settings"].get("search_keys") or {}).get(e)) for e in inc.PAID}, "scope": d["settings"]["scope"], "skip": d["settings"]["skip"]},
-            "marks": d["marks"], "state": d["state"], "cleared": d["cleared"], "absent": list(d["absent"]), "copies": [x["url"] for x in inc.old_copies(d)], "back": {k: x["time"] for k, x in d["back"].items()}, "plan": len(inc.searches(t, d["settings"]["pages"], d)),
+            "marks": d["marks"], "state": d["state"], "cleared": d["cleared"], "absent": list(d["absent"]), "copies": [x["url"] for x in inc.old_copies(d)], "back": {k: x["time"] for k, x in d["back"].items()}, "plan": len(inc.searches({**t, **inc._searched(t, d["settings"])}, d["settings"]["pages"], d)),
             "browser": list(dict.fromkeys(q for q, _ in inc.searches(t, d["settings"]["pages"], d))),
-            "installed": inc.installed(), "summary": inc.summary(d["results"], d["marks"], d["state"]), "leaked": leaks.leaked(d["results"], d["marks"], t), "unchecked": leaks.unchecked(d["results"], t), "score": score.score(d, t), "history": d["history"][-12:],
-            "brokers": letters.brokers(), "asks": letters.asks(), "advice": d["advice"], "drafts": assistant.drafts(d), "assistant": live, "claude": claude.state(), "delist": {"names": delist.names(), "reasons": {k: v[0] for k, v in delist.REASONS.items()}}, "statuses": inc.STATUS, "vault": vault.state(), "given": inc.given(t), "given_all": inc.given_all()})  # plain data already: FastAPI need not walk through all of it once more
+            "installed": inc.installed(), "summary": total, "leaked": leaks.leaked(d["results"], d["marks"], t), "unchecked": leaks.unchecked(d["results"], t), "score": points, "history": d["history"][-12:],
+            "brokers": brokers, "asks": asks, "advice": d["advice"], "drafts": assistant.drafts(d), "assistant": live, "claude": claude.state(), "delist": {"names": delist.names(), "reasons": {k: v[0] for k, v in delist.REASONS.items()}}, "statuses": inc.STATUS, "vault": vault.state(), "given": given, "given_all": inc.given_all()})  # plain data already: FastAPI need not walk through all of it once more
 
 
 class Run(BaseModel):
@@ -163,12 +165,12 @@ SkipList = Annotated[list[Annotated[str, Field(max_length=320)]], Field(max_leng
 
 
 class Settings(BaseModel):
-    auto: bool = False
+    auto: bool | None = None  # None keeps what is saved, as with all of these
     hibp_key: str | None = Field(None, max_length=100, pattern=r"^[A-Za-z0-9]*$")  # None keeps the saved key, "" removes it
     tools: dict[str, bool] | None = None
     pages: PageSettings | None = None
     search_keys: dict[Literal["serper", "brave", "tavily"], SearchKey] | None = None  # only the engines named change; as hibp_key
-    scope: list[Literal["emails", "usernames", "passwords", "phones"]] | None = None  # the kinds of detail scans look for; what is left out is switched off
+    scope: list[Literal["emails", "usernames", "passwords", "phones", "domains", "plates", "pages", "copies"]] | None = None  # what scans look for; what is left out is switched off
     skip: dict[Literal["emails", "phones", "usernames"], SkipList] | None = None  # per kind, the exact items to leave out of the search; this person's own
 
 
@@ -186,13 +188,14 @@ def incognito_settings(b: Settings):
             inc._save(d)
     with files._lock, inc.person(""):  # the rest is shared by everyone
         d = inc.load()
-        d["settings"]["auto"] = b.auto
+        if b.auto is not None:
+            d["settings"]["auto"] = b.auto
         if b.hibp_key is not None:
             d["settings"]["hibp_key"] = b.hibp_key
         if b.tools is not None:
             d["settings"]["tools"] = {k: bool(b.tools.get(k, v)) for k, v in inc.TOOLS.items()}
         if b.scope is not None:
-            d["settings"]["scope"] = [k for k in inc.SCOPE if k in b.scope]
+            d["settings"].update(scope=[k for k in inc.SCOPE if k in b.scope], scope_full=True)
         if b.search_keys is not None:  # only the engines named change: a value sets its key, "" removes it
             kept = dict(d["settings"].get("search_keys") or {})
             for e, k in b.search_keys.items():
@@ -280,9 +283,37 @@ def incognito_done(b: Done):
     return {"ok": True}
 
 
+Line = Annotated[str, Field(max_length=600)]
+
+
+class Advice(BaseModel):
+    q: Line
+    a: Line
+    do: list[Line] = Field([], max_length=12)
+
+
+class AdvicePart(BaseModel):
+    name: Line
+    items: list[Advice] = Field(max_length=60)
+
+
+class Paper(BaseModel):
+    what: Literal["all", "details", "todo", "advice"] = "all"
+    advice: list[AdvicePart] = Field([], max_length=20)  # the page has the recommendations, so it sends them
+
+
 @api.post("/incognito/report")
-def incognito_report():
-    return Response(dossier.make(inc.load()), media_type="application/pdf")
+def incognito_report(b: Paper):
+    return Response(dossier.make(inc.load(), b.what, [x.model_dump() for x in b.advice]), media_type="application/pdf")
+
+
+class Sheet(BaseModel):
+    what: Literal["findings", "platforms", "requests", "links"]
+
+
+@api.post("/incognito/export")
+def incognito_export(b: Sheet):
+    return export.make(b.what)
 
 
 class Details(BaseModel):

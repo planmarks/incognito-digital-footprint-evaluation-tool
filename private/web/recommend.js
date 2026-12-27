@@ -87,10 +87,15 @@ function recItem(x, first) {
   box.ontoggle = () => { (box.open ? recOpen : recShut).add(x.q); (box.open ? recShut : recOpen).delete(x.q); };
   return box;
 }
+const recStart = () => (incPerson ? `Start here: what fits ${incFirst()}’s results` : "Start here: what fits your results");
+function recPaper(d) {  // the same for the PDF
+  const mine = REC.flatMap(([, rows]) => rows).filter((x) => x.if?.(d)), plain = (x) => ({ q: x.q, a: x.a, do: x.do });
+  return [[recStart(), mine], ...REC.map(([name, rows]) => [name, rows.filter((x) => !mine.includes(x))])].filter(([, rows]) => rows.length).map(([name, rows]) => ({ name, items: rows.map(plain) }));
+}
 function recDraw(box, d) {
   const mine = REC.flatMap(([, rows]) => rows).filter((x) => x.if?.(d));
   box.append(el("p", "Short answers, and what to do. Nothing here is looked up online.", "hint"));
-  if (mine.length) box.append(el("h3", incPerson ? `Start here: what fits ${incFirst()}’s results` : "Start here: what fits your results"), ...mine.map((x, i) => recItem(x, !i)));
+  if (mine.length) box.append(el("h3", recStart()), ...mine.map((x, i) => recItem(x, !i)));
   for (const [name, rows] of REC) {
     const rest = rows.filter((x) => !mine.includes(x));
     if (rest.length) box.append(el("h3", name), ...rest.map((x) => recItem(x)));
