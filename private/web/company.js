@@ -6,7 +6,7 @@ const cmpUrl = "/api/incognito/company";
 
 function cmpPanel() {
   cmp.box = el("section", undefined, "panel hh"); cmp.box.id = "inc-company";
-  cmp.box.append(vwHead("Business presence", "Loading…")); vwFold(cmp.box);
+  cmp.box.append(vwHead("Business presence", skLine()), skWait(skRows(4))); vwFold(cmp.box);
   cmpLoad();
   return cmp.box;
 }

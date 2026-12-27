@@ -31,7 +31,7 @@ function lgsPanel(what) {
   const keep = el("p", "Your names, emails, phone numbers, usernames and address are replaced, for example by [email 1]. An export has no passwords or keys in it. It does name the websites where something was found, so read it before you send it to somebody.", "hint");
   p.append(el("h2", o.title), el("p", o.hint + (what === "requests" ? " Programs such as Sherlock make their own requests: they are in System, as one line per program." : ""), "hint"), keep);
   if (what === "system") p.append(el("div", undefined, "lgs-now"));
-  p.append(bar, el("p", undefined, "hint lgs-sum"), el("div", undefined, "lgs-rows"), acts);
+  p.append(bar, el("p", undefined, "hint lgs-sum"), skBox("lgs-rows", skWait(skRows(8))), acts);
   return p;
 }
 
@@ -45,7 +45,7 @@ async function lgsLoad(what) {
   const turn = s.turn = (s.turn || 0) + 1, sum = box.querySelector(".lgs-sum");
   let d;
   try { d = await get("/api/log/" + what, { problems: s.problems, find: s.find, most: s.most }); }
-  catch (e) { sum.className = "error lgs-sum"; sum.textContent = e.message; return; }
+  catch (e) { sum.className = "error lgs-sum"; sum.textContent = e.message; box.querySelector(".lgs-rows > .wait")?.remove(); return; }
   if (turn !== s.turn || !box.isConnected) return;  // a newer search is on its way
   sum.className = "hint lgs-sum";
   sum.textContent = d.total ? `${incNum(d.total)} ${d.total === 1 ? "line" : "lines"} from the last ${d.days} days, ${incNum(d.problems)} with a problem.` + (d.found < d.total ? ` ${incNum(d.found)} fit.` : "") : LGS[what].none;

@@ -36,6 +36,12 @@ function tocBuild() {
   if (!host) return;
   const view = document.querySelector("#incognito > [data-view]:not([hidden])");
   const ok = !$("space").hidden && !$("incognito").hidden && view && TOC_PAGES.includes(tab);
+  if (!view && !$("space").hidden && tab !== "settings" && $("incognito").querySelector(".wait")) {  // still loading: keep its place, so that the page does not jump aside
+    document.body.classList.add("has-toc");
+    if (!host.querySelector(".wait")) host.replaceChildren(skWait(skBox("panel sk-meter", sk(100, 11), sk(70, 30), sk("100%", 6), sk(120, 11))));
+    host.hidden = false; toc.items = [];
+    return;
+  }
   const items = ok ? tocCollect(view) : [];
   toc.items = items;
   const meter = ok ? secMeter() : "", many = items.length >= 2;

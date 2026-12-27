@@ -1,7 +1,7 @@
 "use strict";
 // Incognito's dossier: a map of how a person's details, accounts, leaks and pages hang together, the report of what to do,
 // and the buttons that say if a finding is correct. Loaded after incognito.js and uses its helpers. Names start with dos.
-const dos = { view: "map", sure: false, off: new Set(), pick: "", at: new Map(), who: null, d: null, box: null, types: new Set(), sites: new Set(), only: new Set(), by: { users: "", emails: "" }, map: null, saved: 0, n: 0, turn: 0, shown: 0, held: false };
+const dos = { view: "map", sure: false, off: new Set(), pick: "", at: new Map(), who: null, d: null, box: null, types: new Set(), sites: new Set(), only: new Set(), by: { users: "", emails: "" }, map: null, list: null, saved: 0, n: 0, turn: 0, shown: 0, held: false };
 addEventListener("pointerdown", () => { dos.held = true; }, true);  // nothing is drawn anew under a click that is on its way
 for (const k of ["pointerup", "pointercancel", "blur"]) addEventListener(k, (ev) => { if (k !== "blur" || ev.target === window) setTimeout(() => { dos.held = false; }, 0); }, true);
 const DOS_KINDS = { name: "Names", email: "Emails", user: "Usernames", phone: "Phones", domain: "Domains", plate: "Number plates", stealer: "Infected computers", password: "Leaked passwords", google: "Google", leak: "Leaks", username: "Usernames found", address: "Emails found", account: "Accounts", sender: "Mail senders", page: "Pages", home: "Home network", device: "Device", broker: "Data broker" };
@@ -52,7 +52,7 @@ async function dosFresh(late) {  // the numbers, charts and the dossier follow; 
   const old = $("inc-charts"), charts = incCharts(d);
   if (old && charts) old.replaceWith(charts); else if (old) old.remove(); else if (charts) $("inc-stats")?.after(charts);
   if ($("inc-stats")) $("inc-stats").hidden = !charts;
-  dosDraw();
+  dosDraw(true);
   document.querySelectorAll("#incognito .ltr-ask").forEach((x) => x.show());
   astShow();
   document.querySelectorAll("#incognito .fix-tip.head").forEach((x) => { x.hidden = !d.summary.passwords; });
@@ -137,7 +137,15 @@ function dosPanel(d) {
   dosDraw();
   return dos.box;
 }
-function dosDraw() {
+const dosKeys = (w) => w.types.flatMap((k) => k.platforms.flatMap((x) => x.finds.map((f) => f.key)));
+function dosStays(d) {  // you are going through what you have not looked at: the list stays, so that no row moves under your mouse. -> its new filters, or nothing if it has to be drawn anew
+  const l = dos.list;
+  if (dos.view !== "platforms" || !dos.only.has("new") || !l?.box.isConnected || dosKeys(d.platforms).some((k) => !l.keys.has(k))) return null;
+  const x = document.createDocumentFragment(), was = JSON.stringify(dos.by);
+  dosWhere(x, d.platforms);
+  return JSON.stringify(dos.by) === was && [...x.children].filter((y) => y.matches(".dos-chips, .dos-by"));
+}
+function dosDraw(fresh) {  // fresh: only the numbers changed, you did not choose anything
   const d = dos.d, box = el("div", undefined, "panel"), tabs = [];
   const n = d.dossier.nodes.filter((x) => x.id !== "me" && !(x.kind in { name: 1, email: 1, user: 1, phone: 1, domain: 1, plate: 1 })), sure = d.report.findings.length;
   const about = (n.length || sure ? `${sure} correct, ${d.report.unmarked} not looked at, ${d.report.false} false${d.report.removed.length ? `, ${d.report.removed.length} removed` : ""}` : "Run a scan first. What it finds is drawn here.");
@@ -150,10 +158,17 @@ function dosDraw() {
     dosNew(news, d.new); dos.box.firstChild.replaceWith(head); there.querySelector(":scope > .dos-new")?.remove(); there.prepend(news); dosMapOld();
     return;
   }
+  const bars = fresh === true && dosStays(d);
+  if (bars?.length) {
+    const at = dos.list.box, news = document.createDocumentFragment(), old = at.querySelectorAll(":scope > .dos-chips, :scope > .dos-by");
+    old[0].before(...bars); old.forEach((x) => x.remove());
+    dosNew(news, d.new); dos.box.firstChild.replaceWith(head); at.querySelector(":scope > .dos-new")?.remove(); at.prepend(news);
+    return;
+  }
   dos.box.replaceChildren(head, box);
   if (dos.view === "advice") { recDraw(box, d); return; }
   dosNew(box, d.new);
-  if (n.length || sure || d.report.tasks.length) { if (dos.view === "map") dosMap(box); else if (dos.view === "platforms") dosWhere(box, d.platforms); else dosReport(box, d.report); }
+  if (n.length || sure || d.report.tasks.length) { if (dos.view === "map") dosMap(box); else if (dos.view === "platforms") { dosWhere(box, d.platforms); dos.list = { box, keys: new Set(dosKeys(d.platforms)) }; } else dosReport(box, d.report); }
   if (!box.childNodes.length) box.append(el("p", "Nothing here yet.", "hint"));
 }
 
@@ -256,7 +271,7 @@ function dosSettle(nodes, edges, ix, steps, held) {
 function dosMap(box) {  // drawn when you first look at it, and then again only when you press Refresh
   if (dos.map) { box.append(dos.map.el); dosMapOld(); return; }
   const m = dos.map = { el: el("div", undefined, "dos-mapbox"), g: null };
-  m.el.append(el("p", "Drawing the map…", "hint")); box.append(m.el);
+  m.el.append(skMap()); box.append(m.el);
   if (tab === "dossier") dosOpen();
 }
 function dosOpen() {  // you are looking at the dossier now
@@ -397,15 +412,16 @@ function dosPlatforms(type) {  // from the statistics, with one type open
   dos.view = "platforms"; dosDraw(); go("dossier");
 }
 const DOS_ONLY = {  // the filters of the platforms: name, which accounts, what it says when you point at it
+  new: ["Not looked at", (f) => !f.mark, "Accounts you have not marked yet. What you mark stays in the list until you choose a filter again"],
   active: ["Active", (f) => f.mark === "me" && dos.d.state[f.key] === "active", "Correct accounts you can still reach"],
   old: ["Old", (f) => f.mark === "me" && dos.d.state[f.key] === "old", "Correct accounts that are gone or locked"],
   asked: ["Requested removal", (f) => !!ltrAsked(dos.d, f.page ? f.key.replace(/^page\//, "") : f.key.replace(/^account\//, "")), "Accounts you asked a website to delete, still waiting for an answer"],
 };
 function dosWhere(box, w) {
-  const bar = el("div", undefined, "chips dos-chips"), only = btn("Only correct", () => { dos.sure = !dos.sure; dosDraw(); }, "chip"), all = w.types.flatMap((k) => k.platforms.flatMap((x) => x.finds));
+  const bar = el("div", undefined, "chips dos-chips"), only = btn("Only correct", () => { dos.sure = !dos.sure; if (dos.sure) dos.only.delete("new"); dosDraw(); }, "chip"), all = w.types.flatMap((k) => k.platforms.flatMap((x) => x.finds));
   only.setAttribute("aria-pressed", String(dos.sure)); only.title = "Only accounts you marked Correct"; bar.append(only);
   for (const [k, [name, is, tip]] of Object.entries(DOS_ONLY)) {  // more than one: accounts that fit any of them
-    const n = all.filter(is).length, b = btn(name + (n ? " " + incNum(n) : ""), () => { if (!dos.only.delete(k)) dos.only.add(k); dosDraw(); }, "chip");
+    const n = all.filter(is).length, b = btn(name + (n ? " " + incNum(n) : ""), () => { if (!dos.only.delete(k)) { dos.only.add(k); if (k === "new") dos.sure = false; } dosDraw(); }, "chip");
     b.setAttribute("aria-pressed", String(dos.only.has(k))); b.title = tip; bar.append(b);
   }
   const pickers = el("div", undefined, "inc-bar dos-by"), order = { users: dos.d.targets.usernames, emails: dos.d.targets.emails };
@@ -425,7 +441,7 @@ function dosWhere(box, w) {
   const types = w.types.map((k) => ({ name: k.name, rows: k.platforms.map((x) => ({ name: x.name, finds: x.finds.filter(fits) })).filter((x) => x.finds.length) })).filter((k) => k.rows.length);
   const n = types.reduce((s, k) => s + k.rows.length, 0), max = Math.max(1, ...types.map((k) => k.rows.length));
   if (w.count) box.append(bar, ...(pickers.childNodes.length ? [pickers] : []));
-  if (!n) { box.append(el("p", w.count ? (any ? `No account of ${[by.users, by.emails].filter(Boolean).join(" or ")} fits these filters.` : dos.only.size ? `No account fits this: ${[...dos.only].map((k) => DOS_ONLY[k][0]).join(" or ")}.` : "No account is marked correct yet.") : "No accounts were found yet. Run the checks of usernames and emails, or upload a mailbox under New Scan, Advanced.")); return; }
+  if (!n) { box.append(el("p", w.count ? (any ? `No account of ${[by.users, by.emails].filter(Boolean).join(" or ")} fits these filters.` : dos.only.size === 1 && dos.only.has("new") ? "You have looked at every account." : dos.only.size ? `No account fits this: ${[...dos.only].map((k) => DOS_ONLY[k][0]).join(" or ")}.` : "No account is marked correct yet.") : "No accounts were found yet. Run the checks of usernames and emails, or upload a mailbox under New Scan, Advanced.")); return; }
   box.append(el("p", `Accounts on ${incNum(n)} ${n === 1 ? "platform" : "platforms"}. Profiles that turned up as pages are here too, posts and articles are not. False and removed ones are left out.`, "hint inc-src"));
   for (const k of types) {
     const x = el("details", undefined, "dos-type"), s = el("summary"), track = el("span", undefined, "track"), fill = el("span", undefined, "fill"), names = k.rows.map((y) => y.name);

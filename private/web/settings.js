@@ -77,7 +77,7 @@ async function showSettings() {
   bar.setAttribute("role", "tablist"); bar.setAttribute("aria-label", "Settings");
   for (const [k, name] of Object.entries(SETS)) { const t = btn(name, () => showSet(k)); t.dataset.set = k; t.setAttribute("role", "tab"); bar.append(t); }
   // one part at a time from the start: the others are hidden, and what is still loading says so
-  const later = (parts) => { const p = el("div", undefined, "panel"); p.dataset.part = parts; p.append(waiting()); return p; };
+  const later = (parts) => { const p = el("div", undefined, "panel"); p.dataset.part = parts; p.append(skWait(skForm(parts.length > 9 ? 5 : 3))); return p; };
   const lateSets = () => ["details", "family", "checks"].map((k) => { const p = later(k); p.dataset.mine = "1"; return p; });
   box.replaceChildren(bar, later("about firms vault tell assistant system requests"), ...lateSets()); showSet(setShown);
   try {
@@ -86,7 +86,7 @@ async function showSettings() {
     const vault = vaultPanel(); vault.dataset.part = "vault";
     box.replaceChildren(bar, personal(m), vault, telling(n), astPanel(a), lgsPanel("system"), lgsPanel("requests"), ...lateSets()); showSet(setShown);
     await showScanSets();
-  } catch (e) { box.querySelectorAll(".wait").forEach((x) => { x.className = "error"; x.textContent = e.message; }); }
+  } catch (e) { box.querySelectorAll("[data-part] > .wait").forEach((x) => { x.className = "error"; x.textContent = e.message; }); }
 }
 async function showScanSets() {  // the parts that come from Incognito: more details, the family and how scans are done
   const d = await get(incUrl("")), box = $("settings"), first = incPerson ? incFirst() : "";
@@ -169,9 +169,9 @@ function vaultPanel() {
   const say = (t, bad) => { msg.textContent = t; msg.className = bad ? "error" : ""; };
   const pw = (label, auto) => { const i = el("input"); i.type = "password"; i.maxLength = 500; i.autocomplete = auto; i.setAttribute("aria-label", label); i.placeholder = label; return i; };
   const show = async () => {
-    body.textContent = ""; vaultDirty = false;
+    body.replaceChildren(skWait(skRows(3))); vaultDirty = false;
     let s;
-    try { s = await get("/api/vault"); } catch (e) { say(e.message, true); return; }
+    try { s = await get("/api/vault"); } catch (e) { body.textContent = ""; say(e.message, true); return; }
     if (!s.exists) return start("Create a vault", "Choose a vault password, at least 10 characters. If you forget it, nobody can open the vault.", "/api/vault/create", true);
     if (!s.open) return start("Unlock", `The vault locks after ${s.idle_minutes} minutes without use, and when you sign out.`, "/api/vault/unlock", false);
     try { open((await get("/api/vault/entries")).entries); } catch { start("Unlock", "", "/api/vault/unlock", false); }
@@ -188,7 +188,7 @@ function vaultPanel() {
       say("Opening…");
       try { const r = await post(path, { password: a.value }); a.value = b.value = ""; say(""); open(r.entries); } catch (e) { say(e.message, true); }
     };
-    body.append(el("p", hint, "hint"), f);
+    body.replaceChildren(el("p", hint, "hint"), f);
     a.focus();
   };
   const open = (entries) => {

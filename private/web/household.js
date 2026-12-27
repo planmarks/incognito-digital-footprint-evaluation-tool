@@ -7,7 +7,7 @@ const hhMany = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 
 function hhPanel() {
   hh.box = el("section", undefined, "panel hh"); hh.box.id = "inc-home";
-  hh.box.append(vwHead("Home network and devices", "Loading…")); vwFold(hh.box);
+  hh.box.append(vwHead("Home network and devices", skLine()), skWait(skRows(4))); vwFold(hh.box);
   hhLoad();
   return hh.box;
 }

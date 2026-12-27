@@ -88,7 +88,7 @@ const NWS_STEPS = [["page", "Open a page"], ["mail", "Write a mail"], ["block", 
 function nwsPanel() {
   nws.box = el("section", undefined, "panel hh nws"); nws.box.id = "inc-subs";
   if (nws.who !== incPerson) Object.assign(nws, { who: incPerson, d: null, show: "", q: "", to: "", step: "", more: 30, note: nws.busy ? nws.note : "", bad: false });
-  nws.box.append(vwHead("Newsletters", "Loading…")); vwFold(nws.box);
+  nws.box.append(vwHead("Newsletters", skLine()), skWait(skRows(4))); vwFold(nws.box);
   nwsLoad();
   return nws.box;
 }

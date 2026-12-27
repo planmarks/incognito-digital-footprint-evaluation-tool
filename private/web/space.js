@@ -136,7 +136,34 @@ function question({ title, text = "", label = "", value = "", ok, options, dange
   });
 }
 
-const waiting = () => el("p", "Loading…", "hint wait");  // seen only when it takes a moment
+// ---------- skeletons: grey shapes where something is about to stand. They show only when it takes a moment
+const sk = (w, h, cls = "") => { const x = el("span", undefined, "sk " + cls); x.style.width = typeof w === "number" ? w + "px" : w; x.style.height = h + "px"; return x; };
+const skBox = (cls, ...inside) => { const x = el("div", undefined, cls); x.append(...inside); return x; };
+const skMany = (n, make) => Array.from({ length: n }, (_, i) => make(i));
+function skWait(...shapes) {  // a screen reader hears "Loading…" instead of the shapes
+  const x = skBox("wait", el("span", "Loading…", "sk-say"), ...shapes);
+  x.setAttribute("role", "status"); shapes.forEach((s) => s.setAttribute("aria-hidden", "true"));
+  return x;
+}
+const skRows = (n) => skBox("sk-rows", ...skMany(n, (i) => skBox("sk-row", sk([46, 34, 52, 40, 30][i % 5] + "%", 14), sk(150, 26, "round"))));
+const skForm = (n) => skBox("sk-form", sk(190, 24), sk("58%", 13), ...skMany(n, () => skBox("sk-field", sk(120, 13), sk("100%", 44, "field"))));
+const skLine = () => skWait(sk(260, 14));  // under the name of a card
+const skMap = () => skWait(sk(79, 30, "round sk-fresh"), skBox("sk-pills sk-kinds", ...[84, 82, 122, 106, 146, 90].map((w) => sk(w, 30, "round"))), skBox("dos-grid", skBox("dos-frame sk-map", ...skMany(13, (i) => {  // circles around one in the middle
+  const c = sk(i ? 16 : 34, i ? 16 : 34, "dot"), a = i * 2.4, r = i ? 10 + i * 2.4 : 0;
+  c.style.left = 50 + r * Math.cos(a) + "%"; c.style.top = 50 + r * Math.sin(a) + "%"; return c;
+})), skBox("sk-rows", sk(130, 18), sk("90%", 13), sk("70%", 13), sk("80%", 13))));
+function skPage(k) {  // a page of Incognito, about as large as it will be
+  const name = { dashboard: "Dashboard", scan: "New Scan", tools: "Extra tools", dossier: "Dossier" }[k], pills = { dashboard: [122, 118], scan: [122, 118, 116], tools: [], dossier: [60, 95, 76, 160] }[k];
+  const head = vwTitle(name, "\u00a0"), title = head.querySelector(".page-title"), folds = (n) => skMany(n, (i) => skBox("panel sk-fold", sk([210, 150, 180, 240, 130][i % 5], 18), sk([300, 380, 260][i % 3], 13)));
+  if (pills.length) title.append(skBox("wait sk-pills", ...pills.map((w) => sk(w, 38, "round")))), title.lastChild.setAttribute("aria-hidden", "true");
+  const who = () => skBox("sk-who", skBox("who-card", sk("75%", 22), sk("60%", 16), sk("45%", 16)), skBox("who-counts", ...skMany(4, (i) => sk([130, 165, 120, 150][i], 50, "round"))));
+  const tiles = () => skBox("sk-tiles", ...skMany(4, () => skBox("panel sk-tile", sk("55%", 16), sk(80, 54), sk("80%", 13), sk("65%", 13))));
+  const live = () => skBox("panel sk-live", sk(170, 22), sk("40%", 14), sk("100%", 8), skRows(4));
+  const body = { dashboard: () => [who(), el("hr"), tiles(), tiles()], scan: () => [who(), skBox("sk-pills sk-kinds", ...[80, 88, 112, 112, 134].map((w) => sk(w, 30, "round"))), live(), tiles(), tiles(), ...folds(5)], tools: () => folds(6),
+    dossier: () => [skBox("dos", skBox("panel", dos.view === "map" ? skMap() : skRows(8)))] }[k]();
+  return [head, skWait(...body)];
+}
+
 
 async function go(k) {  // the four pages of Incognito are drawn together and stay as they are; Settings is its own
   const from = tab;
@@ -144,10 +171,10 @@ async function go(k) {  // the four pages of Incognito are drawn together and st
   for (const b of document.querySelectorAll("nav [data-tab]")) { if (b.dataset.tab === k) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); }
   $("settings").hidden = k !== "settings"; $("incognito").hidden = k === "settings";
   document.querySelectorAll("#incognito > [data-view]").forEach((x) => { x.hidden = x.dataset.view !== k; });
+  if (k !== "settings" && !$("incognito").querySelector("[data-view]")) $("incognito").replaceChildren(...skPage(k));  // also when you go to another page while it loads
   if (from !== k) window.scrollTo(0, 0);
   window.tocBuild?.();  // the list on the left and the room for it come and go with the page, not only once everything has loaded
   if (k === "dossier") window.dosOpen?.();
-  if (k !== "settings" && !$("incognito").childNodes.length) $("incognito").append(waiting());
   try { if (k === "settings") await showSettings(); else if (from === "settings" || incWaiting || !$("incognito").querySelector("[data-view]")) await showIncognito(); } catch (e) { say(e.message, true); }
   window.tocBuild?.();
 }
