@@ -23,7 +23,7 @@ let incSocial = {};
 async function showIncognito() {
   const box = $("incognito"), y = window.scrollY;
   let d;
-  try { d = await get(incUrl("")); } catch (e) { if (incPerson) { incPerson = ""; return showIncognito(); } box.textContent = ""; box.append(el("p", e.message, "error")); return; }
+  try { d = await vwFresh(); } catch (e) { if (incPerson) { incPerson = ""; return showIncognito(); } box.textContent = ""; box.append(el("p", e.message, "error")); return; }
   if (tab === "settings") return;
   if (d.person !== incPerson) return;  // another person was chosen meanwhile
   incFamily = d.family; incSocial = d.social_names;

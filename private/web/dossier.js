@@ -27,7 +27,7 @@ async function dosLifeSay(key, value) {  // an account marked correct: active (s
   await dosFresh();
 }
 async function dosFresh() {  // the numbers, charts and the dossier follow; the lists stay where they are
-  const who = incPerson, d = await get(incUrl(""));
+  const who = incPerson, d = await vwFresh();
   if (who !== incPerson || tab === "settings") return;
   dos.d = d;
   document.querySelectorAll("#incognito .inc-tiles").forEach((x) => x.replaceWith(incTiles(d, x.dataset.page)));

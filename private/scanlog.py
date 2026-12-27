@@ -4,6 +4,7 @@ Only notes. Nothing here changes what a scan does, and nothing that goes wrong h
 While a scan runs, a small file says so. If it is still there when Incognito starts, the scan before was cut off, and the log says how.
 """
 import json
+import os
 import re
 import threading
 import time
@@ -109,9 +110,10 @@ def ask():
 
 def awake(p):
     """Why the computer may fall asleep in the middle of this scan, or "". p: what holds it awake."""
-    if p is None:
-        return "there is no systemd-inhibit here"
-    return "" if p.poll() is None else f"systemd-inhibit ended with code {p.poll()}"
+    if p is None or p.poll() is not None:
+        return "it was not asked"
+    from .awake import HELD
+    return "" if os.name == "nt" or HELD.exists() else "the service incognito-awake does not hold it, run the installer again"
 
 
 @_safe

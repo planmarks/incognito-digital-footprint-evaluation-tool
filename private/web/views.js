@@ -30,17 +30,30 @@ function vwTop(d, k) {
   row.append(vwCard(d), vwCounts(d)); head.append(row, ...(k === "scan" ? [vwScope(d)] : []), ...vwNeeds(d));
   return head;
 }
-function vwScope(d) {  // New Scan: which kinds of detail the next scan looks for. Switched-off kinds are skipped and keep their last results
-  const wrap = el("div", undefined, "scan-scope chips"); wrap.append(el("span", "Look for", "scope-lab"));
-  for (const [k, label, tip] of [["emails", "Emails", ""], ["usernames", "Usernames", ""], ["passwords", "Passwords", "Only for you, from the password vault"], ["phones", "Phone numbers", "Searched for among the pages that mention you (deep scan)"]]) {
-    const b = btn(label, async () => {
-      const on = b.getAttribute("aria-pressed") !== "true";
-      const scope = ["emails", "usernames", "passwords", "phones"].filter((x) => (x === k ? on : d.settings.scope.includes(x)));
-      try { await post("/api/incognito/settings", { auto: d.settings.auto, scope }); } catch (e) { return question({ title: "Not saved", text: e.message, ok: "OK" }); }
-      d.settings.scope = scope; b.setAttribute("aria-pressed", String(on));
-    }, "chip");
-    b.setAttribute("aria-pressed", String(d.settings.scope.includes(k))); if (tip) b.title = tip; wrap.append(b);
+const VW_KINDS = ["emails", "usernames", "passwords", "phones"];
+let vwSaved = Promise.resolve();  // changes under "Look for" are saved one by one; a scan waits for them
+async function vwFresh() {  // everything about this person, never from before a click that was still being saved
+  for (;;) {
+    const was = vwSaved;
+    await was;
+    const d = await get(incUrl(""));
+    if (was === vwSaved) return d;
   }
+}
+function vwScope(d) {  // New Scan: which kinds of detail the next scan looks for. Switched-off kinds are skipped and keep their last results
+  const wrap = el("div", undefined, "scan-scope chips"), chips = {}; let kept = d.settings.scope; wrap.append(el("span", "Look for", "scope-lab"));
+  for (const [k, label, tip] of [["emails", "Emails", ""], ["usernames", "Usernames", ""], ["passwords", "Passwords", "Only for you, from the password vault"], ["phones", "Phone numbers", "Searched for among the pages that mention you (deep scan)"]]) {
+    const b = btn(label, () => {
+      show(VW_KINDS.filter((x) => (x === k) !== d.settings.scope.includes(x)));  // at once, so that the next click builds on this one
+      vwSaved = vwSaved.then(async () => {
+        const scope = d.settings.scope;
+        try { await post("/api/incognito/settings", { auto: d.settings.auto, scope }); kept = scope; } catch (e) { show(kept); question({ title: "Not saved", text: e.message, ok: "OK" }); }
+      });
+    }, "chip");
+    if (tip) b.title = tip; chips[k] = b; wrap.append(b);
+  }
+  const show = (scope) => { d.settings.scope = scope; for (const k in chips) chips[k].setAttribute("aria-pressed", String(scope.includes(k))); };
+  show(kept);
   return wrap;
 }
 function vwCard(d) {
@@ -114,6 +127,7 @@ function vwNeeds(d) {  // what is missing for a good scan
 async function vwScan(depth) {
   const people = vwAll ? ["", ...incFamily.map((m) => m.id)] : [incPerson];
   let g;
+  await vwSaved;
   try { g = await post("/api/incognito/run", { parts: [], people, depth }); } catch (e) { await question({ title: "Not started", text: e.message, ok: "OK" }); return; }
   const all = vwAll;
   vwAll = false;  // for a single scan

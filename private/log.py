@@ -192,6 +192,7 @@ def _collect():
         if at.get("boot") not in (None, "", got["boot"]):
             during = bool(inc._run["running"]) and got["started"] > inc._run["started"]  # after an update it is only noticed at the next scan
             add("problem" if during else "start", f"The online helper started again at {datetime.fromtimestamp(got['started']):%H:%M:%S}" + (", in the middle of a scan" if during else ""), during)
+            biz._write(_place(), json.dumps({"boot": got["boot"], "last": 0}))  # noted once, also when it has no lines yet
         out += got["rows"]
         at = {"boot": got["boot"], "last": got["last"]}
         if not got["more"]:

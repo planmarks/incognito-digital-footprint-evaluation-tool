@@ -1,0 +1,23 @@
+[Unit]
+Description=Incognito: keeps the computer awake while a scan runs
+
+[Service]
+# Started by incognito-awake.path. It only looks how old the page's file is: older than 4 minutes or gone, and the computer may sleep again.
+# The file "on" tells the page that it worked; it is only made once the system agreed.
+ExecStart=/usr/bin/systemd-inhibit --what=sleep:idle --mode=block --who=Incognito "--why=A scan is running" /bin/sh -c 'touch /run/incognito-awake/on; while [ -n "$$(find /var/lib/incognito/awake -mmin -4 2>/dev/null)" ]; do sleep 5; done'
+RuntimeDirectory=incognito-awake
+RuntimeDirectoryMode=0755
+
+# it needs the system's own bus to ask, and nothing else
+PrivateNetwork=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+MemoryMax=50M
+TasksMax=16

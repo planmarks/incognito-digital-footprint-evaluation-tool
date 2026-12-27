@@ -105,10 +105,10 @@ install -d -o root -g root -m 0755 /etc/incognito-notify
 key /etc/incognito-notify/incognito.key
 chown "$PERSON:" /etc/incognito-notify/incognito.key
 chmod 0400 /etc/incognito-notify/incognito.key
-cp system/incognito.service system/incognito-check.service system/incognito-lan.service /etc/systemd/system/
+cp system/incognito.service system/incognito-check.service system/incognito-lan.service system/incognito-awake.service system/incognito-awake.path /etc/systemd/system/
 systemctl daemon-reload
-systemctl enable -q incognito incognito-check incognito-lan
-systemctl restart incognito incognito-check incognito-lan
+systemctl enable -q incognito incognito-check incognito-lan incognito-awake.path
+systemctl restart incognito incognito-check incognito-lan incognito-awake.path
 install -d -m 0755 /etc/systemd/user
 install -m 0644 system/incognito-notify.service system/incognito-claude.service /etc/systemd/user/
 systemctl --global enable -q incognito-notify incognito-claude
@@ -123,6 +123,12 @@ for s in incognito:8091 incognito-check:8092 incognito-lan:8095; do
   done
   [ "$OK" ] || { echo "${s%:*} did not start. Send this output:"; journalctl -u "${s%:*}" -n 30 --no-pager; exit 1; }
 done
+
+# a scan can take hours: can it keep the computer awake? Tried once, the way the page does it
+runuser -u incognito -- touch "$S/awake"
+for _ in $(seq 10); do [ -e /run/incognito-awake/on ] && break; sleep 1; done
+[ -e /run/incognito-awake/on ] || echo "   Note: Incognito cannot keep this computer awake during a long scan. Turn off automatic suspend before one, and send this: $(journalctl -u incognito-awake -n 3 --no-pager -o cat 2>&1)"
+rm -f "$S/awake"
 
 echo "6. Checking that your details are closed off"
 for u in incognito-check incognito-lan; do

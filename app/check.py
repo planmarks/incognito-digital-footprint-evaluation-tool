@@ -448,10 +448,15 @@ def _answers(folder):
         return ""
 
 
+def _cause(before, code):
+    """Why the computer ended a program, or "" if it ended by itself."""
+    killed = watch.memory().get("killed", 0) - before.get("killed", 0)
+    return "it was ended because the memory of the online helper ran out" if killed > 0 else f"something else on the computer ended it (signal {-code})" if code and code < 0 else ""
+
+
 def _note(folder, before, code):
     """What the log says about a program that ended: its numbers, and if the computer ended it."""
-    killed = watch.memory().get("killed", 0) - before.get("killed", 0)
-    return "; ".join(filter(None, [_answers(folder), "it was ended because the memory of the online helper ran out" if killed > 0 else f"something else on the computer ended it (signal {-code})" if code and code < 0 else ""]))
+    return "; ".join(filter(None, [_answers(folder), _cause(before, code)]))
 
 
 def _run(cmd, out_dir, seconds, done=None):
@@ -477,8 +482,10 @@ def _run(cmd, out_dir, seconds, done=None):
         watch.program(name, began, p.returncode, stopped=True, note=_answers(out_dir))
         raise HTTPException(409, "The scan was stopped.")
     said = (out + err).decode("utf-8", "replace")[-2000:]
-    watch.program(name, began, 0 if done and done(said) else p.returncode, out=said, note=_note(out_dir, mem, p.returncode))
-    return p.returncode, said
+    note = _note(out_dir, mem, p.returncode)
+    watch.program(name, began, 0 if done and done(said) else p.returncode, out=said, note=note)
+    # what it printed last is not why it ended, if the computer ended it. This also reaches the page when the helper itself goes down right after
+    return p.returncode, said + (f"\n{note}" if p.returncode and _cause(mem, p.returncode) else "")
 
 
 def _name(cmd):

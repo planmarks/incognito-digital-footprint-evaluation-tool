@@ -1,0 +1,9 @@
+[Unit]
+Description=Incognito: notices that a scan runs
+
+[Path]
+# the page writes this file at the start of a scan and every minute after that
+PathChanged=/var/lib/incognito/awake
+
+[Install]
+WantedBy=multi-user.target

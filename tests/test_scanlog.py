@@ -1,13 +1,16 @@
 """What the System log says about a long scan of many usernames: how far it came, how the websites answered, and why it ended."""
 import asyncio
 import json
+import sys
 import time
+from pathlib import Path
 from types import SimpleNamespace as NS
 
 import pytest
 from test_marks import c, clean, me  # noqa: F401
 
 from app import check, maigretlog, watch
+from private import awake
 from private import incognito as inc
 from private import log, scanlog
 
@@ -116,15 +119,35 @@ def test_a_scan_that_was_cut_off(said, monkeypatch, told, boot, why):
     assert len(said()) == n  # said once
 
 
+def test_ubuntu_is_kept_awake_through_a_file(clean, monkeypatch, tmp_path):  # noqa: F811
+    monkeypatch.setattr(awake, "FRESH", 0.02)
+    a = awake.Awake()
+    f = awake._file()
+    assert f.is_file() and a.poll() is None
+    f.write_text("old")
+    time.sleep(0.3)
+    assert f.read_text() != "old"  # kept fresh
+    monkeypatch.setattr(awake, "HELD", tmp_path / "on")
+    monkeypatch.setattr(scanlog, "os", NS(name="posix"))
+    assert "run the installer again" in scanlog.awake(a)
+    (tmp_path / "on").touch()
+    assert scanlog.awake(a) == ""
+    a.terminate()
+    assert not f.exists() and a.poll() == 0 and scanlog.awake(a) == "it was not asked"
+    root = Path(__file__).parent.parent
+    service, path = (root / "system/incognito-awake.service").read_text(), (root / "system/incognito-awake.path").read_text()
+    assert "PathChanged=/var/lib/incognito/awake\n" in path and "/var/lib/incognito/awake -mmin" in service and "/run/incognito-awake/on" in service
+
+
 def test_looks_at_a_running_scan(said, monkeypatch):
     monkeypatch.setitem(inc._run, "running", True)
     monkeypatch.setitem(inc._run, "started", time.time())
-    monkeypatch.setitem(inc._awake, "proc", NS(poll=lambda: 1))
+    monkeypatch.setitem(inc._awake, "proc", None)
     now = {"memory": {"now": 1400 << 20, "peak": 0, "most": 1500 << 20, "killed": 2}, "running": [{"name": "maigret", "seconds": 300, "note": "7,000 of 10,000 sites checked"}]}
     monkeypatch.setattr(scanlog, "ask", lambda: now)
     scanlog.at("username 3 of 30")
     scanlog.look(1, 60)
-    assert "could not be asked to stay awake during the scan (systemd-inhibit ended with code 1)" in said()[-1]
+    assert "could not be asked to stay awake during the scan (it was not asked)" in said()[-1]
     n = len(said())
     scanlog.look(2, 61)
     assert len(said()) == n
@@ -183,9 +206,24 @@ def test_memory_as_linux_counts_it(tmp_path, monkeypatch):
     monkeypatch.setattr(watch, "Path", lambda p: tmp_path / p.lstrip("/"))
     assert watch.memory() == {"now": 100, "peak": 0, "most": 0, "killed": 2}
     before = {"killed": 1}
+    monkeypatch.setattr(check.watch, "memory", lambda n=iter([{"killed": 1}] + [{"killed": 2}] * 9): next(n))
+    code, text = check._run([sys.executable, "-c", "import sys; sys.exit('KeyError: an old one')"], tmp_path, 30)
+    assert code == 1 and text.splitlines()[-1] == "it was ended because the memory of the online helper ran out"  # not the last thing it happened to print
+    monkeypatch.undo()
+    monkeypatch.setattr(watch, "Path", lambda p: tmp_path / p.lstrip("/"))
     assert "memory of the online helper ran out" in check._note(tmp_path, before, -9) and "signal 9" in check._note(tmp_path, {"killed": 2}, -9) and check._note(tmp_path, {"killed": 2}, 0) == ""
     (tmp_path / "proc/self/cgroup").unlink()
     assert watch.memory() == {}
+
+
+def test_the_helper_that_started_again_is_noted_once(said, monkeypatch):
+    log._place().parent.mkdir(parents=True, exist_ok=True)
+    log._place().write_text(json.dumps({"boot": "old", "last": 5}))
+    monkeypatch.setattr(log.httpx, "post", lambda *a, **k: NS(status_code=200, json=lambda: {"boot": "new", "started": time.time(), "rows": [], "last": 0, "more": False}))
+    for _ in range(3):
+        log._collect()
+    assert sum("started again" in x for x in said()) == 1
+    log._place().unlink()
 
 
 def test_the_helper_that_started_again(said, monkeypatch):
