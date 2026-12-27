@@ -630,10 +630,15 @@ def ghunt(b: GEmail):
                 raise HTTPException(409, "GHunt's Google sign-in has run out. Sign in again (see the README).")
             raise HTTPException(502, "GHunt did not finish.")
         data = json.loads(f.read_text(encoding="utf-8"))
+        m = Path(d) / "missed.json"  # see ghuntfix.py
+        missed = json.loads(m.read_text(encoding="utf-8")) if m.is_file() else []
     p = _pick(data, "PROFILE_CONTAINER") or {}
     prof = p.get("profile") or {}
     maps = p.get("maps") or {}
     photo = _pick(prof, "profilePhotos", "PROFILE") or {}
+    stats = maps.get("stats") if isinstance(maps.get("stats"), dict) else {}
+    count = lambda *names: sum(stats[n] for n in names if isinstance(stats.get(n), int))  # noqa: E731
+    did = lambda part, value: None if part in missed else value  # noqa: E731 - None: Google did not say
     return {"found": True,
             "id": _short(prof.get("personId", "")),
             "name": _short(_pick(prof, "names", "PROFILE", "fullname") or ""),
@@ -641,8 +646,8 @@ def ghunt(b: GEmail):
             "photo": _short(photo.get("url", "")) if photo.get("isDefault") is False else "",
             "last_edit": _short(_pick(prof, "sourceIds", "PROFILE", "lastUpdated") or ""),
             "services": [_short(x) for x in (_pick(prof, "inAppReachability", "PROFILE", "apps") or [])][:30],
-            "maps_reviews": len(maps.get("reviews") or []), "maps_photos": len(maps.get("photos") or []),
-            "calendar": bool(p.get("calendar")), "games": bool(p.get("play_games")),
+            "maps_reviews": did("maps", len(maps.get("reviews") or []) or count("Reviews", "Ratings")), "maps_photos": did("maps", len(maps.get("photos") or []) or count("Photos")),
+            "calendar": did("calendar", bool(p.get("calendar"))), "games": did("games", bool(p.get("play_games"))),
             "maps": f"https://www.google.com/maps/contrib/{quote(str(prof.get('personId', '')))}" if prof.get("personId") else ""}
 
 

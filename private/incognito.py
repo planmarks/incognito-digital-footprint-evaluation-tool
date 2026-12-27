@@ -1166,7 +1166,8 @@ def _google(emails):
             break
         _step(f"Looking for a Google account behind {e} with GHunt")
         try:
-            rows.append({"email": e, **call("/ghunt", {"email": e}, 330)})
+            got = call("/ghunt", {"email": e}, 330)
+            rows.append({"email": e, **got, **{k: v for k, v in was.get(e, {}).items() if k in got and got[k] is None}})  # a part that gave no answer this time: keep what was known
             if rows[-1].get("found"):
                 _found(e, "Public Google account", rows[-1].get("name") or e, e, url=rows[-1].get("maps") or "")
             else:

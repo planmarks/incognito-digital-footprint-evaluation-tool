@@ -631,8 +631,8 @@ function incPartBody(p, k, r, d) {
     if (x.error && !x.found) { p.append(row(x.email, x.error)); continue; }
     if (!x.found) { p.append(row(x.email, "No public Google account found.")); continue; }
     const facts = [x.error && `From an earlier scan, the last one did not work: ${x.error.replace(/\.$/, "")}`, x.name && `Name shown: ${x.name}`, x.own_photo ? "Has its own profile picture" : "Default profile picture",
-      x.last_edit && `Profile last changed: ${x.last_edit}`, `Maps: ${x.maps_reviews} reviews, ${x.maps_photos} photos`,
-      x.calendar ? "Calendar is PUBLIC" : "Calendar not public", x.games ? "Has a Play Games profile" : "",
+      x.last_edit && `Profile last changed: ${x.last_edit}`, x.maps_reviews == null ? "Maps: Google did not say, look at the Maps profile" : `Maps: ${x.maps_reviews} reviews, ${x.maps_photos} photos`,
+      x.calendar ? "Calendar is PUBLIC" : x.calendar == null ? "Calendar: Google did not say" : "Calendar not public", x.games ? "Has a Play Games profile" : "",
       x.services?.length ? "Services: " + x.services.join(", ") : ""].filter(Boolean).join(" · ");
     p.append(dosRow(row(x.email + (x.id ? ` (Google ID ${x.id})` : ""), facts, dosButtons("google/" + x.email), ...(x.maps ? [incLink("Maps profile", x.maps)] : [])), "google/" + x.email));
   }
