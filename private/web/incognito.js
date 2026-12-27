@@ -159,7 +159,7 @@ const incLive = (() => {
   const box = el("section", undefined, "panel inc-live"), L = { box, run: 0, last: 0, running: false, wait: [], shown: 0, tally: {}, timer: 0, hold: false };
   box.setAttribute("aria-label", "Live view of the check");
   L.head = el("div", undefined, "inc-live-head"); L.state = el("b"); L.count = el("span", undefined, "hint");
-  L.stop = incSmall("Stop", async () => { L.stop.disabled = true; L.stop.textContent = "Stopping…"; try { await post("/api/incognito/stop", {}); } catch { /* it goes on */ } });
+  L.stop = incSmall("Stop", async (e) => { L.stop.disabled = true; L.stop.textContent = "Stopping…"; try { await post("/api/incognito/stop", { how: e?.detail ? "mouse" : "keyboard" }); } catch { /* it goes on */ } });
   L.head.append(el("i"), L.state, L.stop, L.count);
   L.body = el("div");
   L.dots = incSvg("g", {});

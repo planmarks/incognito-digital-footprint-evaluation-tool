@@ -164,7 +164,7 @@ The pages are simple:
 
 **AI assistant** — if you already use an AI assistant that supports MCP, it can do some of the slow work. See [Connecting your AI assistant](#connecting-your-ai-assistant).
 
-**Logs** — when something does not work, look in Settings. **System** shows scans, programs and problems, and which tools are installed. **Requests** shows every request the online helper made and how the website answered (status, size and time, never the content). Tools such as Sherlock make their own requests, so they appear in System as one line each. Lines are kept for 14 days, on your computer only.
+**Logs** — when something does not work, look in Settings. **System** shows scans, programs and problems, and which tools are installed. **Requests** shows every request the online helper made and how the website answered (status, size and time, never the content). Tools such as Sherlock make their own requests, so they appear in System as one line each; for Maigret it also says how many sites answered, refused or timed out. During a long scan, System notes every 5 minutes how far it is and how much memory is in use, and afterwards why it ended. Lines are kept for 14 days, on your computer only.
 
 You can export both logs to send to somebody who helps you. Names, emails, phone numbers, usernames and other details from Settings are replaced before anything is saved, and passwords and keys are never noted. An export does name websites where something was found, so read it before you send it.
 

@@ -3,11 +3,13 @@
 Only kept in memory, and only the newest. Incognito collects it and takes your details out before it saves anything. What a website
 answered is not kept, only how: the status, the kind, the size and the time it took. Keys travel in headers, which are not noted at all.
 """
+import re
 import secrets
 import threading
 import time
 from collections import deque
 from contextvars import ContextVar
+from pathlib import Path
 
 BOOT, STARTED = secrets.token_hex(4), time.time()  # a new BOOT tells Incognito that the counting began again
 MOST = 4000
@@ -27,10 +29,29 @@ def web(began, **x):
     _add({"what": "web", "t": began, "ms": round((time.time() - began) * 1000), **x})
 
 
-def program(name, began, code, late=False, out="", stopped=False):
-    """A program that ran. stopped: you stopped the scan. Its last words are only kept when it did not end well."""
+def program(name, began, code, late=False, out="", stopped=False, note=""):
+    """A program that ran. stopped: you stopped the scan. Its last words are only kept when it did not end well. note: what it did, in numbers."""
     bad = (late or code != 0) and not stopped
-    _add({"what": "program", "t": began, "ms": round((time.time() - began) * 1000), "name": name, "code": code, "late": late, "stopped": stopped, "out": out.strip()[-800:] if bad else ""})
+    _add({"what": "program", "t": began, "ms": round((time.time() - began) * 1000), "name": name, "code": code, "late": late, "stopped": stopped, "out": out.strip()[-800:] if bad else "", **({"note": note} if note else {})})
+
+
+def memory():
+    """{now, peak, most (0 is no limit), killed: programs that were ended because it ran out} in bytes, of this service with all it
+    started, as Linux counts it. {} where it does not."""
+    try:
+        own = next(x[3:].strip() for x in Path("/proc/self/cgroup").read_text().splitlines() if x.startswith("0::"))
+        at = Path("/sys/fs/cgroup" + own)
+
+        def number(name):
+            try:
+                x = (at / name).read_text().strip()
+            except OSError:  # peak is not there on older systems
+                return 0
+            return int(x) if x.isdigit() else 0
+        killed = re.search(r"^oom_kill (\d+)", (at / "memory.events").read_text(), re.M)
+        return {"now": number("memory.current"), "peak": number("memory.peak"), "most": number("memory.max"), "killed": int(killed[1]) if killed else 0}
+    except (OSError, StopIteration):
+        return {}
 
 
 def since(boot, after, most=1000):

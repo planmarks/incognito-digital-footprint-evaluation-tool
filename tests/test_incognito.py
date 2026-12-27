@@ -336,7 +336,7 @@ def test_tool_programs(monkeypatch, tmp_path):
                                           "kim,GitHub,https://github.com/,https://github.com/kim,Claimed,200,1\n"
                                           "kim,GitLab,https://gitlab.com/,https://gitlab.com/kim,Available,200,1\n"
                                           "kim,Odd,https://odd.io/,https://odd.io/kim,WAF,403,1\n", encoding="utf-8")
-        if cmd[0].name == "maigret":
+        if "maigretlog.py" in str(cmd[2]):
             (d / "out").mkdir()
             (d / "out/report_kim_simple.json").write_text(js.dumps({
                 "GitHub": {"url_user": "https://github.com/kim", "status": {"status": "Claimed", "url": "https://github.com/kim", "ids": {"fullname": "Kim", "_extractor": "x"}, "tags": ["coding", 5]}},

@@ -1,0 +1,200 @@
+"""What the System log says about a long scan of many usernames: how far it came, how the websites answered, and why it ended."""
+import asyncio
+import json
+import time
+from types import SimpleNamespace as NS
+
+import pytest
+from test_marks import c, clean, me  # noqa: F401
+
+from app import check, maigretlog, watch
+from private import incognito as inc
+from private import log, scanlog
+
+
+@pytest.fixture()
+def said(c, clean, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(log, "_ask", {"on": False})
+    monkeypatch.setattr(scanlog, "_pulse", {})
+    log._new.clear()
+    scanlog._file().unlink(missing_ok=True)
+    yield lambda: [x["text"] for x in list(log._new)]
+    scanlog._over.set()
+    scanlog._file().unlink(missing_ok=True)
+
+
+def helper(monkeypatch, maigret=lambda u: {"sites": []}, username=None):
+    def call(path, body, seconds=180):
+        if path == "/tools":
+            return {"sherlock": False, "maigret": True}
+        if path == "/username":
+            return username(body["username"]) if username else {"sites": [{"site": "GitHub", "url": "https://github.com/" + body["username"], "found": True}], "by_hand": []}
+        return maigret(body["username"]) if path == "/maigret" else {}
+    monkeypatch.setattr(inc, "call", call)
+
+
+def scan(depth="deep"):
+    inc.start(["usernames"], depth=depth)
+    for _ in range(300):
+        if not inc._run["running"]:
+            return
+        time.sleep(0.02)
+    raise AssertionError("it goes on")
+
+
+def test_a_whole_scan(c, said, monkeypatch):  # noqa: F811
+    me(c, usernames=["one", "two", "three", "with space"], social={})
+    with inc.files._lock:
+        d = inc.load()
+        d["settings"]["skip"] = {"usernames": ["three"]}
+        d["settings"]["tools"]["maigret_all"] = True
+        inc._save(d)
+    helper(monkeypatch)
+    scan()
+    t = said()
+    assert "Usernames: 2 of 3 will be checked, 1 unticked, 1 more cannot be searched because of a space or another character that websites do not take. Sherlock: yes. Maigret: over 10,000 sites" in t
+    assert any(x.startswith("Username 1 of 2 (one) is done after") and "1 accounts found, 1 of them new" in x for x in t) and "Usernames: 2 of 2 done" in t
+    assert not scanlog._file().exists() and t[-1].startswith("Deep Scan finished after")
+
+
+def test_usernames_left_out_are_mentioned(c, said):  # noqa: F811
+    me(c, usernames=["one", "two"], social={})
+    for change, why in (({"scope": ["emails"]}, "Usernames is switched off under Look for"), ({"skip": {"usernames": ["one", "two"]}}, "all 2 are unticked")):
+        with inc.files._lock:
+            d = inc.load()
+            d["settings"].update({"scope": list(inc.SCOPE), "skip": {}, **change})
+            inc._save(d)
+        scanlog.plan(["breaches"], "deep")
+        assert said()[-1] == "Usernames are not part of this scan: " + why
+
+
+def test_who_stopped_it(c, said, monkeypatch):  # noqa: F811
+    me(c, usernames=["one", "two", "three"], social={})
+
+    def maigret(u):
+        if u == "two":
+            assert c.post("/api/incognito/stop", json={"how": "keyboard"}, headers={"user-agent": "Mozilla/5.0 (X11) Gecko Firefox/140.0"}).status_code == 200
+            raise inc.files.Bad("The scan was stopped.")
+        return {"sites": []}
+    helper(monkeypatch, maigret)
+    scan()
+    t = said()
+    assert "Usernames: 1 of 3 done, 2 left for the next scan" in t and any(x.startswith("Username 2 of 3 (two) was cut short") for x in t) and not any("Username 3" in x for x in t)
+    assert t[-1].startswith("Deep Scan was stopped after") and t[-1].endswith("the Stop button on the page was pressed with the keyboard, in Firefox")
+    assert c.post("/api/incognito/stop", json={}).status_code == 200  # a page from before
+
+
+def test_one_username_that_ends_the_rest(c, said, monkeypatch):  # noqa: F811
+    me(c, usernames=["one", "two", "three"], social={})
+
+    def username(u):
+        if u == "two":
+            raise inc.files.Bad("The check failed.")
+        return {"sites": [], "by_hand": []}
+    helper(monkeypatch, username=username)
+    scan()
+    assert any("Username 2 of 3 (two) ended the check of all usernames" in x and "1 were not reached: Bad: The check failed." in x for x in said())
+
+
+@pytest.mark.parametrize("told, boot, why", [(True, "a", "an update or a restart"), (True, "b", "restarted or turned off"), (False, "b", "without warning, for example a power cut"), (False, "a", "crashed, ran out of memory")])
+def test_a_scan_that_was_cut_off(said, monkeypatch, told, boot, why):
+    monkeypatch.setattr(scanlog, "_boot", lambda: "a")
+    monkeypatch.setitem(inc._run, "running", True)
+    monkeypatch.setitem(inc._run, "started", time.time())
+    monkeypatch.setitem(inc._run, "depth", "deep")
+    monkeypatch.setattr(watch, "memory", lambda: {"now": 200 << 20, "peak": 300 << 20, "most": 800 << 20, "killed": 0})
+    scanlog._at.update(told=False)
+    scanlog.at("username 5 of 30")
+    if told:
+        scanlog.told_to_stop()
+        assert "at username 5 of 30" in said()[-1]
+    monkeypatch.setattr(scanlog, "_boot", lambda: boot)
+    scanlog.cut_off()
+    assert "The last scan was cut off (Deep Scan" in said()[-1] and "at username 5 of 30" in said()[-1] and why in said()[-1] and "the page 200 of 800 MB, at most 300" in said()[-1]
+    n = len(said())
+    scanlog.cut_off()
+    assert len(said()) == n  # said once
+
+
+def test_looks_at_a_running_scan(said, monkeypatch):
+    monkeypatch.setitem(inc._run, "running", True)
+    monkeypatch.setitem(inc._run, "started", time.time())
+    monkeypatch.setitem(inc._awake, "proc", NS(poll=lambda: 1))
+    now = {"memory": {"now": 1400 << 20, "peak": 0, "most": 1500 << 20, "killed": 2}, "running": [{"name": "maigret", "seconds": 300, "note": "7,000 of 10,000 sites checked"}]}
+    monkeypatch.setattr(scanlog, "ask", lambda: now)
+    scanlog.at("username 3 of 30")
+    scanlog.look(1, 60)
+    assert "could not be asked to stay awake during the scan (systemd-inhibit ended with code 1)" in said()[-1]
+    n = len(said())
+    scanlog.look(2, 61)
+    assert len(said()) == n
+    scanlog.look(3, 7260)
+    assert "stood still for 2 h 0 min, while at username 3 of 30" in said()[-1]
+    monkeypatch.setattr(scanlog, "ask", lambda: None)
+    scanlog.look(4, 60)
+    assert "does not answer, while at username 3 of 30" in said()[-1] and "1,400 of 1,500 MB, 2 programs ended because it ran out" in said()[-1]
+    n = len(said())
+    scanlog.look(6, 60)
+    assert len(said()) == n  # said once, not every minute
+    monkeypatch.setattr(scanlog, "ask", lambda: now)
+    scanlog.look(10, 60)
+    assert said()[-2] == "The online helper answers again" and "Still at username 3 of 30" in said()[-1] and "maigret for 5 min, 7,000 of 10,000 sites checked" in said()[-1]
+
+
+def test_a_note_never_stops_a_scan(c, said, monkeypatch):  # noqa: F811
+    me(c, usernames=["one"], social={})
+    helper(monkeypatch)
+
+    def broken(*a, **k):
+        raise OSError("disk full")
+    monkeypatch.setattr(scanlog.biz, "_write", lambda p, text, real=scanlog.biz._write: broken() if p == scanlog._file() else real(p, text))
+    scan()
+    assert "Usernames: 1 of 1 done" in said()
+
+
+def test_maigret_is_counted_and_unchanged(tmp_path):
+    def site(name, error="", http=200):
+        return {"status": NS(status=NS(name=name), error=NS(type=error) if error else None), "http_status": http}
+    all_ = {"a": site("CLAIMED"), "b": site("AVAILABLE", http=404), "c": site("UNKNOWN", "Request timeout", 0), "d": site("UNKNOWN", "Rate limited", 429), "e": site("ILLEGAL")}
+
+    async def search(*, site_dict, output_container):
+        output_container.update(all_)
+        await asyncio.sleep(0.05)
+        if "stop" in site_dict:
+            raise KeyboardInterrupt
+        return output_container
+    p = tmp_path / "progress.json"
+    got = asyncio.run(maigretlog.follow(search, str(p), 0.01)(site_dict=dict.fromkeys("abcdefg"), output_container={}))
+    assert got == all_
+    assert {k: v for k, v in json.loads(p.read_text()).items() if k not in ("seconds", "mb")} == {
+        "all": 7, "done": 5, "found": 1, "absent": 1, "unsure": 3, "why": {"Request timeout": 1, "Rate limited": 1, "illegal": 1}, "http": {"429": 1}}
+    assert check._answers(tmp_path).startswith("5 of 7 sites checked: 1 found, 1 not there, 3 without a clear answer (Request timeout 1, Rate limited 1, username not allowed there 1), refusals by number: 429 x 1")
+    p.write_text("[1]")
+    assert check._answers(tmp_path) == "" == check._answers(tmp_path / "none")
+
+
+def test_memory_as_linux_counts_it(tmp_path, monkeypatch):
+    at = tmp_path / "sys/fs/cgroup/system.slice/x.service"
+    at.mkdir(parents=True)
+    (tmp_path / "proc/self").mkdir(parents=True)
+    (tmp_path / "proc/self/cgroup").write_text("0::/system.slice/x.service\n")
+    for k, v in {"memory.current": "100\n", "memory.max": "max\n", "memory.events": "low 0\noom 3\noom_kill 2\noom_group_kill 0\n"}.items():
+        (at / k).write_text(v)
+    monkeypatch.setattr(watch, "Path", lambda p: tmp_path / p.lstrip("/"))
+    assert watch.memory() == {"now": 100, "peak": 0, "most": 0, "killed": 2}
+    before = {"killed": 1}
+    assert "memory of the online helper ran out" in check._note(tmp_path, before, -9) and "signal 9" in check._note(tmp_path, {"killed": 2}, -9) and check._note(tmp_path, {"killed": 2}, 0) == ""
+    (tmp_path / "proc/self/cgroup").unlink()
+    assert watch.memory() == {}
+
+
+def test_the_helper_that_started_again(said, monkeypatch):
+    monkeypatch.setattr(log.httpx, "post", lambda *a, **k: NS(status_code=200, json=lambda: {"boot": "new", "started": time.time(), "rows": [], "last": 0, "more": False}))
+    monkeypatch.setattr("private.business._load", lambda p, empty, real=log.files: {"boot": "old", "last": 5})
+    monkeypatch.setitem(inc._run, "running", True)
+    monkeypatch.setitem(inc._run, "started", time.time() - 60)
+    log._collect()
+    assert "The online helper started again at" in said()[-1] and "in the middle of a scan" in said()[-1]
+    monkeypatch.setitem(inc._run, "started", time.time() + 60)  # it was before this scan, for example by an update
+    log._collect()
+    assert "The online helper started again at" in said()[-1] and "scan" not in said()[-1] and not log._new[-1].get("bad")

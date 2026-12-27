@@ -18,7 +18,7 @@ from urllib.parse import quote, unquote, urlsplit
 import httpx
 
 from . import business as biz
-from . import files, log, platforms, vault
+from . import files, log, platforms, scanlog, vault
 
 CHECK = os.environ.get("INCOGNITO_CHECK", "http://127.0.0.1:8092")
 PARTS = {"passwords": "Passwords in leaks", "breaches": "Emails in leaks", "stealers": "Infected computers", "accounts": "Where your emails show",
@@ -479,12 +479,12 @@ def start_all(people, chosen, depth=""):
         start(todo[0][1], depth=depth)
 
 
-def stop():
-    """Ends the scan, also a program that is at work. What was found stays, and nobody else is checked."""
+def stop(why=""):
+    """Ends the scan, also a program that is at work. What was found stays, and nobody else is checked. why: who asked, for the log."""
     with _lock:
         if not _run["running"]:
             return
-        _run["stop"] = True
+        _run["stop"], _run["why"] = True, why
         _queue.clear()
         _event("step", "Stopping the scan")
     try:
@@ -521,10 +521,11 @@ def start(chosen, browser=False, depth=""):
     with _lock:
         if _run["running"]:
             raise files.Bad("Checks are running already.")
-        _run.update(running=True, step="Starting", done=0, total=0, errors=[], started=time.time(), live={}, events=[], last=0, depth=depth, stop=False,
+        _run.update(running=True, step="Starting", done=0, total=0, errors=[], started=time.time(), live={}, events=[], last=0, depth=depth, stop=False, why="",
                     person=pid, name=name, parts=[{"id": p, "state": "waiting", "done": 0, "total": 0} for p in parts_])
     log.add("scan", f"{_scan_name(depth, browser)} started: " + ", ".join(PARTS[p] for p in parts_))
     _hold_awake()
+    scanlog.begin()
     threading.Thread(target=_all, args=(parts_, browser, pid, depth), daemon=True).start()
 
 
@@ -652,9 +653,12 @@ def _all(parts, browser=False, pid="", depth=""):
         with _lock:
             _run["total"] = sum(len(jobs[p]) for p in parts)
             _run["parts"] = [{"id": p, "state": "waiting", "done": 0, "total": len(jobs[p])} for p in parts]
+        if not browser:
+            scanlog.plan(parts, depth)
         for p in parts:
             if _run["stop"]:
                 break
+            scanlog.at(PARTS[p])
             _until.set(began_all + QUICK_ENDS.get(p, QUICK_END) if depth == "quick" else 0.0)
             _part(p, "now")
             began = time.time()
@@ -716,7 +720,8 @@ def _all(parts, browser=False, pid="", depth=""):
     finally:
         _depth.set("")
         _until.set(0.0)
-        log.add("scan", f"{_scan_name(depth, browser)} {'was stopped' if _run['stop'] else 'finished'} after {time.time() - began_all:.0f} seconds")
+        log.add("scan", f"{_scan_name(depth, browser)} {'was stopped' if _run['stop'] else 'finished'} after {time.time() - began_all:.0f} seconds" + (f": {_run['why']}" if _run["stop"] and _run.get("why") else ""))
+        scanlog.end()
         with _lock:
             _run.update(running=False, step="", parts=[p if p["state"] == "done" else {**p, "state": "skipped"} for p in _run["parts"]])
             more = bool(_queue or _given)  # another person or browser results still to run: stay awake for them
@@ -1148,9 +1153,19 @@ def _usernames(users):
             rows = list(pool.map(lambda job: job[0].run(one, job[1]), [(copy_context(), u) for u in users]))
     else:
         rows = []
-        for u in users:
-            rows.append(one(u))
+        for i, u in enumerate(users, 1):
+            began = time.time()
+            if not _run["stop"]:
+                scanlog.at(f"username {i} of {len(users)}")
+            try:
+                rows.append(one(u))
+            except Exception as e:
+                log.add("problem", f"Username {i} of {len(users)} ({u}) ended the check of all usernames after {time.time() - began:.0f} s, {len(users) - i} were not reached: {type(e).__name__}: {e}", True)
+                raise
             _checkpoint("usernames", "username", users, rows)  # keep each finished username, in case a long scan is cut short
+            scanlog.username(i, len(users), u, rows[-1], time.time() - began, before.get(u, {}))
+        done = sum(1 for r in rows if r and not r.get("cut"))
+        log.add("scan", f"Usernames: {done} of {len(users)} done" + (f", {len(users) - done} left for the next scan" if done < len(users) else ""))
     return _rest("usernames", "username", users, [r for r in rows if r])
 
 

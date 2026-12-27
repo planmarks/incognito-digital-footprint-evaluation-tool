@@ -163,7 +163,7 @@ def _sort(x, rules):
     if x["what"] == "program":
         ok = x.get("stopped") or (not x["late"] and not x["code"])
         how = "was stopped with the scan" if x.get("stopped") else "took too long and was stopped" if x["late"] else "finished" if x["code"] == 0 else f"ended with code {x['code']}"
-        text = f"{x['name']} {how} after {x['ms'] / 1000:.1f} s" + (f": {x['out']}" if x["out"] else "")
+        text = f"{x['name']} {how} after {x['ms'] / 1000:.1f} s" + (f": {x['note']}" if x.get("note") else "") + (f": {x['out']}" if x["out"] else "")
         return "system", {"t": x["t"] + x["ms"] / 1000, "kind": "program", "text": mask(text, rules), **({} if ok else {"bad": True})}  # when it ended
     bad = x["status"] not in FINE or (x["status"] == 200 and x["error"])
     return "requests", {"t": x["t"], "check": check, "method": x["method"], "url": address(x["url"], check, rules), "status": x["status"], "type": x["type"], "size": x["size"], "ms": x["ms"],
@@ -189,6 +189,9 @@ def _collect():
             got = None
         if not got:
             return out, at, None
+        if at.get("boot") not in (None, "", got["boot"]):
+            during = bool(inc._run["running"]) and got["started"] > inc._run["started"]  # after an update it is only noticed at the next scan
+            add("problem" if during else "start", f"The online helper started again at {datetime.fromtimestamp(got['started']):%H:%M:%S}" + (", in the middle of a scan" if during else ""), during)
         out += got["rows"]
         at = {"boot": got["boot"], "last": got["last"]}
         if not got["more"]:

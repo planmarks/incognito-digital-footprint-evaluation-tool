@@ -1,7 +1,7 @@
 """Web addresses for the password vault and the Incognito tab."""
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
@@ -117,9 +117,15 @@ def incognito_run(b: Run):
     return inc.progress()
 
 
+class Stop(BaseModel):
+    how: Literal["", "mouse", "keyboard"] = ""  # for the log, to tell a key pressed by accident from a click
+
+
 @api.post("/incognito/stop")
-def incognito_stop(_: Nothing):
-    inc.stop()
+def incognito_stop(b: Stop, req: Request):
+    ua = req.headers.get("user-agent", "")
+    browser = next((n for k, n in (("Edg", "Edge"), ("OPR", "Opera"), ("Firefox", "Firefox"), ("Chrome", "Chrome"), ("Safari", "Safari")) if k in ua), "a browser")
+    inc.stop("the Stop button on the page was pressed" + {"mouse": " with the mouse", "keyboard": " with the keyboard"}.get(b.how, "") + f", in {browser}")
     return inc.progress()
 
 

@@ -47,9 +47,20 @@ async def guard(req: Request, call_next):
     return await call_next(req)
 
 
+class Nothing(BaseModel):
+    pass
+
+
 class Since(BaseModel):
     boot: str = Field("", max_length=20)
     after: int = Field(0, ge=0)
+
+
+@app.post("/pulse")
+def pulse(_: Nothing):
+    """How this program is and what is at work now, for the System log during a long scan."""
+    now = time.time()
+    return {"memory": watch.memory(), "running": [{"name": n, "seconds": round(now - t), "note": _answers(d)} for n, t, d in list(_work.values())]}
 
 
 @app.post("/log")
@@ -423,30 +434,50 @@ _scans = set()  # the programs of a scan that are at work
 
 
 _ended = set()  # programs that /stop ended
+_work = {}  # {program: (name, when it began, its folder)}, for /pulse
+
+
+def _answers(folder):
+    """How far Maigret is and how the websites answered (see maigretlog.py), as text; "" for other programs."""
+    try:
+        x = json.loads((Path(folder) / "progress.json").read_text(encoding="utf-8"))
+        most = lambda d: ", ".join(f"{'username not allowed there' if k == 'illegal' else k} {v:,}" for k, v in d.items())  # noqa: E731
+        return (f"{x['done']:,} of {x['all']:,} sites checked: {x['found']:,} found, {x['absent']:,} not there, {x['unsure']:,} without a clear answer" + (f" ({most(x['why'])})" if x["why"] else "")
+                + (f", refusals by number: {', '.join(f'{k} x {v:,}' for k, v in x['http'].items())}" if x["http"] else "") + (f", memory {x['mb']:,} MB" if x.get("mb") else ""))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return ""
+
+
+def _note(folder, before, code):
+    """What the log says about a program that ended: its numbers, and if the computer ended it."""
+    killed = watch.memory().get("killed", 0) - before.get("killed", 0)
+    return "; ".join(filter(None, [_answers(folder), "it was ended because the memory of the online helper ran out" if killed > 0 else f"something else on the computer ended it (signal {-code})" if code and code < 0 else ""]))
 
 
 def _run(cmd, out_dir, seconds, done=None):
     """(exit code, last lines of output). The program gets a clean environment and an empty folder. done(what it said): tells if it did its
     work, for a program whose exit code does not."""
     import subprocess
-    began, name = time.time(), _name(cmd)
+    began, name, mem = time.time(), _name(cmd), watch.memory()
     p = subprocess.Popen([str(c) for c in cmd], cwd=out_dir, env=_env(_home(), NO_COLOR="1"), stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, creationflags=win.QUIET if WIN else 0)
     _scans.add(p)
+    _work[p] = name, began, out_dir
     try:
         out, err = p.communicate(timeout=seconds)
     except subprocess.TimeoutExpired:
         _kill(p)
         p.wait()
-        watch.program(name, began, p.returncode, late=True)
+        watch.program(name, began, p.returncode, late=True, note=_answers(out_dir))
         raise HTTPException(504, "It took too long and was stopped.")
     finally:
         _scans.discard(p)
+        _work.pop(p, None)
     if p in _ended:
         _ended.discard(p)
-        watch.program(name, began, p.returncode, stopped=True)
+        watch.program(name, began, p.returncode, stopped=True, note=_answers(out_dir))
         raise HTTPException(409, "The scan was stopped.")
     said = (out + err).decode("utf-8", "replace")[-2000:]
-    watch.program(name, began, 0 if done and done(said) else p.returncode, out=said)
+    watch.program(name, began, 0 if done and done(said) else p.returncode, out=said, note=_note(out_dir, mem, p.returncode))
     return p.returncode, said
 
 
@@ -485,10 +516,6 @@ def _run_all(cmd, cwd, seconds, env):
         said = out.read(30_000_000).decode("utf-8", "replace")
         watch.program(_name(cmd), began, code, late=late, out=said)
         return said, late
-
-
-class Nothing(BaseModel):
-    pass
 
 
 @app.post("/tools")
@@ -564,7 +591,7 @@ def maigret(b: Tool):
     exe = _need("maigret")
     scope = ["-a"] if b.all else ["--top-sites", "500"]
     with tempfile.TemporaryDirectory() as d:
-        _, log = _run([exe, "-J", "simple", "-fo", "out", "--no-color", "--no-progressbar", "--no-recursion", "--timeout", "15",
+        _, log = _run([_python(exe), "-I", Path(__file__).with_name("maigretlog.py"), "-J", "simple", "-fo", "out", "--no-color", "--no-progressbar", "--no-recursion", "--timeout", "15",
                        *scope, "--", b.username], d, 3600 if b.all else 1800)  # the full 10,000-site sweep needs much longer
         f = Path(d) / "out" / f"report_{b.username}_simple.json"
         if not f.is_file():

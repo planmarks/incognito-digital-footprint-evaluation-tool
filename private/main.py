@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from app import auth
 
 from . import business as biz
-from . import assistant, claude, files, household, incognito, log, notify, vault
+from . import assistant, claude, files, household, incognito, log, notify, scanlog, vault
 from .incognito_api import api
 
 auth.AGE = 12 * 3600
@@ -27,10 +27,12 @@ PORT = 8091
 @asynccontextmanager
 async def start(_):
     log.add("start", f"Incognito started: {platform.platform()}, Python {platform.python_version()}")
+    scanlog.cut_off()
     threading.Thread(target=log.forever, daemon=True).start()
     threading.Thread(target=incognito.forever, daemon=True).start()
     threading.Thread(target=household.forever, daemon=True).start()
     yield
+    scanlog.told_to_stop()
     log.add("start", "Incognito stopped")
     try:
         log.flush()
