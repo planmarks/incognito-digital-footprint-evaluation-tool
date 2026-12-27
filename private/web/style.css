@@ -360,6 +360,7 @@ dialog h2 { font-size:24px; } #ask { max-width:480px; } dialog summary, .dos sum
 .seg { margin:58px 0 24px; } .seg button { font-size:17px; min-height:38px; }
 #settings .panel { padding:26px 31px; } #settings h2 { font-size:24px; margin-bottom:6px; }
 #settings .savebar { position:sticky; bottom:12px; z-index:1; width:fit-content; padding:7px; border-radius:30px; background:var(--pop); border:1px solid var(--line); box-shadow:var(--shadow); }
+.wait { animation:wait-in .2s .35s both; } @keyframes wait-in { from { opacity:0; } }
 .inc-collapse-bar { position:sticky; top:8px; z-index:2; display:flex; justify-content:flex-end; margin:-6px 0 12px; pointer-events:none; }
 .inc-collapse-bar button { pointer-events:auto; background:var(--pop); border:1px solid var(--line); box-shadow:var(--shadow); border-radius:30px; }
 .dos-trace { display:inline-block; }

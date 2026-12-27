@@ -1,7 +1,7 @@
 "use strict";
 // Incognito's dossier: a map of how a person's details, accounts, leaks and pages hang together, the report of what to do,
 // and the buttons that say if a finding is correct. Loaded after incognito.js and uses its helpers. Names start with dos.
-const dos = { view: "map", sure: false, off: new Set(), pick: "", at: new Map(), who: null, d: null, box: null, types: new Set(), sites: new Set() };
+const dos = { view: "map", sure: false, off: new Set(), pick: "", at: new Map(), who: null, d: null, box: null, types: new Set(), sites: new Set(), only: new Set() };
 const DOS_KINDS = { name: "Names", email: "Emails", user: "Usernames", phone: "Phones", domain: "Domains", plate: "Number plates", stealer: "Infected computers", password: "Leaked passwords", google: "Google", leak: "Leaks", username: "Usernames found", address: "Emails found", account: "Accounts", sender: "Mail senders", page: "Pages", home: "Home network", device: "Device", broker: "Data broker" };
 const DOS_ICON = { me: "M12 8m-4 0a4 4 0 1 0 8 0a4 4 0 1 0-8 0M4 21c0-4 4-6.500 8-6.500s8 2.500 8 6.500", name: "M4 5h16v14H4zM8 10h8M8 14h5", email: "M3 6h18v12H3zM3 7l9 6 9-6", phone: "M7 3h10v18H7zM11 18h2",
   domain: "M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0-18 0M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18", plate: "M2 7h20v10H2zM6 10v4M10 10v4M14 10v4M18 10v4", leak: "M12 4 21 20H3zM12 10v4M12 17v.1", google: "M19 8a8 8 0 1 0 1 4h-7", page: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6",
@@ -303,16 +303,26 @@ const INC_FOUND = { password: 1, username: 1, address: 1, stealer: 1, google: 1,
 
 // ---------- the platforms: where the accounts are, by type
 function dosPlatforms(type) {  // from the statistics, with one type open
-  if (type) { dos.types.add(type); dos.sure = false; }
+  if (type) { dos.types.add(type); dos.sure = false; dos.only.clear(); }
   dos.view = "platforms"; dosDraw(); go("dossier");
 }
+const DOS_ONLY = {  // the filters of the platforms: name, which accounts, what it says when you point at it
+  active: ["Active", (f) => f.mark === "me" && dos.d.state[f.key] === "active", "Correct accounts you can still reach"],
+  old: ["Old", (f) => f.mark === "me" && dos.d.state[f.key] === "old", "Correct accounts that are gone or locked"],
+  asked: ["Requested removal", (f) => !!ltrAsked(dos.d, f.page ? f.key.replace(/^page\//, "") : f.key.replace(/^account\//, "")), "Accounts you asked a website to delete, still waiting for an answer"],
+};
 function dosWhere(box, w) {
-  const bar = el("div", undefined, "chips dos-chips"), only = btn("Only correct", () => { dos.sure = !dos.sure; dosDraw(); }, "chip");
-  only.setAttribute("aria-pressed", String(dos.sure)); bar.append(only);
-  const types = w.types.map((k) => ({ name: k.name, rows: k.platforms.map((x) => ({ name: x.name, finds: x.finds.filter((f) => !dos.sure || f.mark === "me") })).filter((x) => x.finds.length) })).filter((k) => k.rows.length);
+  const bar = el("div", undefined, "chips dos-chips"), only = btn("Only correct", () => { dos.sure = !dos.sure; dosDraw(); }, "chip"), all = w.types.flatMap((k) => k.platforms.flatMap((x) => x.finds));
+  only.setAttribute("aria-pressed", String(dos.sure)); only.title = "Only accounts you marked Correct"; bar.append(only);
+  for (const [k, [name, is, tip]] of Object.entries(DOS_ONLY)) {  // more than one: accounts that fit any of them
+    const n = all.filter(is).length, b = btn(name + (n ? " " + incNum(n) : ""), () => { if (!dos.only.delete(k)) dos.only.add(k); dosDraw(); }, "chip");
+    b.setAttribute("aria-pressed", String(dos.only.has(k))); b.title = tip; bar.append(b);
+  }
+  const fits = (f) => (!dos.sure || f.mark === "me") && (!dos.only.size || [...dos.only].some((k) => DOS_ONLY[k][1](f)));
+  const types = w.types.map((k) => ({ name: k.name, rows: k.platforms.map((x) => ({ name: x.name, finds: x.finds.filter(fits) })).filter((x) => x.finds.length) })).filter((k) => k.rows.length);
   const n = types.reduce((s, k) => s + k.rows.length, 0), max = Math.max(1, ...types.map((k) => k.rows.length));
   if (w.count) box.append(bar);
-  if (!n) { box.append(el("p", w.count ? "No account is marked correct yet." : "No accounts were found yet. Run the checks of usernames and emails, or upload a mailbox under New Scan, Advanced.")); return; }
+  if (!n) { box.append(el("p", w.count ? (dos.only.size ? `No account fits this: ${[...dos.only].map((k) => DOS_ONLY[k][0]).join(" or ")}.` : "No account is marked correct yet.") : "No accounts were found yet. Run the checks of usernames and emails, or upload a mailbox under New Scan, Advanced.")); return; }
   box.append(el("p", `Accounts on ${incNum(n)} ${n === 1 ? "platform" : "platforms"}. Profiles that turned up as pages are here too, posts and articles are not. False and removed ones are left out.`, "hint inc-src"));
   for (const k of types) {
     const x = el("details", undefined, "dos-type"), s = el("summary"), track = el("span", undefined, "track"), fill = el("span", undefined, "fill"), names = k.rows.map((y) => y.name);
@@ -427,7 +437,7 @@ function dosTask(a) {
   return x;
 }
 function dosLeft(k, d) {  // findings of one check that are not looked at
-  const m = d.marks, items = d.results[k]?.items || [], n = (rows) => rows.filter((x) => !m[x]).length;
+  const m = d.marks, items = incSince(d)[k]?.items || [], n = (rows) => rows.filter((x) => !m[x]).length;
   if (k === "passwords") return n(items.filter((x) => d.leaked[x.where]).map((x) => "password/" + x.where));
   if (k === "breaches") return n([...new Set(items.flatMap((x) => x.breaches.map((b) => "leak/" + b.name)))]);
   if (k === "stealers") return n(items.flatMap((x) => x.computers.map((c) => incComputer(x.email, c))));

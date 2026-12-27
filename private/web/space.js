@@ -136,6 +136,8 @@ function question({ title, text = "", label = "", value = "", ok, options, dange
   });
 }
 
+const waiting = () => el("p", "Loading…", "hint wait");  // seen only when it takes a moment
+
 async function go(k) {  // the four pages of Incognito are drawn together and stay as they are; Settings is its own
   const from = tab;
   tab = k; say("");
@@ -143,7 +145,9 @@ async function go(k) {  // the four pages of Incognito are drawn together and st
   $("settings").hidden = k !== "settings"; $("incognito").hidden = k === "settings";
   document.querySelectorAll("#incognito > [data-view]").forEach((x) => { x.hidden = x.dataset.view !== k; });
   if (from !== k) window.scrollTo(0, 0);
-  try { if (k === "settings") await showSettings(); else if (from === "settings" || incWaiting || !$("incognito").childNodes.length) await showIncognito(); } catch (e) { say(e.message, true); }
+  window.tocBuild?.();  // the list on the left and the room for it come and go with the page, not only once everything has loaded
+  if (k !== "settings" && !$("incognito").childNodes.length) $("incognito").append(waiting());
+  try { if (k === "settings") await showSettings(); else if (from === "settings" || incWaiting || !$("incognito").querySelector("[data-view]")) await showIncognito(); } catch (e) { say(e.message, true); }
   window.tocBuild?.();
 }
 for (const b of document.querySelectorAll("nav [data-tab]")) b.onclick = () => go(b.dataset.tab);

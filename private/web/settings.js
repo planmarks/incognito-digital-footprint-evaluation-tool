@@ -70,15 +70,23 @@ window.addEventListener("beforeunload", (ev) => { if (setDirty || vaultDirty || 
 // ---------- settings
 
 const SETS = { about: "About me", details: "More details", firms: "Companies", vault: "Password vault", family: "Family", checks: "Scans", tell: "Notifications", assistant: "Assistant", system: "System", requests: "Requests" };
-let setShown = "about";  // one part of the settings shows at a time; what is typed in the others stays
+let setTurn = 0, setShown = "about";  // one part of the settings shows at a time; what is typed in the others stays
 async function showSettings() {
   if (setDirty || vaultDirty) { showSet(setShown); return; }  // typed but not saved: keep it on the screen
-  const [m, n, a] = await Promise.all([get("/api/me"), get("/api/notify/settings"), get("/api/assistant/settings")]), box = $("settings"), bar = el("div", undefined, "seg"), vault = vaultPanel();
-  vault.dataset.part = "vault";
+  const box = $("settings"), bar = el("div", undefined, "seg"), turn = ++setTurn;
   bar.setAttribute("role", "tablist"); bar.setAttribute("aria-label", "Settings");
   for (const [k, name] of Object.entries(SETS)) { const t = btn(name, () => showSet(k)); t.dataset.set = k; t.setAttribute("role", "tab"); bar.append(t); }
-  box.replaceChildren(bar, personal(m), vault, telling(n), astPanel(a), lgsPanel("system"), lgsPanel("requests"));
-  await showScanSets();
+  // one part at a time from the start: the others are hidden, and what is still loading says so
+  const later = (parts) => { const p = el("div", undefined, "panel"); p.dataset.part = parts; p.append(waiting()); return p; };
+  const lateSets = () => ["details", "family", "checks"].map((k) => { const p = later(k); p.dataset.mine = "1"; return p; });
+  box.replaceChildren(bar, later("about firms vault tell assistant system requests"), ...lateSets()); showSet(setShown);
+  try {
+    const [m, n, a] = await Promise.all([get("/api/me"), get("/api/notify/settings"), get("/api/assistant/settings")]);
+    if (turn !== setTurn) return;  // opened again meanwhile
+    const vault = vaultPanel(); vault.dataset.part = "vault";
+    box.replaceChildren(bar, personal(m), vault, telling(n), astPanel(a), lgsPanel("system"), lgsPanel("requests"), ...lateSets()); showSet(setShown);
+    await showScanSets();
+  } catch (e) { box.querySelectorAll(".wait").forEach((x) => { x.className = "error"; x.textContent = e.message; }); }
 }
 async function showScanSets() {  // the parts that come from Incognito: more details, the family and how scans are done
   const d = await get(incUrl("")), box = $("settings"), first = incPerson ? incFirst() : "";

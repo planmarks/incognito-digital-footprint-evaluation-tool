@@ -99,7 +99,7 @@ def incognito():
     return {"targets": t, "queries": inc.queries(t), "parts": inc.parts(), "details": dossier.details(), "dossier": dossier.graph(d, t), "new": dossier.new(d, t), "subs": newsletters.counts(), "platforms": dossier.on_platforms(dossier.findings(d, t)), "report": dossier.report(d, t), "person": inc._person.get(), "family": inc.family(), "social_names": biz.SOCIAL, "results": d["results"], "progress": inc.progress(),
             "settings": {"auto": bool(d["settings"].get("auto")), "hibp": bool(d["settings"].get("hibp_key")), "tools": d["settings"]["tools"],
                          "pages": d["settings"]["pages"], "search_keys": {e: bool((d["settings"].get("search_keys") or {}).get(e)) for e in inc.PAID}, "scope": d["settings"]["scope"], "skip": d["settings"]["skip"]},
-            "marks": d["marks"], "state": d["state"], "absent": list(d["absent"]), "copies": [x["url"] for x in inc.old_copies(d)], "back": {k: x["time"] for k, x in d["back"].items()}, "plan": len(inc.searches(t, d["settings"]["pages"], d)),
+            "marks": d["marks"], "state": d["state"], "cleared": d["cleared"], "absent": list(d["absent"]), "copies": [x["url"] for x in inc.old_copies(d)], "back": {k: x["time"] for k, x in d["back"].items()}, "plan": len(inc.searches(t, d["settings"]["pages"], d)),
             "browser": list(dict.fromkeys(q for q, _ in inc.searches(t, d["settings"]["pages"], d))),
             "installed": inc.installed(), "summary": inc.summary(d["results"], d["marks"], d["state"]), "leaked": leaks.leaked(d["results"], d["marks"], t), "unchecked": leaks.unchecked(d["results"], t), "score": score.score(d, t), "history": d["history"][-12:],
             "brokers": letters.brokers(), "asks": letters.asks(), "advice": d["advice"], "drafts": assistant.drafts(d), "assistant": live, "claude": claude.state(), "delist": {"names": delist.names(), "reasons": {k: v[0] for k, v in delist.REASONS.items()}}, "statuses": inc.STATUS, "vault": vault.state(), "given": inc.given(t), "given_all": inc.given_all()}
@@ -119,6 +119,12 @@ def incognito_run(b: Run):
 
 class Stop(BaseModel):
     how: Literal["", "mouse", "keyboard"] = ""  # for the log, to tell a key pressed by accident from a click
+
+
+@api.post("/incognito/clear")
+def incognito_clear(_: Nothing):
+    inc.clear()
+    return {"ok": True}
 
 
 @api.post("/incognito/stop")

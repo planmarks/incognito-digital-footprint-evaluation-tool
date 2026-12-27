@@ -121,6 +121,7 @@ def load():
     d.setdefault("leave", [])  # pages you do not want such a letter about
     d.setdefault("asks", {})  # letters to other websites and companies, see letters.py
     d.setdefault("history", [])
+    d.setdefault("cleared", 0)  # when you cleared New Scan: it shows only what was checked after that
     _one_creditinfo(d)
     return d
 
@@ -526,6 +527,40 @@ def start_all(people, chosen, depth=""):
         _queue[:] = todo[1:]
     with person(todo[0][0]):
         start(todo[0][1], depth=depth)
+
+
+def clear():
+    """Empties New Scan. What you marked correct or removed stays for the dossier and what you marked false stays hidden; the rest is deleted.
+    Which passwords leaked and the old copies of removed pages stay too: they are facts about what you keep, not findings to look at."""
+    with files._lock, _lock:
+        if _run["running"]:
+            raise files.Bad("A scan is running. Stop it, or wait until it ends.")
+        d = load()
+        m, res = d["marks"], d["results"]
+        kept = lambda kind, k: m.get(f"{kind}/{k}" if kind else k) in ("me", "gone")  # noqa: E731
+        for p, r in res.items():
+            items = r.get("items", [])
+            if p == "usernames":
+                items = [{**x, "sites": [s for s in x.get("sites", []) if kept("account", s["url"])], "by_hand": [], "checked": {}, "errors": []} for x in items]
+                items = [{k: v for k, v in x.items() if k not in ("cut", "failed", "rest", "leave")} for x in items if x["sites"] or x.get("hidden")]
+            elif p == "accounts":
+                items = [x for x in ({**x, "accounts": [a for a in x.get("accounts", []) if kept("account", a["url"])]} for x in items) if x["accounts"]]
+            elif p == "breaches":
+                items = [x for x in ({**x, "breaches": [b for b in x.get("breaches", []) if kept("leak", b["name"])]} for x in items) if x["breaches"]]
+            elif p == "stealers":
+                items = [x for x in ({**x, "computers": [c for c in x["computers"] if kept("stealer", "|".join((x["email"], *stealer_key(c))))]} for x in items) if x["computers"]]
+            elif p == "google":
+                items = [x for x in items if kept("google", x["email"])]
+            elif p == "mentions":
+                items = [x for x in ({**x, "results": [y for y in x.get("results", []) if kept("", y["url"])]} for x in items) if x["results"]]
+            else:  # passwords and copies, see above; the mailbox has a button of its own
+                continue
+            res[p] = {**{k: v for k, v in r.items() if k not in ("left", "late")}, "items": items}
+        d["cleared"] = time.time()
+        _save(d)
+        if _run["person"] == _person.get():  # the live view starts from nothing again
+            _run.update(step="", done=0, total=0, errors=[], started=0, live={}, events=[], last=0, depth="", stop=False, why="", name="", parts=[])
+    log.add("scan", "The results on New Scan were cleared")
 
 
 def stop(why=""):
@@ -1593,6 +1628,8 @@ def add_page(url):
                 mine = {"query": "Added by you", "results": []}
                 m["items"].append(mine)
             mine["results"].append(row)
+        if m["time"] <= d["cleared"]:  # New Scan was cleared before you added this
+            m["time"] = time.time()
         _save(d)
     return row
 

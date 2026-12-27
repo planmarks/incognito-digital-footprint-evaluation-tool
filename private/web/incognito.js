@@ -19,9 +19,11 @@ function incYou(text, name = incFirst()) {  // "Pages that mention you" -> "Page
   return text.replace(/\b(about|names?|mentions?|of|for) (you|me)\b/g, `$1 ${name}`).replace(/\b[Yy]our\b(?! own browser)/g, name + "'s");
 }
 
+const incSince = (d) => Object.fromEntries(Object.entries(d.results).filter(([, r]) => (r.time || 0) > (d.cleared || 0)));  // what New Scan shows: only what was checked since you cleared it
+
 let incSocial = {};
 async function showIncognito() {
-  const box = $("incognito"), y = window.scrollY;
+  const box = $("incognito");
   let d;
   try { d = await vwFresh(); } catch (e) { if (incPerson) { incPerson = ""; return showIncognito(); } box.textContent = ""; box.append(el("p", e.message, "error")); return; }
   if (tab === "settings") return;
@@ -34,14 +36,28 @@ async function showIncognito() {
   state.id = "inc-state"; state.setAttribute("role", "status");
   const home = mine ? hhPanel() : null;
   const charts = incCharts(d), stats = el("div", undefined, "stats-head"); stats.id = "inc-stats"; stats.hidden = !charts; stats.append(vwTitle("Statistics", incYou("Your privacy in depth")));
+  const y = window.scrollY;  // now, not when it began to load: you may have scrolled since
   box.replaceChildren(
     vwPage("dashboard", vwTop(d, "dashboard"), el("hr"), incTiles(d, "dashboard"), stats, charts, incRemovals(d)),
-    vwPage("scan", vwTop(d, "scan"), state, incLive.box, incTiles(d, "scan"), vwTitle("Review results", "Mark results accordingly"), incCollapseAll(), ...INC_ORDER.filter((k) => d.parts[k]).map((k) => incPart(k, d.parts[k], d.results[k], d)), mbxPanel(d), nwsPanel()),
+    vwPage("scan", vwTop(d, "scan"), state, incLive.box, incTiles(d, "scan"), vwTitle("Review results", "Mark results accordingly", ...incClear(d)), incCollapseAll(), ...INC_ORDER.filter((k) => d.parts[k]).map((k) => incPart(k, d.parts[k], incSince(d)[k], d)), mbxPanel(d), nwsPanel()),
     vwPage("tools", vwTitle("Extra tools", "Find more results"), home, mine && cmpPanel(), incBrokers(d), dlsPanel(d), ltrPanel(d)),
     vwPage("dossier", dossier));
   incShowProgress(d.progress, state); incLiveTiles(d.progress);
   window.scrollTo(0, y);
   incPoll(d.progress.running, d.assistant.active);
+}
+
+function incClear(d) {  // empties New Scan, for a fresh start. There only when it shows something
+  if (!INC_ORDER.some((k) => incSince(d)[k])) return [];
+  const b = btn("Clear results", async () => {
+    const who = incFirst();
+    if (!await question({ title: who ? `Clear the results of ${who}?` : "Clear the results?", ok: "Clear", danger: true,
+      text: "New Scan becomes empty, and findings you have not marked are deleted for good. What you marked Correct or Removed stays in the Dossier, and what you marked False stays hidden in later scans. Leaked passwords stay on the Dashboard until the next check. Mailboxes, newsletters and removal requests are not touched." })) return;
+    try { await post(incUrl("/clear"), {}); } catch (e) { await question({ title: "Not cleared", text: e.message, ok: "OK" }); return; }
+    vwFolds.clear(); await showIncognito(); window.tocBuild?.();
+  }, "pill");
+  b.title = "Empty this page. What you marked Correct stays in the Dossier"; b.id = "inc-clear";
+  return [b];
 }
 
 function incByHand(x, row) {  // big sites that no program may look at. What you say is not there leaves the list
@@ -299,7 +315,7 @@ function incLiveTiles(g) {  // the numbers below count along
 // ---------- the tiles: one number each, with its change since the last check
 
 function incTiles(d, page) {
-  const s = d.summary, h = d.history, r = d.results, b = d.brokers;
+  const s = d.summary, h = d.history, r = page === "scan" ? incSince(d) : d.results, b = d.brokers;
   const acctVal = page === "scan" ? s.accounts_now : s.accounts_sure;  // scan: found in this scan; dashboard: only the ones you marked correct
   const acctSub = page === "scan" ? "found in this scan" : "you marked correct";
   const count = (st) => b.filter((x) => x.status === st).length;
@@ -550,7 +566,7 @@ function incCollapseAll() {  // a bar that stays in view and folds (or unfolds) 
 
 const incComputer = (email, c) => "stealer/" + [email, c.date, c.computer, c.virus].join("|");
 function incPartNote(k, d) {
-  const r = d.results[k], left = r ? dosLeft(k, d) : 0;
+  const r = incSince(d)[k], left = r ? dosLeft(k, d) : 0;
   return !r ? "Not checked yet" : (left ? `${left} to look at · ` : "") + incWhen(r.time);
 }
 function incPartSub(k, r, d) {  // the line under a card's title
