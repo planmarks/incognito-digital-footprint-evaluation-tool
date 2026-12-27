@@ -894,7 +894,7 @@ function incSettingsTab(d) {
   p.append(el("h3", "Username tools"), el("p", "A built-in check (about 30 sites) always runs. These add more.", "hint"));
   const fUser = fields(p, [
     ["sherlock", "Sherlock (about 400 sites)", { type: "checkbox" }],
-    ["maigret_depth", "Maigret", { options: [["off", "Don’t use Maigret"], ["top", "Top 500 sites"], ["all", "All 10,000+ sites — much slower, more false hits"]], note: "The full list can take hours per username and is best left to an overnight Deep Scan." }]],
+    ["maigret_depth", "Maigret", { options: [["off", "Don’t use Maigret"], ["top", "Top 500 sites"], ["all", "All 10,000+ sites — much slower, more false hits"]], note: "The full list is best left to an overnight Deep Scan. The 500 most popular sites are then searched first, for all your usernames, so you have results early." }]],
   { sherlock: tl.sherlock, maigret_depth: maigretDepth });
   p.append(el("h3", "Email tools"), el("p", "These send your email address to the sites or service they check. Switched off here, no scan uses them.", "hint"));
   const fEmail = fields(p, [

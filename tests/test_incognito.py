@@ -352,7 +352,7 @@ def test_tool_programs(monkeypatch, tmp_path):
     assert r == {"checked": 3, "sites": [{"site": "GitHub", "url": "https://github.com/kim", "found": True}, {"site": "Odd", "url": "https://odd.io/kim", "found": None}]}
     assert ran[-1][-2:] == ["--", "kim"] and "--cloudflare-bypass" not in ran[-1]
     r = t.post("/maigret", json={"username": "kim", "all": True}, headers=h).json()
-    assert r == {"sites": [{"site": "GitHub", "url": "https://github.com/kim", "found": True, "info": {"fullname": "Kim"}, "tags": ["coding"]}], "skipped": 0}
+    assert r == {"sites": [{"site": "GitHub", "url": "https://github.com/kim", "found": True, "info": {"fullname": "Kim"}, "tags": ["coding"]}], "skipped": 0, "gone": False, "done": []}
     assert "-a" in ran[-1] and ran[-1][-2:] == ["--", "kim"] and "--cloudflare-bypass" not in ran[-1] and "--use-disabled-sites" not in ran[-1]
     assert t.post("/ghunt", json={"email": "kim@x.ee"}, headers=h).status_code == 409  # not signed in
     (tmp_path / ".malfrats/ghunt").mkdir(parents=True)

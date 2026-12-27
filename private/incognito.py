@@ -38,13 +38,16 @@ SCOPE_PARTS = {"emails": ("breaches", "stealers", "accounts", "google"), "userna
 WEEK = 7 * 86400
 GAP = 1.5  # seconds between questions to a free service
 _run = {"running": False, "step": "", "done": 0, "total": 0, "errors": [], "started": 0.0,
-        "person": "", "name": "", "parts": [], "live": {}, "events": [], "last": 0, "depth": "", "stop": False}  # events: what the live view shows, only kept in memory
+        "person": "", "name": "", "parts": [], "live": {}, "events": [], "last": 0, "depth": "", "stop": False, "paused": 0.0, "back": 0.0}  # events: what the live view shows, only kept in memory
 TILE = {"usernames": "accounts", "mentions": "pages"}  # which number on the page a check counts for
 _lock = threading.Lock()
 _given = []  # search results from your own browser, waiting to be checked: (person, label, rows)
 _queue = []  # who is checked next: (person, parts, depth)
 _depth = ContextVar("incognito_depth", default="")  # of the scan this thread works on: "quick", "deep", or "" for what the settings say
 _until = ContextVar("incognito_until", default=0.0)  # when the check this thread works on must be over; 0 is no limit
+_waits = ContextVar("incognito_waits", default=False)  # is this a scan that waits when the internet is gone? The quick one has no time for it
+_waiting = threading.Lock()
+NAP, LONGEST = 10, 12 * 3600  # seconds between two looks if the internet is back, and how long a scan waits for it at most
 _person = ContextVar("incognito_person", default="")  # whose details and results are meant; "" is you
 
 
@@ -54,6 +57,10 @@ class Off(Exception):
 
 class Late(files.Bad):
     """The quick scan's time is over."""
+
+
+class NoInternet(files.Bad):
+    """The question got no answer because the internet was gone."""
 
 
 @contextmanager
@@ -133,6 +140,45 @@ def _key():
 
 
 def call(path, body, seconds=180):
+    """Asks the online helper. When the internet is gone, a scan waits until it is back and asks again."""
+    for _ in range(5):
+        began = time.time()
+        try:
+            return _call(path, body, seconds)
+        except NoInternet:
+            _wait(began)
+    raise files.Bad("The internet went away again and again.")
+
+
+def _wait(since):
+    """Waits until the internet is back. since: when the question was asked that got no answer."""
+    with _waiting:
+        if _run["back"] > since:
+            return  # another question waited for it already
+        began, was, yes = time.time(), _run["step"], 0
+        log.add("problem", f"The internet is gone, while at {scanlog._at['text'] or 'the start'}. The scan waits until it is back", True)
+        _step("No internet. The scan waits and goes on by itself when it is back")
+        while yes < 2 and not _run["stop"]:  # twice in a row, so that what still waits for an answer can clear first
+            if time.time() - began > LONGEST:
+                raise Off(f"There was no internet for {LONGEST // 3600} hours. What was not checked comes first in the next scan.")
+            for _ in range(NAP):
+                if not _run["stop"]:
+                    time.sleep(1)
+            try:
+                yes = yes + 1 if not _run["stop"] and _call("/online", {}, 30).get("online") else 0
+            except files.Bad:  # no clear answer
+                yes = 0
+        away = time.time() - began
+        with _lock:
+            _run["paused"] += away
+            _run["back"] = time.time()
+        if _run["stop"]:
+            raise files.Bad("The scan was stopped.")
+        log.add("scan", f"The internet is back after {scanlog.long(away)}. The scan goes on")
+        _step(was)
+
+
+def _call(path, body, seconds):
     until = _until.get()
     if until:
         seconds = min(seconds, until - time.time())
@@ -141,7 +187,7 @@ def call(path, body, seconds=180):
     backoff, tries, r = (2, 8, 20), 3 if _depth.get() == "deep" else 1, None  # only a long deep scan waits out a blip; one-off calls fail fast
     for attempt in range(tries):
         try:
-            r = httpx.post(CHECK + path, json=body, headers={"x-check-key": _key()}, timeout=seconds, trust_env=False)
+            r = httpx.post(CHECK + path, json=body, headers={"x-check-key": _key(), **({"x-scan": "1"} if _waits.get() else {})}, timeout=seconds, trust_env=False)
             break
         except (httpx.ReadTimeout, httpx.WriteTimeout):  # the request itself stalled: only this check failed, the scan goes on
             if until:
@@ -155,6 +201,8 @@ def call(path, body, seconds=180):
             time.sleep(backoff[attempt])
         finally:
             log.asked()
+    if r.headers.get("x-no-internet"):
+        raise NoInternet("There is no internet.")
     if r.status_code != 200 and not (r.status_code == 409 and _run["stop"]):  # that you stopped it is not a problem
         log.add("problem", f"Online helper: {path} answered {r.status_code}: {r.text[:300]}", True)
     if r.status_code == 403:
@@ -522,7 +570,7 @@ def start(chosen, browser=False, depth=""):
     with _lock:
         if _run["running"]:
             raise files.Bad("Checks are running already.")
-        _run.update(running=True, step="Starting", done=0, total=0, errors=[], started=time.time(), live={}, events=[], last=0, depth=depth, stop=False, why="",
+        _run.update(running=True, step="Starting", done=0, total=0, errors=[], started=time.time(), live={}, events=[], last=0, depth=depth, stop=False, why="", paused=0.0, back=0.0,
                     person=pid, name=name, parts=[{"id": p, "state": "waiting", "done": 0, "total": 0} for p in parts_])
     log.add("scan", f"{_scan_name(depth, browser)} started: " + ", ".join(PARTS[p] for p in parts_))
     _hold_awake()
@@ -608,9 +656,10 @@ def _rest(p, key, todo, rows):
 
 
 def _cut(key, todo, rows):
-    """(rows, what is left for the next scan). One that Stop cut short, or where a program failed, keeps what was found, but is not done."""
-    done = {r[key] for r in rows if not r.get("cut") and not r.get("failed")}
-    return [{k: v for k, v in r.items() if k not in ("cut", "failed")} for r in rows], [x for x in todo if x not in done]
+    """(rows, what is left for the next scan). One that Stop cut short, where a program failed, or where only the main sites were searched
+    until now, keeps what was found, but is not done."""
+    done = {r[key] for r in rows if not any(r.get(k) for k in ("cut", "failed", "rest"))}
+    return [{k: v for k, v in r.items() if k not in ("cut", "failed", "rest", "leave")} for r in rows], [x for x in todo if x not in done]
 
 
 def _checkpoint(p, key, todo, rows):
@@ -643,6 +692,7 @@ def _tools():
 def _all(parts, browser=False, pid="", depth=""):
     held, began_all = _person.set(pid), time.time()  # a thread starts without knowing whose check it is
     _depth.set(depth)
+    _waits.set(depth != "quick" and not browser)
     try:
         t = targets()
         t = {**t, **_searched(t, load()["settings"])}  # switched-off kinds and unticked items are left out of the searches, "mentions" included
@@ -1068,11 +1118,26 @@ def _usernames(users):
     marks = load()["marks"]
     mine = _same(marks, targets()["usernames"])
 
-    def one(u, row=None):
-        """row: what was found until now, when only the programs that failed are tried again."""
+    clock = lambda: time.time() - _run["paused"]  # stands still while the scan waits for the internet  # noqa: E731
+
+    def maigret(u, full, leave, add):
+        """leave: the sites that are done, also when this fails. When the internet goes away in the middle, it goes on with the others."""
+        for _ in range(10):
+            began = time.time()
+            r = call("/maigret", {"username": u, "all": full, "leave": list(leave)}, 3660 if full else 1860)
+            add(r["sites"], "Maigret")
+            leave += r.get("done") or []
+            if not r.get("gone"):
+                return r.get("skipped")
+            _wait(began)
+        raise files.Bad("The internet went away again and again.")
+
+    def one(u, row=None, main=False):
+        """row: what was found until now, when only what is missing is searched. main: only the most popular sites, the others come later."""
         if _run["stop"]:
             return row
-        got, todo = row, row["failed"] if row else ["sherlock", "maigret"]
+        got, todo = row, list(dict.fromkeys([*row.get("failed", []), *(["maigret"] if row.get("rest") else [])])) if row else ["sherlock", "maigret"]
+        leave = list(row.get("leave") or []) if row else []
         if not row:
             _step(f"Looking for the username {u} on about 30 sites")
             try:
@@ -1086,7 +1151,7 @@ def _usernames(users):
 
         def broke(tool, name, e, began, most):
             errors.append(f"{name}: {e}")
-            if time.time() - began < most / 2 and not _run["stop"]:  # one that ran out of time would do so again
+            if clock() - began < most / 2 and not _run["stop"]:  # one that ran out of time would do so again
                 failed.append(tool)
 
         def add(rows_, by):
@@ -1134,7 +1199,7 @@ def _usernames(users):
                     _found(s["url"], "Account found", s["site"], u, url=s["url"], again=True)
         if u in before and not row:
             checked = {**{k: v if "earlier" in v else v + ", earlier" for k, v in before[u].get("checked", {}).items()}, **checked}
-        began = time.time()
+        began = clock()
         if use.get("sherlock") and have.get("sherlock") and "sherlock" in todo:
             # trim Sherlock only when Maigret truly sweeps its whole catalogue; on top-500, the overlap map would skip sites Maigret never checked
             trim = bool(use.get("maigret_all") and have.get("maigret"))
@@ -1146,35 +1211,35 @@ def _usernames(users):
                 ran.add("sherlock")
             except files.Bad as e:
                 broke("sherlock", "Sherlock", e, began, 960)
-        began = time.time()
+        began = clock()
         if use.get("maigret") and have.get("maigret") and "maigret" in todo and not _run["stop"]:
-            full = bool(use.get("maigret_all"))
+            full = bool(use.get("maigret_all")) and not main
             n = "over 10,000" if full else "500"
-            _step(f"Looking for the username {u} with Maigret ({n} sites, this can take a while)")
+            _step(f"Looking for the username {u} with Maigret ({'the 500 most popular sites' if main else f'{n} sites, this can take a while'})")
             try:
-                r = call("/maigret", {"username": u, "all": full}, 3660 if full else 1860)
-                add(r["sites"], "Maigret")
-                checked["Maigret"] = f"{n} sites" + (f" without {r['skipped']:,} that did not answer the last times" if r.get("skipped") else "")
+                away = maigret(u, full, leave, add)
+                checked["Maigret"] = f"{n} sites" + (f" without {away:,} that did not answer the last times" if away else "")
                 ran.add("maigret")
             except files.Bad as e:
                 broke("maigret", "Maigret", e, began, 3660 if full else 1860)
         _step("", 1)
         if _run["stop"] and not quick and any(use.get(t) and have.get(t) and t not in ran for t in ("sherlock", "maigret")):  # you stopped it before every tool was done
             return {"username": u, "sites": list(sites.values()), "by_hand": got["by_hand"], "checked": checked, "errors": [], "hidden": hidden, "cut": True}
-        return {"username": u, "sites": list(sites.values()), "by_hand": got["by_hand"], "checked": checked, "errors": errors, "hidden": hidden, **({"failed": failed} if failed else {})}
+        return {"username": u, "sites": list(sites.values()), "by_hand": got["by_hand"], "checked": checked, "errors": errors, "hidden": hidden, **({"failed": failed} if failed else {}),
+                **({"rest": True} if main else {}), **({"leave": leave} if leave and (main or failed) else {})}
     if quick:  # three at a time
         with ThreadPoolExecutor(3) as pool:
             rows = list(pool.map(lambda job: job[0].run(one, job[1]), [(copy_context(), u) for u in users]))
     else:
         rows, bad = [None] * len(users), 0
 
-        def turn(i, again=False):
+        def turn(i, again=False, main=False):
             nonlocal bad
             u, began = users[i], time.time()
             if not _run["stop"]:
-                scanlog.at(f"username {i + 1} of {len(users)}" + (", again" if again else ""))
+                scanlog.at(f"username {i + 1} of {len(users)}" + (", again" if again else ", the most popular sites" if main else ""))
             try:
-                rows[i], bad = one(u, rows[i]), 0
+                rows[i], bad = one(u, rows[i], main), 0
             except Exception as e:
                 bad += 1
                 if not isinstance(e, files.Bad) or (bad > 1 and not again and not _run["stop"]):  # two in a row: it is not about this username
@@ -1187,16 +1252,23 @@ def _usernames(users):
                         with _lock:
                             _run["errors"].append(f"{PARTS['usernames']}: {u} could not be checked and comes first in the next scan. {e}")
             _checkpoint("usernames", "username", users, rows)  # keep each finished username, in case a long scan is cut short
-            scanlog.username(i + 1, len(users), u, rows[i], time.time() - began, before.get(u, {}), again)
+            scanlog.username(i + 1, len(users), u, rows[i], time.time() - began, before.get(u, {}), again, main)
+        if use.get("maigret_all") and use.get("maigret") and have.get("maigret"):  # so that a scan that ends early has something for each username
+            log.add("scan", "Usernames: the 500 most popular sites first, for all of them, and then all other sites")
+            _more(len(users))
+            for i in range(len(users)):
+                turn(i, main=True)
+            bad = 0
         for i in range(len(users)):
-            turn(i)
-        once_more = [i for i, r in enumerate(rows) if not r or r.get("failed")]
+            if not _run["stop"] or not rows[i]:
+                turn(i)
+        once_more = [i for i, r in enumerate(rows) if not r or r.get("failed") or r.get("rest")]
         if once_more and not _run["stop"]:
             log.add("scan", f"Usernames: {len(once_more)} of {len(users)} did not work completely and {'is' if len(once_more) == 1 else 'are'} tried once more")
             _more(len(once_more))
             for i in once_more:
                 turn(i, True)
-        done = sum(1 for r in rows if r and not r.get("cut") and not r.get("failed"))
+        done = sum(1 for r in rows if r and not any(r.get(k) for k in ("cut", "failed", "rest")))
         log.add("scan", f"Usernames: {done} of {len(users)} done" + (f", {len(users) - done} left for the next scan" if done < len(users) else ""))
     return _rest("usernames", "username", users, [r for r in rows if r])
 
@@ -1241,6 +1313,7 @@ def _page(r):
 def _look(urls, who, t, s, known=None, tell=True, had=(), most=None):
     """Opens the pages, four at a time, and says for each whether you are named there. most: how many are opened; the known ones do not count."""
     from concurrent.futures import ThreadPoolExecutor
+    from contextvars import copy_context
     terms = _terms(t)
     # what a page may give away about you, and what to call it
     secret = {**t.get("private", {}), **({t["address"]: "home address"} if len(t["address"]) > 6 else {}),
@@ -1275,8 +1348,9 @@ def _look(urls, who, t, s, known=None, tell=True, had=(), most=None):
         return u, {**r, "sig": sig}
     if tell:
         _more(len(todo))
+    here = [copy_context() for _ in todo]  # so that these also wait for the internet
     with ThreadPoolExecutor(4) as pool:
-        out.update(pool.map(one, todo))
+        out.update(pool.map(lambda c, u: c.run(one, u), here, todo))
     return out
 
 

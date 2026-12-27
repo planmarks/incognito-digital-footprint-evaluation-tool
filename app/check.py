@@ -16,13 +16,15 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Annotated
 from urllib.parse import parse_qs, quote, urlsplit
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from . import watch, win
+from . import maigretlog, watch, win
 from .netguard import FetchError, fetch
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -44,7 +46,12 @@ async def guard(req: Request, call_next):
     if req.method != "POST" or not req.headers.get("content-type", "").startswith("application/json"):
         return JSONResponse({"detail": "JSON only"}, 415)
     watch.check.set(req.url.path.strip("/"))
-    return await call_next(req)
+    how = {"ok": 0, "lost": 0}
+    watch.reach.set(how)
+    r = await call_next(req)
+    if req.headers.get("x-scan") and r.status_code != 409 and (how["lost"] > how["ok"] or r.status_code in (502, 504)) and not await run_in_threadpool(maigretlog.online):
+        return JSONResponse({"detail": "There is no internet."}, 503, {"x-no-internet": "1"})  # the scan waits and asks again
+    return r
 
 
 class Nothing(BaseModel):
@@ -61,6 +68,12 @@ def pulse(_: Nothing):
     """How this program is and what is at work now, for the System log during a long scan."""
     now = time.time()
     return {"memory": watch.memory(), "running": [{"name": n, "seconds": round(now - t), "note": _answers(d)} for n, t, d in list(_work.values())]}
+
+
+@app.post("/online")
+def online(_: Nothing):
+    """Is the internet there? A scan that waits for it asks this."""
+    return {"online": maigretlog.online()}
 
 
 @app.post("/log")
@@ -442,8 +455,9 @@ def _answers(folder):
     try:
         x = json.loads((Path(folder) / "progress.json").read_text(encoding="utf-8"))
         most = lambda d: ", ".join(f"{'username not allowed there' if k == 'illegal' else k} {v:,}" for k, v in d.items())  # noqa: E731
-        return (f"{x['done']:,} of {x['all']:,} sites checked" + (f" ({x['skipped']:,} more left out, they gave no answer the last times)" if x.get("skipped") else "") + f": {x['found']:,} found, {x['absent']:,} not there, {x['unsure']:,} without a clear answer" + (f" ({most(x['why'])})" if x["why"] else "")
-                + (f", refusals by number: {', '.join(f'{k} x {v:,}' for k, v in x['http'].items())}" if x["http"] else "") + (f", memory {x['mb']:,} MB" if x.get("mb") else ""))
+        return (f"{x['done']:,} of {x['all']:,} sites checked" + (f" ({x['skipped']:,} more left out, they gave no answer the last times)" if x.get("skipped") else "") + (f" ({x['before']:,} done before)" if x.get("before") else "") + f": {x['found']:,} found, {x['absent']:,} not there, {x['unsure']:,} without a clear answer" + (f" ({most(x['why'])})" if x["why"] else "")
+                + (f", refusals by number: {', '.join(f'{k} x {v:,}' for k, v in x['http'].items())}" if x["http"] else "") + (f", memory {x['mb']:,} MB" if x.get("mb") else "")
+                + (", certificates are loaded for every site again, a new version of Maigret may need a change here" if x.get("each") else "") + ("; it stopped because the internet was gone" if x.get("gone") else ""))
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return ""
 
@@ -465,6 +479,7 @@ def _run(cmd, out_dir, seconds, done=None):
     import subprocess
     began, name, mem = time.time(), _name(cmd), watch.memory()
     p = subprocess.Popen([str(c) for c in cmd], cwd=out_dir, env=_env(_home(), NO_COLOR="1"), stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, creationflags=win.QUIET if WIN else 0)
+    watch.reached(lost=1)  # how it went online is not known here, so a scan looks if the internet is still there
     _scans.add(p)
     _work[p] = name, began, out_dir
     try:
@@ -546,6 +561,7 @@ class Tool(BaseModel):
     username: str = Field(min_length=2, max_length=60, pattern=SAFE_NAME)
     all: bool = False
     trim: bool = False  # Sherlock: leave out the sites Maigret also covers (set when a scan runs both)
+    leave: list[Annotated[str, Field(max_length=200)]] = Field([], max_length=60_000)  # Maigret: sites that are done
 
 
 def _sherlock_only():
@@ -593,11 +609,14 @@ def _short(v):
 
 @app.post("/maigret")
 def maigret(b: Tool):
-    """Never with --cloudflare-bypass or disabled sites: no getting around bot checks."""
+    """Never with --cloudflare-bypass or disabled sites: no getting around bot checks. gone: the internet went away before it was ready.
+    done: the sites that need not be searched again, for the run that goes on after this one."""
     import tempfile
     exe = _need("maigret")
     scope = ["-a"] if b.all else ["--top-sites", "500"]
     with tempfile.TemporaryDirectory() as d:
+        if b.leave:
+            (Path(d) / "leave.json").write_text(json.dumps(b.leave), encoding="utf-8")
         _, log = _run([_python(exe), "-I", Path(__file__).with_name("maigretlog.py"), "-J", "simple", "-fo", "out", "--no-color", "--no-progressbar", "--no-recursion", "--timeout", "15",
                        *scope, "--", b.username], d, 3600 if b.all else 1800)  # the full 10,000-site sweep needs much longer
         f = Path(d) / "out" / f"report_{b.username}_simple.json"
@@ -605,9 +624,12 @@ def maigret(b: Tool):
             raise HTTPException(502, "Maigret did not finish." + (" " + log.strip().splitlines()[-1][:200] if log.strip() else ""))
         data = json.loads(f.read_text(encoding="utf-8"))
         try:
-            away = int(json.loads((Path(d) / "progress.json").read_text(encoding="utf-8"))["skipped"])
+            x = json.loads((Path(d) / "progress.json").read_text(encoding="utf-8"))
+            away, gone = int(x["skipped"]), bool(x.get("gone"))
         except (OSError, ValueError, KeyError, TypeError):
-            away = 0
+            away, gone = 0, False
+        done = [] if b.all and not gone else sorted(maigretlog._read(Path(d) / "done.json"))
+    watch.reached(ok=2)  # it looks for itself if the internet is there
     sites = []
     for name, r in data.items() if isinstance(data, dict) else []:
         st = (r.get("status") or {}) if isinstance(r, dict) else {}
@@ -617,7 +639,7 @@ def maigret(b: Tool):
         info = {k: _short(v) for k, v in list(ids.items())[:12] if not k.startswith("_") and v not in (None, "")} if isinstance(ids, dict) else {}
         tags = [t[:30] for t in st.get("tags") or [] if isinstance(t, str)][:10] if isinstance(st.get("tags"), list) else []  # what type of site it is
         sites.append({"site": _short(name)[:100], "url": str(st.get("url") or r.get("url_user") or "")[:500], "found": True, "info": info, **({"tags": tags} if tags else {})})
-    return {"sites": [s for s in sites if s["url"].startswith("http")], "skipped": away}
+    return {"sites": [s for s in sites if s["url"].startswith("http")], "skipped": away, "gone": gone, "done": done}
 
 
 # ---------- newsletters

@@ -6,18 +6,30 @@ few seconds, so that they are also known when it is ended halfway.
 Thousands of the sites on its list are gone or never answer, and waiting for them takes most of the time. One that gave no answer at all in
 three searches in a row is left out for two weeks and then tried again. A site that answered, also with a refusal, is never left out. The
 list is kept next to Maigret's own (~/.maigret/incognito-silent.json): only names of sites, never whom you looked for.
+
+When the internet goes away in the middle, it stops at once, so that thousands of lookups do not keep it away, and hands over what it
+found. done.json then says which sites gave an answer; the next run gets them as leave.json and goes on with the others.
+
+Maigret prepares the same security settings, with all certificates a browser trusts, again for every site, and then does not use the
+certificates. Here that is done once for all sites: half the work, and a search in which every site fails does not fill the memory.
 Usage: maigretlog.py (the options of maigret)
 """
 import asyncio
 import json
 import os
+import queue
+import secrets
+import socket
+import threading
 import time
 from collections import Counter
+from itertools import islice
 
 EVERY = 5  # seconds
 ROW = 3  # so many searches in a row without any answer
 REST = 14 * 86400  # so long a silent site is left out
 TROUBLE = 0.3  # when more than this share is silent, it is the internet here and not the sites
+LAST, LOST = 100, 0.8  # so many of the last sites without any answer: is the internet still there?
 SILENT = os.path.join(os.path.expanduser("~"), ".maigret", "incognito-silent.json")
 
 
@@ -60,10 +72,9 @@ def remember(got):
     """After a whole search: who gave no answer, not even a refusal."""
     quiet, spoke = [], []
     for k, x in got.items():
-        name = getattr(getattr(x.get("status"), "status", None), "name", "")
-        if name == "UNKNOWN" and not x.get("http_status"):
+        if _quiet(x):
             quiet.append(k)
-        elif name != "ILLEGAL":  # a username that a site does not allow says nothing about the site
+        elif getattr(getattr(x.get("status"), "status", None), "name", "") != "ILLEGAL":  # a username that a site does not allow says nothing about the site
             spoke.append(k)
     if len(quiet) > TROUBLE * (len(quiet) + len(spoke)):
         return
@@ -78,6 +89,73 @@ def remember(got):
     os.replace(SILENT + ".new", SILENT)
 
 
+# ---------- is the internet there?
+
+def _any(jobs, seconds):
+    """Does one of them say yes in time?"""
+    said, end = queue.Queue(), time.monotonic() + seconds
+
+    def run(job):
+        try:
+            said.put(job())
+        except Exception:
+            said.put(False)
+    for j in jobs:
+        threading.Thread(target=run, args=(j,), daemon=True).start()
+    try:
+        return any(said.get(timeout=max(0.01, end - time.monotonic())) for _ in jobs)
+    except queue.Empty:
+        return False
+
+
+def _answered(zone):
+    """Looks up a name that nobody asked for before, so the answer cannot be an old one. "There is no such name" is an answer too."""
+    try:
+        socket.getaddrinfo(f"{secrets.token_hex(8)}.{zone}.", 443, socket.AF_INET, socket.SOCK_STREAM)
+        return True
+    except socket.gaierror as e:
+        return e.errno in (socket.EAI_NONAME, getattr(socket, "EAI_NODATA", socket.EAI_NONAME))
+
+
+def _reached(host):
+    socket.create_connection((host, 443), 6).close()
+    return True
+
+
+def online(seconds=8):
+    """Can addresses be looked up, and websites be reached? Nothing about you or your search is in it."""
+    return _any([lambda: _answered("example.com"), lambda: _answered("wikipedia.org")], seconds) and _any([lambda: _reached("www.wikipedia.org"), lambda: _reached("github.com")], seconds)
+
+
+def _quiet(x):
+    return getattr(getattr(x.get("status"), "status", None), "name", "") == "UNKNOWN" and not x.get("http_status")
+
+
+def lost(got):
+    """Did nearly all of the last sites give no answer? Normally that is one in ten."""
+    last = list(islice(reversed(list(got.values())), LAST))
+    return len(last) == LAST and sum(map(_quiet, last)) >= LOST * LAST
+
+
+# ---------- one preparation for all sites
+
+class Once:
+    """Python's ssl as Maigret's checking.py sees it: the settings that it makes for every site are the same ones each time."""
+
+    def __init__(self, real):
+        self._real, self._one, self.given = real, None, 0
+
+    def __getattr__(self, k):
+        return getattr(self._real, k)
+
+    def create_default_context(self, *a, **k):
+        if a or k:
+            return self._real.create_default_context(*a, **k)
+        self._one = self._one or self._real.create_default_context()
+        self.given += 1
+        return self._one
+
+
 def _memory():
     """The most this program has used until now, in MB; 0 where it is not known."""
     try:
@@ -87,12 +165,27 @@ def _memory():
         return 0
 
 
-def follow(search, path, every=EVERY):
+def _read(path):
+    """Names of sites, from a file that may not be there."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return {k for k in json.load(f) if isinstance(k, str)}
+    except (OSError, ValueError, TypeError):
+        return set()
+
+
+def follow(search, path, every=EVERY, look=1, once=None):
+    """look: seconds between two looks if the internet is still there. once: see Once."""
+    folder = os.path.dirname(path)
+
     async def run(*a, **k):
         got, sites, began = k.get("output_container"), k.get("site_dict") or {}, time.time()
         if got is None:
             return await search(*a, **k)
-        away = 0
+        before = [x for x in _read(os.path.join(folder, "leave.json")) if x in sites][:len(sites) - 1]  # done by an earlier run for this username
+        for x in before:
+            del sites[x]
+        away, gone = 0, False
         try:
             away = leave_out(sites)
         except Exception:  # then all of them are searched
@@ -100,8 +193,9 @@ def follow(search, path, every=EVERY):
 
         def note():
             try:
+                more = {**({"before": len(before)} if before else {}), **({"gone": True} if gone else {}), **({"each": True} if once and not once.given and len(got) >= LAST else {})}
                 with open(path + ".new", "w", encoding="utf-8") as f:
-                    json.dump({"all": len(sites), "skipped": away, **count(got), "seconds": round(time.time() - began), "mb": _memory()}, f)
+                    json.dump({"all": len(sites), "skipped": away, **count(got), "seconds": round(time.time() - began), "mb": _memory(), **more}, f)
                 os.replace(path + ".new", path)
             except Exception:  # counting must never stop the search
                 pass
@@ -110,23 +204,47 @@ def follow(search, path, every=EVERY):
             while True:
                 note()
                 await asyncio.sleep(every)
+
+        async def guard():
+            nonlocal gone
+            while True:
+                await asyncio.sleep(look)
+                if lost(got) and not await asyncio.to_thread(online):
+                    gone = True
+                    job.cancel()  # with all its requests
+                    return
         t = asyncio.ensure_future(keep())
+        job, g = asyncio.ensure_future(search(*a, **k)), asyncio.ensure_future(guard())
         try:
-            found = await search(*a, **k)
             try:
-                remember(got)
+                found = await job
+            except asyncio.CancelledError:
+                if not gone:
+                    job.cancel()
+                    raise
+                found = got  # Maigret writes its report with what there is
+            try:
+                with open(os.path.join(folder, "done.json"), "w", encoding="utf-8") as f:
+                    json.dump([x for x, r in list(got.items()) if not gone or not _quiet(r)], f)
+                if not gone:
+                    remember(got)
             except Exception:
                 pass
             return found
         finally:
             t.cancel()
+            g.cancel()
             note()
     return run
 
 
 if __name__ == "__main__":
     import importlib
-    m = importlib.import_module("maigret.maigret")
+    import ssl
+    m, once = importlib.import_module("maigret.maigret"), None
+    checking = importlib.import_module("maigret.checking")
+    if getattr(checking, "ssl", None) is ssl:
+        once = checking.ssl = Once(ssl)
     if callable(getattr(m, "maigret", None)):  # another version: it runs as it is
-        m.maigret = follow(m.maigret, os.path.abspath("progress.json"))
+        m.maigret = follow(m.maigret, os.path.abspath("progress.json"), once=once)
     m.run()

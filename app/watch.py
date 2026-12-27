@@ -14,6 +14,7 @@ from pathlib import Path
 BOOT, STARTED = secrets.token_hex(4), time.time()  # a new BOOT tells Incognito that the counting began again
 MOST = 4000
 check = ContextVar("watch_check", default="")  # which check asked for it
+reach = ContextVar("watch_reach", default=None)  # {ok, lost}: how many questions of this check got an answer, for the pause of a scan
 _rows, _lock, _n = deque(maxlen=MOST), threading.Lock(), 0
 
 
@@ -24,8 +25,17 @@ def _add(x):
         _rows.append({"n": _n, "check": check.get(), **x})
 
 
+def reached(ok=0, lost=0):
+    r = reach.get()
+    if r is not None:
+        with _lock:
+            r["ok"] += ok
+            r["lost"] += lost
+
+
 def web(began, **x):
     """One request. began: time.time() when it started."""
+    reached(**{"ok" if x.get("status") else "lost": 1})
     _add({"what": "web", "t": began, "ms": round((time.time() - began) * 1000), **x})
 
 

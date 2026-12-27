@@ -144,6 +144,7 @@ def test_call_rides_out_a_blip_on_a_deep_scan_but_a_quick_one_fails_fast(monkeyp
     monkeypatch.setattr(inc.time, "sleep", lambda *_: None)  # no real backoff wait
 
     class R:
+        headers = {}
         status_code = 200
 
         def json(self):
