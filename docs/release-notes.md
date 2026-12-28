@@ -2,6 +2,12 @@ Incognito shows what the internet knows about you, and helps you take it down. E
 
 **This is a version for testers.** Please [tell us](https://github.com/planmarks/incognito-digital-footprint-evaluation-tool/issues) what does not work. Issues are public, so leave out your name, emails, passwords and results.
 
+## New in 0.9.1
+
+- **Fewer false accounts:** a scan now leaves out accounts whose page says that there is none, and sites that say yes to every username. You can still see what was left out.
+- **Dossier, Pages:** pages about you have their own tab, and you can mark each one Acceptable or Unwanted. Removal requests are only written for unwanted ones.
+- **New Scan** is now called **Scan**, without the list of big sites to check yourself.
+
 ## Windows 10 and 11
 
 1. Download **Incognito-Setup.exe** below.
