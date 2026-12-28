@@ -10,7 +10,7 @@ Everything runs **on your own computer**. Your name, emails, passwords and resul
 
 > ⚠️ Incognito looks for *your own* information so you can protect it. Please use it only on yourself, your family (with their consent), or people you are authorised to help.
 
-![Python](https://img.shields.io/badge/python-3.10%2B-blue) ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey) ![Privacy](https://img.shields.io/badge/data-stays%20local-brightgreen)
+![Python](https://img.shields.io/badge/python-3.10%2B-blue) ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey) ![Privacy](https://img.shields.io/badge/data-stays%20local-brightgreen) [![License](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 
 ![The dashboard: leaked passwords, leaked emails, accounts, pages and data brokers, with a Privacy Score at the side](docs/dashboard.png)
 
@@ -282,6 +282,16 @@ Made with care by **[Muru Global](https://muru.global)**.
 The extra data brokers for Estonia, Latvia, Lithuania, Finland, Sweden, Germany and the United Kingdom come from **[f-ck_data_brokers](https://github.com/gary23w/f-ck_data_brokers)** (MIT licence, included in `private/brokers.json`). Only its list is used, none of its code runs here.
 
 The interface font is **Inter** by Rasmus Andersson, used under the SIL Open Font License and loaded from your own computer, never the internet.
+
+---
+
+## License
+
+Copyright © 2026 MURU GLOBAL OÜ
+
+Incognito is free software under the **[GNU Affero General Public License, version 3](LICENSE)** (AGPL-3.0). You may use, study, change and share it. If you share a changed version, or let others use one over a network, you must offer them its source code under the same license. It comes without any warranty.
+
+The license covers the code. It does not give you the right to use the names and logos of Incognito, Muru Global and 2FAK for your own version. The broker list and the font named under [Credits](#credits) keep their own licenses, and so do the scan tools that the installer downloads.
 
 ---
 
