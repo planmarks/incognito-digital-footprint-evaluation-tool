@@ -4,7 +4,7 @@ import io
 import time
 
 import pytest
-from test_dossier import full, say  # noqa: F401
+from test_dossier import LEAK, full, say  # noqa: F401
 from test_incognito import clean, me  # noqa: F401
 from test_private import c  # noqa: F401
 
@@ -82,10 +82,12 @@ def test_false_ones_can_be_brought_back(full):  # noqa: F811
     assert [x["key"] for x in state(full)["report"]["hidden"]] == ["page/https://news.ee/1"]
 
 
-@pytest.mark.parametrize(("what", "there", "gone"), [("details", ("Provided data", "What others can find out", "Privacy Score"), ("What to do", "Use long")), ("todo", ("Do now", "Change the password of mail"), ("Provided data",)),
+@pytest.mark.parametrize(("what", "there", "gone"), [("details", ("Provided data", "What others can find out", "Privacy Score"), ("What to do", "Use long")), ("todo", ("What to do", "Change the password of your mailboxes", "https://mail.google.com/", "From your vault: mail"), ("Provided data", "GitHub")),
                                                      ("advice", ("Passwords and signing in", "Use long"), ("Provided data", "What to do")), ("all", ("Provided data", "What to do", "All confirmed findings", "Use long"), ())])
 def test_each_part_as_pdf(full, what, there, gone):  # noqa: F811
     from pypdf import PdfReader
+    me(full, usernames=["kimo"], other_emails=["two@y.com", "kim@gmail.com"], social={})
+    change(lambda d: d["results"]["breaches"]["items"].append({"email": "kim@gmail.com", "source": "X", "breaches": [LEAK]}))
     say(full, ["leak/Shop", GIT, "password/mail", "page/https://news.ee/1"])
     advice = [{"name": "Passwords and signing in", "items": [{"q": "What is good?", "a": "Use long ones.", "do": ["Write 你好 it down"]}]}] if what in ("all", "advice") else []
     raw = full.post("/api/incognito/report", json={"what": what, "advice": advice})

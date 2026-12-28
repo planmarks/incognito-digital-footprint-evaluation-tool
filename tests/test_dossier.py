@@ -43,7 +43,7 @@ def say(c, keys, value="me", **k):  # noqa: F811
 def test_marks(full):
     r = full.get("/api/incognito").json()
     assert r["summary"] == {"passwords": 1, "passwords_total": 2, "breaches": 2, "stealers": 0, "accounts": 3, "accounts_now": 3, "accounts_sure": 0, "accounts_active": 0, "accounts_old": 0, "google": 1, "pages": 2, "pages_new": 0, "pages_sure": 0, "pages_open": 2}
-    assert r["report"]["unmarked"] == 8 and r["report"]["tasks"] == [] and r["report"]["findings"] == []
+    assert r["report"]["unmarked"] == 8 and r["todo"] == [] and r["report"]["findings"] == []
     assert say(full, ["leak/Old", "account/https://github.com/kimo", "google/kim@x.ee", "password/mail"], "not").status_code == 200
     r = full.get("/api/incognito").json()
     assert (r["summary"]["breaches"], r["summary"]["accounts"], r["summary"]["google"], r["summary"]["passwords"]) == (1, 2, 0, 0)
@@ -130,16 +130,7 @@ def test_report(full):
         d["brokers"]["pipl"]["letters"][0]["time"] = time.time() - 40 * 86400
         inc._save(d)
     r = full.get("/api/incognito").json()["report"]
-    level = {a["key"]: a["level"] for a in r["tasks"]}
-    assert level["password/mail"] == level["leak/Shop"] == level["google/kim@x.ee/calendar"] == level["page/https://news.ee/1"] == 1
-    assert level["leak/Old"] == 3 and level["broker/acxiom"] == 1 and level["broker/pipl/late"] == 1
-    assert [a["level"] for a in r["tasks"]] == sorted(a["level"] for a in r["tasks"])
     assert dict(map(tuple, ((k, tuple(v)) for k, v in r["exposed"])))["Date of birth"] == ("news.ee",)
-    # ticked off: it goes last and stays ticked
-    assert full.post("/api/incognito/done", json={"key": "leak/Shop"}).status_code == 200
-    assert full.post("/api/incognito/done", json={"key": "nothing"}).status_code == 400
-    last = full.get("/api/incognito").json()["report"]["tasks"][-1]
-    assert last["key"] == "leak/Shop" and last["done"]
     # the PDF is A4 and says the same
     raw = full.post("/api/incognito/report", json={})
     assert raw.headers["content-type"] == "application/pdf"
@@ -147,7 +138,7 @@ def test_report(full):
     pdf = PdfReader(io.BytesIO(raw.content))
     text = "\n".join(p.extract_text() for p in pdf.pages)
     assert [round(float(x)) for x in pdf.pages[0].mediabox[2:]] == [595, 842]
-    for want in ("Kim Õun", "Do now", "Change the password of mail", "same site, shop.ee", "news.ee/1", "03/02/2020"):
+    for want in ("Kim Õun", "What to do", "Change your leaked passwords", "same site, shop.ee", "news.ee/1", "03/02/2020"):
         assert want in text
     # only what is correct
     say(full, everything, "not")
@@ -235,12 +226,11 @@ def test_removed(full):
     for bad in ("leak/Shop", "password/mail"):
         assert say(full, [bad], "gone").status_code == 400
     say(full, [hub, page])
-    full.post("/api/incognito/done", json={"key": hub, "done": True})
     before = get()
     assert say(full, [hub, page], "gone").status_code == 200
     r = get()
     assert (r["summary"]["accounts"], r["summary"]["pages"]) == (before["summary"]["accounts"] - 1, before["summary"]["pages"] - 1)
-    assert not {hub, page} & ({n["id"] for n in r["dossier"]["nodes"]} | {a["key"] for a in r["report"]["tasks"]} | {f["key"] for f in r["report"]["findings"]})
+    assert not {hub, page} & ({n["id"] for n in r["dossier"]["nodes"]} | {f["key"] for f in r["report"]["findings"]})
     assert [(x["title"], x["url"]) for x in r["report"]["removed"]] == [("GitHub", "https://github.com/kimo"), ("News", "https://news.ee/1")]
     assert full.post("/api/incognito/report", json={}).content[:4] == b"%PDF"
     site = {"items": [{"username": "kimo", "sites": [{"site": "GitHub", "url": "https://github.com/kimo", "found": True, "by": ["Sherlock"]}]}]}  # a real tool confirmed it, not just the built-in check
@@ -257,9 +247,7 @@ def test_removed(full):
         inc._again(d, "mentions", read(read=now + 60), now + 5)
         inc._save(d)
     r = get()
-    tasks = {a["key"]: a for a in r["report"]["tasks"]}
     assert set(r["back"]) == {"account/https://github.com/kimo", "https://news.ee/1"} and r["marks"]["https://news.ee/1"] == "gone" and len(r["report"]["removed"]) == 2  # a scan says so, and leaves the mark to you
-    assert tasks["back/" + hub]["level"] == 1 and hub not in tasks
     say(full, [hub])
     assert hub not in get()["back"] and get()["marks"][hub] == "me"  # you looked, and said it is there
     say(full, [hub], "gone")

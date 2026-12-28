@@ -28,7 +28,8 @@ def test_score(full):  # noqa: F811
     assert {x["key"]: x["text"] for x in s["parts"]}["breaches"] == "2 leaks, 1 with passwords, cards or ID data"
     say(full, ["page/https://news.ee/1", "leak/Shop"])
     assert of(full)[1]["mentions"] == 5  # certain now, so it counts whole
-    assert full.post("/api/incognito/done", json={"key": "leak/Shop"}).status_code == 200
+    assert full.post("/api/incognito/done", json={"key": "emails"}).status_code == 200 and of(full)[1]["breaches"] == 6.5  # it held passwords too, so half is left
+    assert full.post("/api/incognito/done", json={"key": "passwords"}).status_code == 200
     assert of(full)[1]["breaches"] == 2.8  # dealt with: a quarter of 5, and 1.5 for the other
     say(full, ["password/mail", "google/kim@x.ee", "leak/Old"], "not")
     say(full, ["page/https://news.ee/1"], "gone")

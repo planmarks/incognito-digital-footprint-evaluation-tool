@@ -60,7 +60,7 @@ def test_letter_to_a_website_is_counted(kim):
     assert len(state(kim)["asks"][0]["letters"]) == 1
     back(r["id"], 40)
     s = state(kim)
-    assert s["asks"][0]["late"] and f"ask/{r['id']}/late" in [t["key"] for t in s["report"]["tasks"]]
+    assert s["asks"][0]["late"] and "1 has not been answered in time" in next(t["text"] for t in s["todo"] if t["key"] == "requests")
     # the reminder is in the same language and tells no more than the first letter did
     x = post(kim, "/letter", kind="remind", id=r["id"], found=page).json()
     assert x["lang"] == "et" and x["to"] == "info@news.ee" and page in x["body"] and "Kim Õun" in x["body"] and "kim@x.ee" not in x["body"]
@@ -71,7 +71,7 @@ def test_letter_to_a_website_is_counted(kim):
     assert "news.ee, https://news.ee" in x["body"] and "meeldetuletus" in x["body"]
     post(kim, "/letter/settle", id=r["id"], what="done")
     s = state(kim)
-    assert s["asks"][0]["status"] == "done" and not s["asks"][0]["due"] and not any(t["key"].startswith("ask/") for t in s["report"]["tasks"])
+    assert s["asks"][0]["status"] == "done" and not s["asks"][0]["due"] and not any(t["key"] == "requests" for t in s["todo"])
     assert post(kim, "/letter/settle", id=r["id"], what="delete").status_code == 200 and state(kim)["asks"] == []
     assert post(kim, "/letter/settle", id=r["id"], what="done").status_code == 400
 
@@ -111,8 +111,8 @@ def test_infected_computer(kim, monkeypatch):
     assert s["summary"]["stealers"] == 1 and key in {n["id"] for n in s["dossier"]["nodes"]}
     assert say(kim, [key], "gone").status_code == 400  # it cannot be taken back
     say(kim, [key])
-    t = next(t for t in state(kim)["report"]["tasks"] if t["key"] == key)
-    assert t["level"] == 1 and "02/04/2023" in t["why"] and "KIM-PC" in t["title"] and dossier.make(inc.load())[:4] == b"%PDF"
+    t = next(t for t in state(kim)["todo"] if t["key"] == "passwords")
+    assert t["rows"] == [["Infected computers", ["KIM-PC"], ""]] and "clean device" in t["text"] and dossier.make(inc.load())[:4] == b"%PDF"
     say(kim, [key], "not")
     assert state(kim)["summary"]["stealers"] == 0
     post(kim, "/settings", tools={"hudson": False})
@@ -147,7 +147,7 @@ def test_old_copies(kim, monkeypatch):
     say(kim, ["page/" + page, "account/https://github.com/kimo"], "gone")
     inc._all(["copies"])
     assert sorted(asked) == ["https://github.com/kimo", page]
-    assert "copy/" + page in [t["key"] for t in state(kim)["report"]["tasks"]]
+    assert page in state(kim)["copies"]
     answer["now"] = {"found": None}  # the Archive did not say: what is known stays
     inc._all(["copies"])
     assert page in state(kim)["copies"]
@@ -156,7 +156,7 @@ def test_old_copies(kim, monkeypatch):
     assert post(kim, "/letter", kind="erase", copy_of="https://news.ee/2").status_code == 400
     r = post(kim, "/letter/sent", kind="erase", copy_of=page, to=x["to"]).json()
     s = state(kim)
-    assert s["asks"][0]["name"] == "Internet Archive" and "copy/" + page not in [t["key"] for t in s["report"]["tasks"]]
+    assert s["asks"][0]["name"] == "Internet Archive"
     back(r["id"], 40)
     post(kim, "/letter/sent", kind="remind", id=r["id"])
     assert state(kim)["asks"][0]["next"] == ""  # no complaint in Estonia about the Archive
@@ -181,8 +181,6 @@ def test_mailbox(kim):
     s, key = state(kim), "account/https://spotify.com"
     assert s["summary"]["accounts"] == 4 and key in {n["id"] for n in s["dossier"]["nodes"]} and "account/https://example.co.uk" not in {n["id"] for n in s["dossier"]["nodes"]}
     say(kim, [key, "account/https://example.co.uk"])
-    t = {t["key"]: t for t in state(kim)["report"]["tasks"]}
-    assert t[key]["level"] == 2 and "01/01/2016" in t[key]["why"] and t["account/https://example.co.uk"]["level"] == 3
     assert post(kim, "/mailbox", items=[sender("a.ee", first="yesterday")], mails=1).status_code == 422
     post(kim, "/mailbox/clear")
     assert "mailbox" not in state(kim)["results"]
@@ -385,10 +383,8 @@ def test_company(firm, monkeypatch):
     r = s["domains"][0]
     assert not s["progress"]["error"] and r["odd"] == ["old.kask.example", "test2.kask.example"] and r["result"]["emails"] == ["mari@kask.example"] and r["result"]["by"] == ["theHarvester", "SpiderFoot"]
     assert {p for p, _ in asked} == {"/harvester", "/spiderfoot"} and {d for _, d in asked} == {"kask.example"}
-    keys = lambda: [t["key"] for t in state(firm)["report"]["tasks"] if t["key"].startswith("company/")]  # noqa: E731
-    assert sorted(keys()) == ["company/kask.example/emails", "company/kask.example/hosts", "company/kask.example/similar"]
     post(firm, "/company/fine", domain="kask.example", items=["old.kask.example", "test2.kask.example"])
-    assert "company/kask.example/hosts" not in keys()
+    assert not firm.get("/api/incognito/company").json()["domains"][0]["odd"]
     has.update(harvester=False)  # one program is gone: what it found stays
     company.start(["kask.example"])
     wait()

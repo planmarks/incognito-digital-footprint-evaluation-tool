@@ -4,7 +4,7 @@ The page and the PDF show the same groups: [{key, title, rows: [[name, value]]}]
 """
 import re
 
-from . import dossier, leaks, letters, newsletters, platforms, score
+from . import dossier, leaks, letters, newsletters, platforms, score, todo
 from . import incognito as inc
 
 # what a leak held, in the words of the services that know the leaks -> the row it goes into
@@ -104,7 +104,8 @@ def make(d, t, g, r, s, total, given, brokers, asks):
 
 
 def of(d, t=None, g=None):
-    """All of it from what is saved, for the PDF: (report, groups)."""
+    """All of it from what is saved, for the PDF: (report, groups, what to do)."""
     t = t or inc.targets()
-    r = dossier.report(d, t)
-    return r, make(d, t, g or dossier.graph(d, t), r, score.score(d, t), inc.summary(d["results"], marks=d["marks"], state=d["state"]), inc.given(t), letters.brokers(), letters.asks())
+    r, brokers, asks = dossier.report(d, t), letters.brokers(), letters.asks()
+    return (r, make(d, t, g or dossier.graph(d, t), r, score.score(d, t), inc.summary(d["results"], marks=d["marks"], state=d["state"]), inc.given(t), brokers, asks),
+            todo.make(d, r["findings"], requests(brokers, asks)[0], newsletters.counts()))

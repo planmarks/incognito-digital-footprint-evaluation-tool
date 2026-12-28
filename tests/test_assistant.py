@@ -323,8 +323,7 @@ def test_what_they_answered(on, c):  # noqa: F811
     assert firm(c, "hunter")["more"] and firm(c, "kaspr")["next"] == "complain" and not any(firm(c, i).get("answer") for i in said)
     r = c.post("/api/incognito/letter", json={"kind": "complain", "id": "kaspr"}).json()["body"]
     assert "- Ettevõte keeldus" in r and "otsingumootor" not in r and "artikleid 15 ja 17" in r
-    task = next(x for x in c.get("/api/incognito").json()["report"]["tasks"] if x["key"] == "broker/kaspr/complain")
-    assert "refused" in json.dumps(task) and "pages for your name" not in json.dumps(task)
+    assert "2 were refused: you can complain" in next(x["text"] for x in c.get("/api/incognito").json()["todo"] if x["key"] == "requests")
     assert {x["id"] for x in on("requests_waiting")["requests"]} == {"spokeo", "hunter", "pipl", "kaspr"}  # still open
     c.post("/api/incognito/letter/sent", json={"id": "kaspr", "kind": "erase"})
     assert firm(c, "kaspr")["next"] == "remind"  # a new request begins anew

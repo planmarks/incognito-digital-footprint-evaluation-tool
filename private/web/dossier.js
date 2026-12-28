@@ -173,7 +173,7 @@ function dosDrawn(fresh) {  // fresh: only the numbers changed, you did not choo
   dos.box.replaceChildren(head, box);
   if (dos.view === "advice") { recDraw(box, d); return; }
   if (dos.view !== "report") dosNew(box, d.new);
-  if (n.length || sure || d.report.tasks.length) { if (dos.view === "map") dosMap(box); else if (dos.view === "platforms") { dosWhere(box, d.platforms); dos.list = { box, keys: new Set(dosKeys(d.platforms)) }; } else dosReport(box, d); }
+  if (n.length || sure || d.todo.length) { if (dos.view === "map") dosMap(box); else if (dos.view === "platforms") { dosWhere(box, d.platforms); dos.list = { box, keys: new Set(dosKeys(d.platforms)) }; } else dosReport(box, d); }
   if (!box.childNodes.length) box.append(el("p", "Nothing here yet.", "hint"));
 }
 
@@ -509,7 +509,6 @@ function dosTrace(x, f, named) {  // an email trace: the platform merely showed 
 }
 
 // ---------- the report: only what is marked correct
-const DOS_LEVELS = { 1: "Do now", 2: "Do soon", 3: "Look through" };
 const DOS_SUMS = [["given", "mail", "leaks", "ties"], [["found", "where", "social", "pulse"], ["brokers"], ["exposed", "emails"], ["score"]]];  // the groups side by side, then the columns under them
 const DOS_TIPS = { ties: "On the map. Connected: tied to more than one of your details, or to another account. Connected to leaks: the same website has leaked. Stand-alone: hangs from one detail only",
   found: "What is not in Settings: emails, usernames, names and phone numbers that turned up at accounts of yours", leaks: "What leaked with your emails. The names are the leaks", emails: "Platforms that tell anyone that this email has an account there",
@@ -528,20 +527,7 @@ function dosReport(box, d) {
   const asked = sums.get("requests"), waits = asked.rows[0][1];
   part("Removal requests", "A summary of ongoing data removal requests", dosSum(asked, true), ...(waits ? [btn("See the active ones", () => vwTo("dashboard", "inc-removals"), "link")] : []));
 
-  const todo = part("To Do", "What you should do next"), left = r.tasks.filter((a) => !a.done).length, m = el("progress"), did = r.tasks.filter((a) => a.done);
-  if (r.tasks.length) {
-    m.max = r.tasks.length; m.value = r.tasks.length - left; m.setAttribute("aria-label", "Tasks done");
-    todo.append(el("p", left ? `${left} of ${r.tasks.length} things left to do` : "Everything is done.", "dos-left"), m);
-  } else todo.append(el("p", "Nothing to do yet. Say Correct or False next to each finding first, under New Scan or on the map."));
-  for (const lv of [1, 2, 3]) {
-    const rows = r.tasks.filter((a) => a.level === lv && !a.done);
-    if (!rows.length) continue;
-    todo.append(el("h4", `${DOS_LEVELS[lv]} (${rows.length})`, "lv" + lv));
-    const show = lv === 3 ? 5 : 12;
-    rows.slice(0, show).forEach((a) => todo.append(dosTask(a)));
-    if (rows.length > show) todo.append(incSmall(`Show all ${rows.length}`, (ev) => ev.currentTarget.replaceWith(...rows.slice(show).map(dosTask))));
-  }
-  if (did.length) { const x = el("details"); x.append(el("summary", `Done (${did.length})`), ...did.map(dosTask)); todo.append(x); }
+  part("To Do", "What you should do next", ...dosTodo(d));
 
   const files = el("div", undefined, "inc-bar");
   for (const [name, rows, about] of [["Removed", r.removed, "You marked these Removed. Undo puts one back among those not looked at."], ["False", r.hidden, "You marked these False. Undo puts one back among those not looked at."]]) {
@@ -572,7 +558,7 @@ function dosArchive(name, about, rows) {  // what is hidden from the dossier, in
   return openForm(name, "Done", (box) => {
     const line = (y) => {
       const row = el("div", undefined, "item inc-row"), t = el("span", y.title), kind = DOS_KINDS[y.kind];
-      t.append(el("small", [kind, y.time && "marked " + dosDay(y.time), y.url].filter(Boolean).join(" · ")));
+      t.append(el("small", [kind, y.time && "marked " + dosDay(y.time), dos.d.back[y.key.replace(/^page\//, "")] && "found again " + dosDay(dos.d.back[y.key.replace(/^page\//, "")]), y.url].filter(Boolean).join(" · ")));
       const undo = incSmall("Undo", async () => {
         undo.disabled = true; $("form-msg").textContent = "";
         try { await dosSay([y.key], ""); row.remove(); left--; $("form-title").textContent = `${name} (${incNum(left)})`; } catch (e) { $("form-msg").className = "error"; $("form-msg").textContent = e.message; undo.disabled = false; }
@@ -619,24 +605,77 @@ function dosMenu(hold, open, pick) {
   hold.append(m); open.setAttribute("aria-expanded", "true"); m.firstChild.focus();
   document.addEventListener("click", away); document.addEventListener("keydown", key);
 }
-function dosTask(a) {
+function dosTask(a) {  // a task of the home network, in its card
   const x = el("details", undefined, "dos-task lv" + a.level), s = el("summary"), c = el("input"), ul = el("ul");
   c.type = "checkbox"; c.checked = !!a.done; c.setAttribute("aria-label", "Done: " + a.title);
   c.onclick = (ev) => ev.stopPropagation();
-  c.onchange = async () => { c.disabled = true; try { await post(incUrl("/done"), { key: a.key, done: c.checked }); await dosFresh(); } catch (e) { c.checked = !c.checked; c.disabled = false; await question({ title: "Not saved", text: e.message, ok: "OK" }); } };
-  s.append(c, el("span", incYou(a.title)));
+  c.onchange = async () => { c.disabled = true; if (!await dosTick(a.key, c.checked)) { c.checked = !c.checked; c.disabled = false; } };
+  s.append(c, el("span", a.title));
   a.steps.forEach((t) => ul.append(el("li", t)));
-  x.append(s, el("p", incYou(a.why), "hint"), ul);
-  const acts = el("div", undefined, "inc-bar");
-  if (a.url) acts.append(incLink("Open", a.url));
-  const firm = /^(broker|ask)\//.test(a.key) && [...dos.d.brokers, ...dos.d.asks].find((b) => b.id === a.key.split("/")[1]);
-  if (firm && !(firm.engine && !/complain$/.test(a.key))) acts.append(incSmall(a.key.endsWith("/complain") ? "Write the complaint" : a.key.endsWith("/late") ? "Write the reminder" : "Write the letter", () => ltrWrite(firm.status === "asked" ? firm.next || "remind" : firm.first || "erase", firm)));
-  if (a.key.startsWith("leak/")) acts.append(...ltrLeak(a.key.slice(5), dos.d.dossier.nodes.find((x) => x.id === a.key)?.host));
-  if (/^(back\/)?page\//.test(a.key)) acts.append(ltrAsk("Removal letter", () => ltrWrite("erase", null, { found: a.url }), (d) => ltrAsked(d, a.url)), dlsAsk(a.url));
-  if (/^(back\/)?account\//.test(a.key)) acts.append(ltrAsk("Deletion letter", () => ltrWrite("erase", null, { found: a.url }), (d) => ltrAsked(d, a.url)));
-  if (a.key.startsWith("copy/")) acts.append(ltrArchive(a.key.slice(5)));
-  if (acts.childNodes.length) x.append(acts);
+  x.append(s, el("p", a.why, "hint"), ul);
+  if (a.url) { const acts = el("div", undefined, "inc-bar"); acts.append(incLink("Open", a.url)); x.append(acts); }
   return x;
+}
+async function dosTick(key, yes) {
+  try { await post(incUrl("/done"), { key, done: yes }); await dosFresh(); return true; } catch (e) { await question({ title: "Not saved", text: e.message, ok: "OK" }); return false; }
+}
+
+// ---------- what to do next: a few steps with buttons (private/todo.py), not one for each finding
+const DOS_DO = {  // the buttons of each step
+  emails: () => [incSmall("Ask what leaked", dosAskLeaks)],
+  passwords: (x) => {
+    const key = incLink("Buy a 2FAK security key", SEC_KEY), mine = x.rows.some(([name]) => name === "From your vault");
+    key.title = "Opens store.muru.global in a new tab. 2FAK is made by MURU GLOBAL, the maker of Incognito";
+    return [key, mine ? incSmall("See leaked passwords", () => incOpen("passwords")) : incSmall("See the leaks", () => incOpen("breaches"))];
+  },
+  brokers: () => [incSmall(incYou("Start removal requests"), () => ltrAll(dos.d.brokers.filter((b) => b.status === "found"))), incSmall("See data brokers", () => vwTo("tools", "inc-brokers"))],
+  newsletters: () => [incSmall("Open Newsletters", () => vwTo("scan", "inc-subs"))],
+  requests: () => [incSmall("Open Removal requests", () => vwTo("dashboard", "inc-removals"))],
+  old: () => [incSmall("See old accounts", dosOld), ...(incPerson ? [] : [incSmall("Use your assistant (MCP)", dosAssist)])],
+};
+function dosTodo(d) {
+  const open = d.todo.filter((x) => !x.done), did = d.todo.filter((x) => x.done), out = [];
+  if (!open.length) out.push(el("p", d.report.findings.length || did.length ? "Nothing to do right now." : "Nothing to do yet. Say Correct or False next to each finding first, under New Scan or on the map."));
+  for (const x of open) {
+    const box = el("div", undefined, "rep-do"), bar = el("div", undefined, "inc-bar"), few = 8;
+    box.append(el("h4", incYou(x.title)), el("p", incYou(x.text), "hint"));
+    for (const [name, about, url] of x.rows) {
+      const row = el("div", undefined, "item inc-row"), t = el("span", incYou(name)), s = el("small", about.slice(0, few).join("; "));
+      if (about.length > few) s.append(" ", btn(`and ${incNum(about.length - few)} more`, () => { s.textContent = about.join("; "); }, "link"));
+      t.append(s); row.append(t); if (url) row.append(incLink("Open " + name, url)); box.append(row);
+    }
+    bar.append(...DOS_DO[x.key](x)); bar.firstChild.classList.add("main");
+    if (x.key === "emails" || x.key === "passwords") { const b = incSmall("I did this", async () => { b.disabled = true; if (!await dosTick(x.key, true)) b.disabled = false; }); b.title = "Comes back when a new leak is found"; bar.append(b); }
+    box.append(bar); out.push(box);
+  }
+  for (const x of did) {
+    const row = el("div", undefined, "item inc-row"), t = el("span", "✓ " + incYou(x.title)), b = incSmall("Undo", async () => { b.disabled = true; if (!await dosTick(x.key, false)) b.disabled = false; });
+    t.append(el("small", "Done " + dosDay(x.done))); row.append(t, b); out.push(row);
+  }
+  return out;
+}
+function dosAskLeaks() {  // the companies that lost the emails, each with its letter
+  return openForm("Ask what leaked", "Done", (box) => {
+    const all = dos.d.report.findings.filter((f) => f.kind === "leak"), firms = all.filter((f) => ltrLeak(f.title, f.host).length), rest = all.filter((f) => !firms.includes(f));
+    box.append(el("p", "A company has to tell you what it lost about you. The letter is ready: read it and send it from your own mail.", "hint"));
+    for (const f of firms) {
+      const row = el("div", undefined, "item inc-row"), t = el("span", f.title), asked = dos.d.asks.find((b) => b.leak === f.title && b.status === "asked");
+      t.append(el("small", [f.date.slice(0, 4), f.sub].filter(Boolean).join(" · "))); row.append(t);
+      if (asked) row.append(el("span", "Asked " + dosDay(asked.letters[0]?.time || asked.time), "hint"));
+      else { const b = incSmall("Write the letter", async () => { $("form").close(); await ltrWrite("access", null, { leak: f.title }); dosAskLeaks(); }); b.setAttribute("aria-label", "Write the letter to " + f.title); row.append(b); }
+      box.append(row);
+    }
+    if (rest.length) box.append(el("p", `No company to ask: ${rest.map((f) => f.title).join("; ")}.`, "hint"));
+    return () => null;
+  }, async () => true);
+}
+function dosOld() {  // the platforms, with only the old accounts, all in sight
+  dosPlatforms(); dos.sure = false; dos.only = new Set(["old"]); dos.by = { users: "", emails: "" }; dos.find = "";
+  dos.d.platforms.types.forEach((k) => dos.types.add(k.name)); dosDraw(); scrollTo(0, 0);
+}
+async function dosAssist() {  // where it says what to tell an assistant, and where your own Claude can start
+  await vwTo("tools", "inc-letters");
+  const help = document.querySelector("#inc-letters .ltr-help"); if (help) help.open = true;
 }
 function dosLeft(k, d) {  // findings of one check that are not looked at
   const m = d.marks, items = incSince(d)[k]?.items || [], n = (rows) => rows.filter((x) => !m[x]).length;

@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from . import business as biz
-from . import assistant, claude, company, delist, dossier, export, firms, household, leaks, letters, mailbox, newsletters, removals, score, summary, vault
+from . import assistant, claude, company, delist, dossier, export, firms, household, leaks, letters, mailbox, newsletters, removals, score, summary, todo, vault
 from . import incognito as inc
 
 async def whose(person: str = ""):
@@ -98,8 +98,8 @@ def incognito():
     d = inc.load()
     t = inc.targets()
     graph, report, points, total, given = dossier.graph(d, t), dossier.report(d, t), score.score(d, t), inc.summary(d["results"], d["marks"], d["state"]), inc.given(t)
-    brokers, asks = letters.brokers(), letters.asks()
-    return JSONResponse({"targets": t, "queries": inc.queries(t), "parts": inc.parts(), "details": dossier.details(), "dossier": graph, "overview": summary.make(d, t, graph, report, points, total, given, brokers, asks), "new": dossier.new(d, t), "subs": newsletters.counts(), "platforms": dossier.on_platforms(dossier.findings(d, t)), "report": report, "person": inc._person.get(), "family": inc.family(), "social_names": biz.SOCIAL, "results": d["results"], "progress": inc.progress(),
+    brokers, asks, subs = letters.brokers(), letters.asks(), newsletters.counts()
+    return JSONResponse({"targets": t, "queries": inc.queries(t), "parts": inc.parts(), "details": dossier.details(), "dossier": graph, "overview": summary.make(d, t, graph, report, points, total, given, brokers, asks), "new": dossier.new(d, t), "subs": subs, "platforms": dossier.on_platforms(dossier.findings(d, t)), "report": report, "todo": todo.make(d, report["findings"], summary.requests(brokers, asks)[0], subs), "person": inc._person.get(), "family": inc.family(), "social_names": biz.SOCIAL, "results": d["results"], "progress": inc.progress(),
             "settings": {"auto": bool(d["settings"].get("auto")), "hibp": bool(d["settings"].get("hibp_key")), "tools": d["settings"]["tools"],
                          "pages": d["settings"]["pages"], "search_keys": {e: bool((d["settings"].get("search_keys") or {}).get(e)) for e in inc.PAID}, "scope": d["settings"]["scope"], "skip": d["settings"]["skip"]},
             "marks": d["marks"], "state": d["state"], "cleared": d["cleared"], "absent": list(d["absent"]), "copies": [x["url"] for x in inc.old_copies(d)], "back": {k: x["time"] for k, x in d["back"].items()}, "plan": len(inc.searches({**t, **inc._searched(t, d["settings"])}, d["settings"]["pages"], d)),

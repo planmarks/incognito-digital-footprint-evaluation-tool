@@ -163,23 +163,3 @@ def state():
         rows.append({"domain": x, "company": name, "fine": ok, "odd": odd(x, r, ok) if r else [], "result": r})
     have = inc.installed() or {}
     return {"domains": rows, "tools": {"theHarvester": bool(have.get("harvester")), "SpiderFoot": bool(have.get("spiderfoot"))}, "progress": progress()}
-
-
-def tasks():
-    """For the report: {key, level, title, why, steps, url}."""
-    out, d, mine = [], load(), domains()
-    for x, r in d["domains"].items():
-        if x not in mine:
-            continue
-        ok = set(d["fine"].get(x, []))
-        some = lambda v: ", ".join(v[:6]) + (f" and {len(v) - 6} more" if len(v) > 6 else "")  # noqa: E731
-        if o := odd(x, r, ok):
-            out.append({"key": f"company/{x}/hosts", "level": 2, "title": f"{x}: {len(o)} {'address looks' if len(o) == 1 else 'addresses look'} forgotten or not meant for everyone", "why": some(o) + ".",
-                        "steps": ["Open each one, or ask who looks after your website.", "Take down what is not used, and put a sign-in in front of what is.", "Press “It is fine” for those that should be public."], "url": ""})
-        if e := [y for y in r["emails"] if y not in ok]:
-            out.append({"key": f"company/{x}/emails", "level": 3, "title": f"{x}: {len(e)} work {'email is' if len(e) == 1 else 'emails are'} public", "why": some(e) + ".",
-                        "steps": ["Expect false invoices and phishing at these addresses. Warn the people who use them.", "Turn on two-step sign-in for the mailboxes.", "On the website, show a shared address such as info@ and not personal ones."], "url": ""})
-        if s := [y for y in r["similar"] if y not in ok]:
-            out.append({"key": f"company/{x}/similar", "level": 3, "title": f"{x}: {len(s)} registered {'domain looks' if len(s) == 1 else 'domains look'} almost the same", "why": some(s) + ". Most belong to someone honest, but such names are also used for false invoices.",
-                        "steps": ["Look who is behind them, but do not sign in or type anything there.", "If one copies your company, tell its registrar and CERT-EE (cert@cert.ee)."], "url": ""})
-    return out

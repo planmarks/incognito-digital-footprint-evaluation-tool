@@ -3,7 +3,7 @@
 A rule of thumb, not a measurement. Every kind of finding can take only so much, so that one long list does not decide it all. What you
 marked False or Removed takes nothing, what is only likely about you takes half, and what you have dealt with in the report takes a quarter.
 """
-from . import dossier, leaks
+from . import dossier, leaks, todo
 from . import incognito as inc
 
 # kind: (name, the most it can take, the checks it comes from)
@@ -24,6 +24,7 @@ def score(d, t):
         if f["mark"] not in ("not", "gone"):
             by.setdefault(f["kind"], []).append(f)
     did = lambda key: 0.25 if ticked.get(key) else 1  # noqa: E731
+    dealt = lambda f: 0.25 if todo.dealt(ticked, f) else 1  # noqa: E731
     sure = lambda f: 1 if f["mark"] == "me" else 0.5  # noqa: E731
     grave = lambda f: any(x.search(" ".join(f["data"])) for x in (dossier.SECRET, dossier.MONEY, dossier.ID))  # noqa: E731
     pw = [x for w, x in leaks.leaked(res, marks, t).items() if marks.get("password/" + w) != "not"]
@@ -32,8 +33,8 @@ def score(d, t):
     found, asked = firms.count("found"), firms.count("asked")
     lost = {
         "passwords": (sum(12 if x["sure"] else 5 for x in pw), _n(len(pw), "password", "passwords") + " to change"),
-        "stealers": (sum(20 * did(f["key"]) for f in by.get("stealer", [])), _n(len(by.get("stealer", [])), "computer", "computers") + " whose passwords a virus copied"),
-        "breaches": (sum((5 if grave(f) else 1.5) * did(f["key"]) for f in leak), _n(len(leak), "leak", "leaks") + f", {sum(map(grave, leak))} with passwords, cards or ID data"),
+        "stealers": (sum(20 * dealt(f) for f in by.get("stealer", [])), _n(len(by.get("stealer", [])), "computer", "computers") + " whose passwords a virus copied"),
+        "breaches": (sum((5 if grave(f) else 1.5) * dealt(f) for f in leak), _n(len(leak), "leak", "leaks") + f", {sum(map(grave, leak))} with passwords, cards or ID data"),
         "mentions": (sum((5 if f["shows"] else 0.5) * sure(f) * did(f["key"]) for f in pages), _n(len(pages), "page", "pages") + f", {sum(1 for f in pages if f['shows'])} with private details"),
         "brokers": (found * 2 + asked, f"{found} with your data, {asked} asked to remove it"),
         "accounts": (sum(0.2 * sure(f) for f in accounts), _n(len(accounts), "account", "accounts")),

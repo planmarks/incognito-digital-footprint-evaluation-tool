@@ -53,7 +53,7 @@ def test_removed_stays_removed(scan, c):  # noqa: F811
     for _ in range(3):
         assert scan(sherlock=[A]) == {A: ("gone", "", True)}  # it says that it was found again, and leaves the rest to you
     r = c.get("/api/incognito").json()["report"]
-    assert [x["title"] for x in r["removed"]] == ["Forum"] and any(t["key"].startswith("back/") for t in r["tasks"])
+    assert [x["title"] for x in r["removed"]] == ["Forum"]
 
 
 def test_the_reported_case(scan, c):  # noqa: F811

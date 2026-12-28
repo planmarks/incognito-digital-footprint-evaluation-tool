@@ -122,7 +122,7 @@ def test_public_by_law(kim):
     b = firm(kim, "inforegister")
     assert b["status"] == "public" and not b["due"] and not b["next"]
     d = kim.get("/api/incognito").json()
-    assert d["statuses"]["public"] == "Public by law" and not [t for t in d["report"]["tasks"] if "inforegister" in t["key"]]
+    assert d["statuses"]["public"] == "Public by law" and not [t for t in d["todo"] if t["key"] in ("brokers", "requests")]
 
 
 def test_creditinfo_is_one_company(kim):
@@ -176,13 +176,13 @@ def test_deadlines(kim):
         d["brokers"]["spokeo"]["letters"][-1]["time"] -= 20 * DAY / 2 + 5 * DAY
         inc._save(d)
     assert firm(kim, "spokeo")["late"]
-    assert "broker/spokeo/complain" in [a["key"] for a in kim.get("/api/incognito").json()["report"]["tasks"]]
+    assert "in time" in next(a["text"] for a in kim.get("/api/incognito").json()["todo"] if a["key"] == "requests")
     r = write(kim, kind="complain", id="spokeo", lang="en").json()
     assert r["lang"] == "et" and r["form"].startswith("https://www.aki.ee/") and "Spokeo" in r["body"] and "meeldetuletus" in r["body"] and "taotlus isikuandmete kustutamiseks" in r["body"]
     sent(kim, "spokeo", "complain")
     assert not firm(kim, "spokeo")["due"]  # nothing more to count
     kim.post("/api/incognito/broker", json={"id": "spokeo", "status": "removed"})
-    assert not any(a["key"].startswith("broker/spokeo") for a in kim.get("/api/incognito").json()["report"]["tasks"])
+    assert not any(a["key"] == "requests" for a in kim.get("/api/incognito").json()["todo"])
 
 
 def test_marked_before_letters_existed(kim):

@@ -1,6 +1,6 @@
 "use strict";
 // Incognito for the home: what is on the home network, and known flaws of smart home devices. It is shared by the family and
-// shown with your own results. Loaded after dossier.js, whose tasks it shows. Names start with hh.
+// shown with your own results. Loaded after dossier.js, which draws the tasks. Names start with hh.
 const hh = { box: null, d: null, view: "net", timer: 0, all: false, open: new Set(), note: "", wait: false };
 const hhUrl = "/api/incognito/home";
 const hhMany = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
@@ -55,7 +55,7 @@ function hhDraw() {
   vwFold(box, strange > 0 || run); vwNetFresh();
 }
 const hhWifiGood = (w) => /WPA[23]|OWE|802\.1X/.test(w.security) && !/WPA1/.test(w.security);
-function hhTasks(box, test) {  // the same tasks as in the report
+function hhTasks(box, test) {  // what to do about it
   const rows = dos.d.report.tasks.filter((a) => a.key.startsWith("home/") && test(a.key) && !a.done);
   if (!rows.length) return 0;
   box.append(el("h3", `What to do (${rows.length})`), ...rows.slice(0, 6).map(dosTask));

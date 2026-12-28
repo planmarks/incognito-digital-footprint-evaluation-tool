@@ -62,7 +62,7 @@ def test_in_the_numbers_and_on_the_map(full):  # noqa: F811
     assert {i for i, n in nodes.items() if n.get("hot")} == {"email:kim@x.ee", "leak/Shop", "account/https://www.shop.ee/u/kimo"}
     assert say(full, [key]).status_code == 200
     r = full.get("/api/incognito").json()
-    assert next(a for a in r["report"]["tasks"] if a["key"] == key)["why"] == "Password of kim@x.ee leaked at Shop (2021)."
+    assert next(f for f in r["report"]["findings"] if f["key"] == key)["sub"] == "Password of kim@x.ee leaked at Shop (2021)"
     assert dossier.make(inc.load())
     say(full, [key], "not")
     r = full.get("/api/incognito").json()
@@ -96,7 +96,7 @@ def test_scan(c, clean, monkeypatch):  # noqa: F811
     c.post("/api/vault/save", json={"entries": [{"where": "kim@x.ee", "password": "Secret-Hunter-77"}]})
     inc._all(["passwords"])
     r = c.get("/api/incognito").json()
-    assert r["marks"]["password/kim@x.ee"] == "not" and "password/kim@x.ee" in r["back"] and "back/password/kim@x.ee" in [t["key"] for t in r["report"]["tasks"]]
+    assert r["marks"]["password/kim@x.ee"] == "not" and "password/kim@x.ee" in r["back"]
     say(c, ["password/kim@x.ee"], "me")
     assert "password/kim@x.ee" not in c.get("/api/incognito").json()["back"]
     assert c.get("/api/incognito").json()["leaked"]["kim@x.ee"]["count"] == 42

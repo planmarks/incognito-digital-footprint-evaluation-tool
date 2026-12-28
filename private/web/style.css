@@ -49,14 +49,14 @@ button:disabled { opacity:.45; cursor:default; }
 button.small, a.inc-pill, button.chip { min-height:30px; padding:3px 16px; font-size:15px; border-radius:15px; }
 .pill { min-height:38px; padding:4px 15px; font-size:17px; }
 /* a coloured pill: coloured words on a dark tint of the same colour */
-.blue, button.main, a.ltr-mail, button.chip[aria-pressed=true], .pill[aria-pressed=true], .seg [aria-selected=true], .gone[aria-pressed=true] { --tint:var(--main); }
+.blue, button.main, a.inc-pill.main, a.ltr-mail, button.chip[aria-pressed=true], .pill[aria-pressed=true], .seg [aria-selected=true], .gone[aria-pressed=true] { --tint:var(--main); }
 .purple { --tint:var(--purple); }
 .yes[aria-pressed=true], .live[aria-pressed=true], .inc-badge.good { --tint:var(--good); }
 .no[aria-pressed=true], .inc-badge.bad, button.danger { --tint:var(--hot); }
 .old[aria-pressed=true] { --tint:var(--warn); }
 .ltr-ask.sent { --tint:var(--warn); --fill:color-mix(in srgb, var(--tint) 11%, var(--card)); color:var(--tint) !important; } .ltr-ask.late { --tint:var(--hot); } .ltr-ask svg { flex:none; }
 .dos-life { display:inline-flex; gap:5px; margin-left:3px; padding-left:8px; border-left:1px solid var(--line); }
-.blue, .purple, button.main, a.ltr-mail, button.danger, .inc-badge.good, .inc-badge.bad, button[aria-pressed=true], .seg [aria-selected=true] { color:var(--tint) !important; --fill:color-mix(in srgb, var(--tint) 11%, var(--card)); }
+.blue, .purple, button.main, a.inc-pill.main, a.ltr-mail, button.danger, .inc-badge.good, .inc-badge.bad, button[aria-pressed=true], .seg [aria-selected=true] { color:var(--tint) !important; --fill:color-mix(in srgb, var(--tint) 11%, var(--card)); }
 button.link { display:inline; min-height:0; padding:0; border:0; background:none; box-shadow:none; color:var(--main); font:inherit; text-decoration:underline; text-underline-offset:3px; white-space:normal; text-align:left; }
 
 /* ---------- the bar at the top */
@@ -332,9 +332,9 @@ progress { width:100%; height:8px; accent-color:var(--bar); }
 .dos .dos-type > .item { margin-left:31px; } .dos .dos-site > .item:not(summary) { margin-left:58px; }
 @media (max-width:820px) { .dos .dos-site > .item:not(summary) { margin-left:31px; } }
 .dos-type > summary small { grid-column:2 / -1; color:var(--soft); font-size:13px; overflow-wrap:anywhere; }
-.dos-left { margin-top:20px; font-size:18px; }
 .dos > .panel > h2 { margin:0; font-size:24px; } .rep { padding:34px 0 38px; border-bottom:1px solid var(--line); } .rep.last { border:0; padding-bottom:6px; } .dos .rep h3 { margin:0; font-size:20px; } .rep h3 + .hint { margin:2px 0 22px; } .rep > button.link { margin-top:14px; }
-.rep h4 { margin:0 0 5px; font-size:18px; font-weight:400; } .rep h4.lv1, .rep h4.lv2, .rep h4.lv3 { margin:26px 0 8px; font-size:17px; }
+.rep h4 { margin:0 0 5px; font-size:18px; font-weight:400; }
+.rep-do { padding:20px 0 22px; border-top:1px solid var(--line); } .rep .hint + .rep-do { border-top:0; padding-top:0; } .rep-do:last-child { padding-bottom:0; } .rep-do > .hint { margin:0 0 8px; max-width:820px; } .rep-do > .item { border:0; padding:5px 0; min-height:0; } .rep-do > .inc-bar { margin-top:12px; } .rep-do > .item + .inc-bar { border:0; padding-top:0; }
 .rep-sums { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.5fr) minmax(0,.95fr); gap:34px 30px; align-items:start; } .rep-sums + .rep-sums { margin-top:34px; } .rep-sums > div { display:grid; gap:34px; } .rep-sums > .rep-sum { gap:0; }
 .rep-sum dl { display:grid; grid-template-columns:minmax(0,max-content) minmax(36px,1fr); gap:3px 18px; margin:0; font-size:14px; line-height:1.4; } .rep-sum dt { max-width:190px; overflow-wrap:anywhere; } .rep-sum dd { margin:0; color:var(--soft); overflow-wrap:anywhere; font-variant-numeric:tabular-nums; } .rep-sum button.link { font-size:14px; }
 .rep-menu { position:relative; } .rep-menu .menu { top:auto; bottom:calc(100% + 8px); left:0; right:auto; min-width:260px; } .rep-menu .pill i { font-size:11px; font-style:normal; } .rep-menu .menu button::before { display:none; } .rep-out { font-size:17px; } .rep-out .hint { font-size:15px; }

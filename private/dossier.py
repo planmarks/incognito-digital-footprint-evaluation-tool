@@ -11,7 +11,7 @@ from functools import lru_cache
 from urllib.parse import urlsplit
 
 from . import business as biz
-from . import company, files, household, leaks, letters, log, pdf, platforms
+from . import files, household, leaks, letters, log, pdf, platforms
 from . import incognito as inc
 
 
@@ -369,15 +369,25 @@ def absent(urls, yes):
 
 
 def done(key, yes):
-    """A task of the report, ticked or not."""
+    """Something to do, ticked off or not: a step of the report, or a task of the home network."""
+    from . import todo
     with files._lock:
         d = inc.load()
-        if key not in {a["key"] for a in report(d)["tasks"]}:
+        if key in todo.TICK:
+            todo.done(d, key, yes)
+        elif key in {a["key"] for a in _home(d)}:
+            d.setdefault("done", {}).pop(key, None)
+            if yes:
+                d["done"][key] = time.time()
+        else:
             raise files.Bad("That task is not in the report any more.")
-        d.setdefault("done", {}).pop(key, None)
-        if yes:
-            d["done"][key] = time.time()
         inc._save(d)
+
+
+def _home(d):
+    """The tasks of the home network, for its own card. The home belongs to everyone, so they are only among your own results."""
+    ticked = d.get("done") or {}
+    return [] if inc._person.get() else sorted(({**a, "done": ticked.get(a["key"], 0)} for a in household.tasks()), key=lambda a: (bool(a["done"]), a["level"]))
 
 
 # ---------- what is connected to what
@@ -517,117 +527,31 @@ def _day(t):
 
 
 def report(d, t=None):
-    """{name, tasks, exposed, findings, unmarked, ...}. A task: {key, level, title, why, steps, url, done}. Level 1 is the most urgent."""
+    """{name, tasks, exposed, findings, unmarked, ...}. tasks: only those of the home network. What to do about the findings is in todo.py."""
     t = t or inc.targets()
     every = findings(d, t)
-    good, ticked = [f for f in every if f["mark"] == "me"], d.get("done") or {}
-    tasks, exposed = [], {}
-
-    def task(key, level, title, why, steps, url=""):
-        tasks.append({"key": key, "level": level, "title": title, "why": why, "steps": steps, "url": url, "done": ticked.get(key, 0)})
+    good, exposed = [f for f in every if f["mark"] == "me"], {}
 
     def shown(what, where):
         what = ONE_NAME.get(what.lower(), what)
         rows = exposed.setdefault(what[:1].upper() + what[1:], [])
         if where not in rows:
             rows.append(where)
-    for k, x in d["back"].items():
-        if k.startswith("password/"):
-            task("back/" + k, 1, f"{x['title']}: look at this password again", f"You marked it False when a leak only might have held it. On {_day(x['time'])} the password itself was found in the lists of leaked passwords.",
-                 ["Change the password, or mark it Correct so that it counts.", "Mark it False again if you no longer use it."])
-            continue
-        task("back/" + x["key"], 1, f"{x['title']}: it is back", f"You marked it as removed on {_day(x['removed'])}, but the check on {_day(x['time'])} found it again.",
-             ["Open it and look. Some sites need a few days to delete.", "If it is still there, mark it Correct and ask again. If it is gone, tick this off: it stays marked as removed."], x["url"])
     for f in good:
-        name = f["title"]
         for x in f.get("data", []):
-            shown(x, f"{name} leak")
+            shown(x, f"{f['title']} leak")
         for x in f.get("shows", []):
-            shown(x, f["host"] or name)
-        if f["kind"] == "password":
-            task(f["key"], 1, f"Change the password of {name}", f["sub"] + ".",
-                 ["Make a new password that is used nowhere else.", "Turn on two-step sign-in if the site has it."])
-        elif f["kind"] == "leak":
-            kinds, site = " ".join(f["data"]), "https://" + f["host"] if re.fullmatch(r"[a-z0-9.-]+\.[a-z]{2,}", f["host"]) else ""
-            steps = []
-            if SECRET.search(kinds):
-                steps += [f"Change the password at {name}, and anywhere the same one was used.", "Turn on two-step sign-in."]
-            if MONEY.search(kinds):
-                steps.append("Look through your bank statements. Ask the bank for a new card if a full card number leaked.")
-            if ID.search(kinds):
-                steps.append("Be careful with calls and letters that know these details about you.")
-            urgent = bool(steps)
-            steps += ["Do not trust messages that say they come from this company.", "If you do not use the account, delete it."]
-            task(f["key"], 1 if urgent else 3, f"{name}: act on the leak" + (f" of {f['date'][:4]}" if f["date"][:4].isdigit() else ""),
-                 "Leaked: " + (f["sub"] or "not known") + ".", steps, site)
-        elif f["kind"] == "stealer":
-            when = f" on {'/'.join(reversed(f['date'].split('-')))}" if re.fullmatch(r"\d{4}-\d\d-\d\d", f["date"]) else ""
-            shown("saved passwords and sign-ins", f"computer {name}")
-            task(f["key"], 1, f"A virus copied the passwords of the computer {name}", f"It was infected{when} ({f['sub']}). {f['by'][0].split(':', 1)[1]} was among the sign-ins it took.",
-                 ["Find out which computer it was. Do all of this on another, clean device.", "Reinstall that computer if it is still in use. A virus scan alone can miss it.",
-                  "Change every password that was saved on it: email and bank first.", "Sign out everywhere in your email, Google and social accounts. A stolen sign-in works without the password.",
-                  "Turn on two-step sign-in."])
-        elif f["kind"] == "google":
-            if f["calendar"]:
-                task(f["key"] + "/calendar", 1, "Make the Google calendar private", "Anyone can see it.",
-                     ["Open Google Calendar's settings and turn off “Make available to public”."], "https://calendar.google.com/calendar/r/settings")
-            if f["reviews"] or f["photos"]:
-                task(f["key"] + "/maps", 2, "Hide or clean up the Google Maps reviews", f"{f['reviews']} reviews and {f['photos']} photos show where you have been.",
-                     ["In Google Maps, open your contributions and delete what you do not want seen.", "Or restrict your profile in Maps' settings."], f["url"])
-            task(f["key"], 3, "Check what the Google account shows", f"{f['by'][0].split(':', 1)[1]} leads to “{name}”.",
-                 ["Choose what others see: name, picture, birthday."], "https://myaccount.google.com/profile")
-        elif f["kind"] == "account" and f.get("last"):
-            old = f["last"] < date.fromtimestamp(time.time() - 2 * 365 * 86400).isoformat()
-            task(f["key"], 2 if old else 3, f"{name}: delete the account if you do not use it", f"Its last mail to you is from {'/'.join(reversed(f['last'].split('-')))}." + (" You may have forgotten it." if old else ""),
-                 ["Sign in and delete the account in its settings. Use “forgot password” if you need to.", "If that is not possible, send the deletion letter in Incognito."], f["url"])
-        elif f["kind"] == "account":
-            task(f["key"], 3, f"{name}: keep it private or delete it", "The account can be found with " + _by(f) + ".",
-                 ["If you use it, check what strangers can see.", "If you do not, delete the account."], f["url"])
-        elif f["kind"] == "page":
-            private = [x for x in f["shows"]]
-            task(f["key"], 1 if {"national ID number", "date of birth", "home address"} & set(private) else 2 if private else 3,
-                 f"{f['host']}: {'have your details removed' if private else 'decide if this page may stay'}",
-                 f"“{name}”" + (f" shows your {', '.join(private)}." if private else " names you."),
-                 ["Ask the site to remove it. The removal letter in Incognito can be used.",
-                  "If it does not help, ask Google and Bing to stop showing it for your name. The request is ready under “Remove from search results”."], f["url"])
-    for b in letters.firms():
-        key, about = ("ask/" if b.get("own") else "broker/") + b["id"], f"{b['kind']}, {b['where']}."
-        if b["status"] == "found":
-            less = b.get("register")
-            task(key, 2 if less else 1, f"{b['name']}: ask them to {'show less about you' if less else 'delete your data'}", about + (" Your role in a company is public by law, but the rest need not be." if less else " Your data is there."),
-                 [f"Send the {'objection' if less else 'removal letter'}{', or use their form' if b['removal'] else ''}.", "Say in Incognito that you sent it. The month they have is counted from then."], b["removal"] or b["site"])
-        elif b["status"] == "asked" and b["late"] and b["next"] == "remind":
-            task(key + "/late", 1, f"{b['name']}: no answer in time, send a reminder", f"An answer was due on {_day(b['due'])}.",
-                 ["Send the reminder. It is ready in Incognito.", f"If nothing comes in {letters.PATIENCE} days, you can complain."], b["site"])
-        elif b["status"] == "asked" and (b["late"] or b.get("refused") and b["next"]):
-            title, why = ("no answer to the reminder", f"The time in the reminder ended on {_day(b['due'])}.") if not b.get("engine") and not b.get("refused") else ("your request was refused", "They keep showing the pages for your name." if b.get("engine") else "They do not want to do everything you asked.") if b.get("refused") else ("no answer in time", f"An answer was due on {_day(b['due'])}.")
-            task(key + "/complain", 2 if b.get("refused") else 1, f"{b['name']}: {title}, you can complain", why,
-                 ["Open the complaint in Incognito and copy it.", "Send it with the Data Protection Inspectorate's form, signed digitally, with your letters attached."], letters.COMPLAIN)
-        elif b["status"] == "asked" and b["due"]:
-            task(key + "/wait", 3, f"{b['name']}: wait for the answer", f"It is due on {_day(b['due'])}.", ["Incognito tells you when the time is over."], b["site"])
-    waits = {b.get("copy") for b in letters.asks() if b["status"] == "asked"}
-    for x in inc.old_copies(d):
-        if x["url"] not in waits:
-            task("copy/" + x["url"], 2, f"{x['title']}: old copies are still in the Internet Archive", f"You marked the page as removed, but copies from {x['first'][:4]} to {x['last'][:4]} can be opened by anyone.",
-                 ["Look at the copy: does it show your details?", "Send the letter to the Internet Archive. It looks at every request and promises nothing beforehand."], x["link"])
-    home = [] if inc._person.get() else [*household.tasks(), *company.tasks()]  # the home belongs to everyone; its tasks are in your own report
-    for a in home:
-        task(a["key"], a["level"], a["title"], a["why"], a["steps"], a["url"])
-    tasks.sort(key=lambda a: (bool(a["done"]), a["level"]))
+            shown(x, f["host"] or f["title"])
+        if f["kind"] == "stealer":
+            shown("saved passwords and sign-ins", f"computer {f['title']}")
     more = details()
     return {"name": t["name"], "photo": more["photo"], "born": more["born"], "nationality": more["nationality"], "time": time.time(),
-            "checked": max((r.get("time", 0) for r in d["results"].values()), default=0), "tasks": tasks,
+            "checked": max((r.get("time", 0) for r in d["results"].values()), default=0), "tasks": _home(d),
             "removed": sorted(d["removed"].values(), key=lambda x: -x["time"]), "exposed": sorted(([k, v] for k, v in exposed.items()), key=lambda x: -len(x[1])), "findings": good,
             "unmarked": sum(1 for f in every if not f["mark"]), "false": sum(1 for f in every if f["mark"] == "not"),
             "hidden": [{k: f[k] for k in ("key", "kind", "title", "url")} for f in every if f["mark"] == "not"]}
 
 
-def _by(f):
-    names = {"email": "the email", "user": "the username", "phone": "the phone number", "domain": "the domain", "plate": "the number plate", "name": "the name"}
-    return " and ".join(f"{names[k]} {v}" for k, v in (b.split(":", 1) for b in f["by"][:3])) or "a search"
-
-
-LEVELS = {1: "Do now", 2: "Do soon", 3: "Look through"}
 KINDS = {"stealer": "Infected computers", "password": "Leaked passwords", "leak": "Leaks", "google": "Google accounts", "username": "Usernames found", "address": "Email addresses found", "account": "Accounts", "page": "Pages"}
 ONE = {"stealer": "infected computer", "password": "leaked password", "leak": "leak", "google": "Google account", "username": "username found", "address": "email address found", "account": "account", "page": "page"}
 
@@ -641,12 +565,12 @@ PAPERS = {"all": "Digital footprint", "details": "Details", "todo": "To do", "ad
 
 
 def make(d, what="all", advice=()):
-    """The report, or one part of it, as an A4 PDF for printing: tasks have a box to tick, and addresses are written out as well as linked.
+    """The report, or one part of it, as an A4 PDF for printing: what to do has a box to tick, and addresses are written out as well as linked.
     advice: the Recommendations as the page shows them, [{name, items: [{q, a, do}]}]."""
     from . import summary
     t = inc.targets()
     g = graph(d, t)
-    r, groups = summary.of(d, t, g)
+    r, groups, steps = summary.of(d, t, g)
     whole = what == "all"
     p = pdf.Doc(format="A4")
     p.words, p.number = {"page": "Page"}, f"{PAPERS[what]}: {r['name']}"
@@ -656,7 +580,6 @@ def make(d, what="all", advice=()):
     p.c_margin = 0
     p.set_title(p.number)
     left, width, y = 18, 174, 0.0
-    colors = {1: (184, 40, 40), 2: (170, 105, 0), 3: (70, 90, 120)}
 
     def lines(text, w, style, size):
         p.set_font("main", style, size)
@@ -721,10 +644,9 @@ def make(d, what="all", advice=()):
     if what == "advice":
         return finish()
     count = {k: sum(1 for f in r["findings"] if f["kind"] == k) for k in KINDS}
-    left_to_do = [a for a in r["tasks"] if not a["done"]]
+    n = sum(1 for a in steps if not a["done"])
     y += 3
-    text(f"{len(r['findings'])} confirmed findings: " + (", ".join(f"{n} {KINDS[k][0].lower() + KINDS[k][1:] if n > 1 else ONE[k]}" for k, n in count.items() if n) or "none") +
-         f". {len(left_to_do)} things to do, {sum(1 for a in left_to_do if a['level'] == 1)} of them now.", "B", 10.5)
+    text(f"{len(r['findings'])} confirmed findings: " + (", ".join(f"{n} {KINDS[k][0].lower() + KINDS[k][1:] if n > 1 else ONE[k]}" for k, n in count.items() if n) or "none") + ("" if what == "details" else f". {n} {'thing' if n == 1 else 'things'} to do."), "B", 10.5)
     text("Only findings marked as correct are in this report." + (f" {r['unmarked']} more are not looked at yet." if r["unmarked"] else ""), "", 9, color=(110, 110, 110))
 
     if whole or what == "details":
@@ -743,32 +665,26 @@ def make(d, what="all", advice=()):
                 text(say or "–", "", 9.5, x=left + 68, color=(90, 90, 90))
                 y = max(y, low)
             y += 3
-    if r["tasks"] and what != "details":
+    if what != "details" and (steps or what == "todo"):
         head("What to do")
-    elif what == "todo":
-        text("Nothing to do.", "", 10)
-    for lv in (1, 2, 3) if what != "details" else ():
-        rows = [a for a in r["tasks"] if a["level"] == lv]
-        if rows:
-            room(48)  # with its first task
-            y += 1
-            text(LEVELS[lv], "B", 11.5, color=colors[lv], gap=1)
-        for a in rows:
-            need = sum(len(lines(s, width - 8, "", 9.5)) for s in (a["why"], *a["steps"])) * 4.6 + 12
-            room(min(need, 90))
-            p.set_draw_color(*colors[lv])
+        if not steps:
+            text("Nothing to do right now.", "", 10)
+        for a in steps:
+            rows = [f"{name}: " + ", ".join(about[:15]) + (f" and {len(about) - 15} more" if len(about) > 15 else "") for name, about, _ in a["rows"]] if not a["done"] else []
+            room(min(90, sum(len(lines(s, width - 8, "", 9.5)) for s in (a["text"], *rows)) * 4.6 + 4.6 * sum(1 for x in a["rows"] if x[2]) + 9))
+            p.set_draw_color(90, 90, 90)
             p.rect(left, y + 0.5, 4, 4)
             if a["done"]:
                 p.line(left + 0.8, y + 2.5, left + 1.8, y + 3.7)
                 p.line(left + 1.8, y + 3.7, left + 3.4, y + 1.2)
             text(a["title"] + (f"   (done {_day(a['done'])})" if a["done"] else ""), "B", 10.5, x=left + 8)
-            text(_short(a["why"], 400), "", 9.5, x=left + 8)
             if not a["done"]:
-                for s in a["steps"]:
-                    text("– " + s, "", 9.5, x=left + 8)
-            if a["url"]:
-                text(_short(a["url"], 110), "", 8.5, x=left + 8, color=(17, 85, 204), link=a["url"])
-            y += 2.5
+                text(a["text"], "", 9.5, x=left + 8, gap=0.6)
+            for s, (_, _, url) in zip(rows, a["rows"], strict=False):  # nothing under a step that is done
+                text(s, "", 9.5, x=left + 8, color=(90, 90, 90))
+                if url:
+                    text(url, "", 8.5, x=left + 8, color=(17, 85, 204), link=url)
+            y += 3
     if what == "todo":
         return finish()
 
