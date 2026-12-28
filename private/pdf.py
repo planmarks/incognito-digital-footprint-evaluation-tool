@@ -12,7 +12,8 @@ logging.getLogger("fpdf").setLevel(logging.ERROR)
 # Carlito has the same shapes as Calibri. The rest are only for computers without it.
 FONTS = [("/usr/share/fonts/truetype/crosextra/Carlito-Regular.ttf", "/usr/share/fonts/truetype/crosextra/Carlito-Bold.ttf"),
          ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
-         ("C:/Windows/Fonts/calibri.ttf", "C:/Windows/Fonts/calibrib.ttf")]
+         ("C:/Windows/Fonts/calibri.ttf", "C:/Windows/Fonts/calibrib.ttf"),
+         ("C:/Windows/Fonts/arial.ttf", "C:/Windows/Fonts/arialbd.ttf")]
 BLUE, GREY, LINE, INK = (207, 226, 243), (243, 243, 243), (183, 183, 183), (50, 50, 50)
 LEFT, WIDTH, ROW = 20, 170, 6.6
 

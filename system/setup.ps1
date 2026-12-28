@@ -8,7 +8,6 @@ if (-not $Person) { $Person = $me.User.Value }  # who installs it: an administra
 $powershell = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
 $admin = ([Security.Principal.WindowsPrincipal]$me).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 $trial = [bool]($Pictures -or $Pretend)
-if ($trial -and $Pretend -and $admin) { throw 'Not as administrator.' }
 
 if (-not $admin -and -not $trial) {
   try {
