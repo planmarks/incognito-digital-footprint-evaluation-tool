@@ -312,8 +312,7 @@ def menu(base):
         $l.TargetPath = $env:PYTHONW; $l.Arguments = '-I "' + $env:PROGRAM + '\\app\\desk.py" ' + $x[1]; $l.WorkingDirectory = $env:PROGRAM
         $l.IconLocation = $env:PROGRAM + '\\system\\incognito.ico'; $l.Description = $x[2]; $l.Save()
       }""", links=LINKS, pythonw=Path(base).with_name("pythonw.exe"), program=D)
-    (D / "ghunt-login.cmd").write_text('@echo off\nrem Signs GHunt in to Google. Start it in a terminal that was opened as administrator.\n'
-                                       f'set "HOME={S}\\check"\nset "USERPROFILE={S}\\check"\nset PYTHONUTF8=1\n"{D}\\osint\\ghunt\\Scripts\\ghunt.exe" login\n', encoding="ascii", newline="\r\n")
+    (D / "ghunt-login.cmd").unlink(missing_ok=True)  # from an older version: GHunt is signed in on the page now
     listed()
 
 

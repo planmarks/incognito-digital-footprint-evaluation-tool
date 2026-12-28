@@ -15,6 +15,14 @@ from private import incognito as inc
 ROOT = files.ROOT
 
 
+@pytest.fixture(autouse=True)
+def helper(monkeypatch):
+    """The online helper, which only keeps GHunt's sign-in here."""
+    asked = []
+    monkeypatch.setattr(inc, "call", lambda path, body, seconds=0: asked.append(path) or {"was": True})
+    return asked
+
+
 @pytest.fixture()
 def back(c):  # noqa: F811
     """Afterwards the other tests can sign in as before."""
@@ -57,7 +65,7 @@ def test_it_needs_a_yes_and_a_good_password(full, back):  # noqa: F811
     assert (ROOT / "auth.json").read_bytes() == was and full.get("/api/incognito").json()["results"]["breaches"]["items"]
 
 
-def test_everything_goes(full, back, monkeypatch):  # noqa: F811
+def test_everything_goes(full, back, helper):  # noqa: F811
     who = full.post("/api/incognito/family", json=ANNA)
     assert who.status_code == 200
     full.post("/api/vault/create", json={"password": "old vault pass"})
@@ -71,7 +79,7 @@ def test_everything_goes(full, back, monkeypatch):  # noqa: F811
     inc._run.update(events=[{"n": 1, "text": "Kim"}], last=1)
     out = TestClient(main.app, base_url="http://localhost:8091")
     r = out.post("/api/reset", json={"sure": "RESET", "password": "a new password"})
-    assert r.status_code == 200
+    assert r.status_code == 200 and r.json()["left"] == "" and helper == ["/ghunt-logout"]
     log.flush()
     left = {p.name: p.read_text(encoding="utf-8") for p in ROOT.rglob("*") if p.is_file()}
     assert set(left) <= {"auth.json", "service.log", ".incognito-log-place.json", ".incognito-log-system.jsonl"} and not any("Kim" in x for x in left.values())
@@ -112,10 +120,10 @@ def test_what_runs_is_stopped_first(full, back, monkeypatch):  # noqa: F811
 def test_a_file_that_cannot_go(full, back, monkeypatch):  # noqa: F811
     real = reset._delete
 
-    def fails(p):
+    def fails(p, new):
         if p.name == ".incognito.json":
             raise files.Bad("Not everything could be deleted")
-        real(p)
+        real(p, new)
     monkeypatch.setattr(reset, "_delete", fails)
     with pytest.raises(files.Bad, match="Not everything"):
         reset.reset("a new password")
@@ -123,3 +131,38 @@ def test_a_file_that_cannot_go(full, back, monkeypatch):  # noqa: F811
     monkeypatch.setattr(reset, "_delete", real)
     reset.reset("a new password")  # and it can be tried again
     assert auth.login("a new password", "t") and inc.load()["results"] == {}
+
+
+def test_wipe_keeps_the_password(full, back, monkeypatch):  # noqa: F811
+    out = TestClient(main.app, base_url="http://localhost:8091")  # not signed in
+    assert out.post("/api/wipe", json={"sure": "DELETE"}).status_code == 401
+    assert full.post("/api/wipe", json={}).status_code == 422 and full.post("/api/wipe", json={"sure": "yes"}).status_code == 422
+    assert inc.load()["results"] and (ROOT / "me").is_dir()
+    was = (ROOT / "auth.json").read_bytes()
+    monkeypatch.setattr(reset, "PATIENCE", 0.3)
+    monkeypatch.setitem(household._run, "running", True)
+    assert "Nothing was deleted" in full.post("/api/wipe", json={"sure": "DELETE"}).json()["detail"]
+    assert full.get("/api/me").status_code == 200 and inc.load()["results"]  # it did not work: still signed in, nothing is gone
+    monkeypatch.setitem(household._run, "running", False)
+
+    def off(*_):
+        raise inc.Off("not running")
+    monkeypatch.setattr(inc, "call", off)
+    r = full.post("/api/wipe", json={"sure": "DELETE"}).json()
+    assert "GHunt" in r["left"]  # it says what it could not reach
+    assert (ROOT / "auth.json").read_bytes() == was and full.get("/api/me").status_code == 401
+    out.headers["Authorization"] = "Bearer " + r["token"]
+    s = out.get("/api/incognito").json()
+    assert s["results"] == {} and s["marks"] == {} and out.get("/api/me").json()["name"] == ""
+    assert out.post("/api/login", json={"password": "private test pw"}).status_code == 200
+
+
+def test_a_wipe_that_cannot_delete_does_not_speak_of_an_old_password(monkeypatch, tmp_path):
+    def fails(*_a, **_k):
+        raise OSError
+    monkeypatch.setattr(reset.time, "sleep", lambda _: None)
+    monkeypatch.setattr(type(tmp_path), "unlink", fails)
+    for new, there in ((True, True), (False, False)):
+        with pytest.raises(files.Bad) as e:
+            reset._delete(tmp_path / "x", new)
+        assert ("old password" in str(e.value)) is there

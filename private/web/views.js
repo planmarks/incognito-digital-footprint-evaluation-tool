@@ -89,7 +89,7 @@ function vwMenu(card, dot) {  // me, each family member, or everyone for one sca
 }
 function vwCounts(d) {  // how much there is to scan for; a click chooses which items to search (emails/phones/usernames) or goes to where the rest is filled in
   const box = el("div", undefined, "who-counts"), g = vwAll ? d.given_all : d.given, skip = d.settings.skip || {};
-  const change = (set) => () => { if (vwAll) return openSettings("family"); if (!incPerson) return openSettings(set); if (set === "details") return openSettings(set); return incMember(incFamily.find((m) => m.id === incPerson)); };
+  const change = (set) => () => { if (vwAll) return openSettings("family"); if (!incPerson) return openSettings(set); return incMember(incFamily.find((m) => m.id === incPerson), set === "details"); };
   for (const [k, one, many, set] of [["emails", "Email", "Emails", "about"], ["passwords", "Password", "Passwords", "vault"], ["phones", "Phone number", "Phone numbers", "about"], ["other", "Other info", "Other info", "details"],
     ["socials", "Social", "Socials", "about"], ["usernames", "Username", "Usernames", "about"], ["domains", "Domain", "Domains", "details"], ["companies", "Company", "Companies", "firms"]]) {
     if (g[k] === undefined) continue;  // passwords and companies are only yours

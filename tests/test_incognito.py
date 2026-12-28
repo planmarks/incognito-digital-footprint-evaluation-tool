@@ -357,7 +357,8 @@ def test_tool_programs(monkeypatch, tmp_path):
     assert t.post("/ghunt", json={"email": "kim@x.ee"}, headers=h).status_code == 409  # not signed in
     (tmp_path / ".malfrats/ghunt").mkdir(parents=True)
     (tmp_path / ".malfrats/ghunt/creds.m").write_text("x")
-    assert t.post("/tools", json={}, headers=h).json()["ghunt_signed_in"] is True
+    has = t.post("/tools", json={}, headers=h).json()
+    assert has["ghunt_signed_in"] is True and has["ghunt_who"] == "" and has["ghunt_out"] is False
     r = t.post("/ghunt", json={"email": "Kim@X.ee"}, headers=h).json()
     assert r["found"] and r["id"] == "42" and r["name"] == "Kim" and r["own_photo"] and r["maps_reviews"] == 2 and r["calendar"]
     assert ran[-1][-2:] == ["--", "kim@x.ee"]

@@ -100,7 +100,9 @@ function incByHand(x, row) {  // big sites that no program may look at. What you
 const incShown = new Set();  // which long lists are shown whole
 const incOpen = (k) => vwTo("scan", "inc-" + k);  // open one check's findings and go there
 
-async function incMember(m) {  // add or change a family member
+async function incMember(m, open) {  // add or change a family member. open: show the details too
+  let had = { domains: [], macs: [], plates: [], photo: "" }, read, id = m?.id || "";
+  if (m) try { had = await get(incUrl("/details", id)); } catch (e) { await question({ title: "Not opened", text: e.message, ok: "OK" }); return; }
   const lines = (v) => v.split("\n").map((x) => x.trim()).filter(Boolean), old = m || { emails: [], phones: [], usernames: [], about: [], social: {} };
   const saved = await openForm(m ? m.name : "Add a family member", "Save", (box, dirty) => {
     const main = fields(box, [["name", "Full name", { required: true, max: 100, hint: "First and last name" }], ["address", "Address", { note: "Only for the letters to data brokers. It is not searched for." }],
@@ -110,11 +112,18 @@ async function incMember(m) {  // add or change a family member
     { ...old, emails: old.emails.join("\n"), phones: old.phones.join("\n"), usernames: old.usernames.join("\n"), about: old.about.join("\n") }, dirty);
     const more = el("details"); more.append(el("summary", "Social media links"));
     const social = fields(more, Object.entries(incSocial).map(([k, n]) => [k, n, { max: 300, hint: "https://" }]), old.social, dirty);
-    box.append(more);
+    const extra = el("details"); extra.append(el("summary", "More details")); extra.open = !!open;
+    read = dosDetails(extra, had, m ? m.name.split(" ")[0] : "them", dirty);
+    box.append(more, extra);
     const ok = m ? null : fields(box, [["agreed", "They know about this and agree (or they are my child)", { type: "checkbox" }]], {}, dirty);
-    return () => { const v = main(); return { id: m?.id || "", name: v.name, address: v.address, emails: lines(v.emails), phones: lines(v.phones), usernames: lines(v.usernames), about: lines(v.about), social: social(), agreed: ok ? ok().agreed : true }; };
-  }, (read) => post("/api/incognito/family", read()));
-  if (saved) { if (!m && tab !== "settings") incPerson = saved.id; await showAgain(); }
+    return () => { const v = main(); return { id, name: v.name, address: v.address, emails: lines(v.emails), phones: lines(v.phones), usernames: lines(v.usernames), about: lines(v.about), social: social(), agreed: ok ? ok().agreed : true }; };
+  }, async (main) => {
+    const r = await post("/api/incognito/family", main());
+    id = r.id;  // if the details are refused, saving again changes this one and adds nobody
+    await post(incUrl("/details", id), read());
+    return r;
+  });
+  if (saved || id !== (m?.id || "")) { if (!m && tab !== "settings") incPerson = id; await showAgain(); }
 }
 
 async function incAddUsername(u) {  // put a username (e.g. one found in the mails) into the chosen person's usernames, so later scans look for it everywhere
@@ -625,6 +634,9 @@ function incPart(k, name, r, d) {
   return vwFold(p, dosLeft(k, d) > 0);
 }
 function incPartBody(p, k, r, d) {
+  if (k === "google" && d.installed?.ghunt && (!d.installed.ghunt_signed_in || d.installed.ghunt_out)) {
+    const x = el("p", d.installed.ghunt_out ? "GHunt's Google sign-in has run out. " : "This check needs a Google sign-in for GHunt. ", "hint inc-src"); x.append(btn("Sign in under Settings", () => openSettings("google"), "link")); p.append(x);
+  }
   if (k === "mentions") p.append(incOwnBrowser(d), incAddPage(), el("p", `The next check makes ${d.plan} searches, about ${Math.max(1, Math.round(d.plan * 8 / 60))} min, plus news and podcasts, then opens the pages. Other names, words about ${incPerson ? "them" : "you"} and the sites to look in are in Settings, under Scans.`, "hint inc-src"));
   if (!r) return;
   const items = r.items || [];
@@ -932,8 +944,59 @@ function incBrokers(d) {
 
 // ---------- how scans are done, a part of Settings
 
+async function incRestore() {
+  const done = await openForm("Restore the default settings?", "Restore", (box) => {
+    box.append(el("p", "How scans are done becomes as it was after the installation: the tools, the search engines, the country and the sites to look in. The weekly check is switched off."),
+      ...(incPerson ? [el("p", `The page search is changed only for ${incFirst()}, the rest for everyone.`, "hint")] : []), el("p", "Your details, your results and the choices in New Scan stay.", "hint"));
+    return fields(box, [["everything", "Also delete the keys I saved, and the other names and words I wrote here", { type: "checkbox" }]]);
+  }, async (read) => { await post(incUrl("/settings/default"), read()); return true; }, true);
+  if (!done) return;
+  await showScanSets();
+  const say = $("settings").querySelector('[data-part="checks"] .inc-said'); if (say) say.textContent = "The default settings are back.";
+}
+function incGoogle(p, has, inForm) {  // GHunt needs a Google account of its own. inForm: in a window already, where no second one can open
+  const head = el("h3", "Google accounts (GHunt)"); head.dataset.section = "google"; p.append(head);
+  if (!has?.ghunt) { p.append(el("p", has ? "GHunt is not installed. Run the installer again to get it." : "The online check helper is not running.", "hint")); return; }
+  const on = has.ghunt_signed_in, out = on && has.ghunt_out, bar = el("div", undefined, "inc-bar");
+  p.append(el("p", "GHunt shows what the Google account behind an email makes public: its name, photo and Maps reviews. Google shows this only to somebody who is signed in.", "hint"),
+    el("p", !on ? "Not signed in yet, so this check is left out." : out ? "The sign-in has run out. Sign in again." : "Signed in" + (has.ghunt_who ? " as " + has.ghunt_who : "") + ".", out ? "error" : "inc-google"));
+  if (inForm) { if (!on || out) p.append(el("p", "Sign in under Settings, Scans.", "hint")); return; }
+  bar.append(incSmall(on ? "Sign in again" : "Sign in to Google", incGoogleIn, !on || out ? "main" : ""));
+  if (on) bar.append(incSmall("Sign out", async () => {
+    if (!await question({ title: "Sign GHunt out of Google?", text: "Its key is deleted from this computer. To end it at Google too, remove the device in that account under Security, Your devices.", ok: "Sign out" })) return;
+    try { await post("/api/incognito/google/out", {}); await showScanSets(); } catch (e) { await question({ title: "Not signed out", text: e.message, ok: "OK" }); }
+  }));
+  p.append(bar);
+}
+async function incGoogleIn() {
+  let who;
+  const done = await openForm("Sign GHunt in to Google", "Connect", (box) => {
+    const ol = el("ol", undefined, "steps"), step = (...x) => { const li = el("li"); li.append(...x); ol.append(li); }, b = (t) => el("b", t), more = el("details"), ul = el("ol", undefined, "steps");
+    step("Open ", incLink("Google's sign-in page", "https://accounts.google.com/EmbeddedSetup"), " and sign in with a spare account, not your main one. Press ", b("I agree"), ". The page then keeps loading: that is right.");
+    step("On that page press ", b("F12"), ". Chrome, Edge and Opera: open ", b("Application"), ", then ", b("Cookies"), " on the left. Firefox: open ", b("Storage"), ", then ", b("Cookies"), ". Click ", b("https://accounts.google.com"), ".");
+    step("Find the line ", b("oauth_token"), " and copy its value. It starts with ", b("oauth2_4/"), ".");
+    step("Paste it here within a few minutes. It works only once.");
+    box.append(ol);
+    const read = fields(box, [["code", "The code", { type: "password", max: 20000, required: true, hint: "oauth2_4/…" }]]);
+    more.append(el("summary", "With Firefox it also works without F12"), ul);
+    const s2 = (...x) => { const li = el("li"); li.append(...x); ul.append(li); };
+    s2("Add ", incLink("GHunt Companion", "https://addons.mozilla.org/firefox/addon/ghunt-companion/"), " to Firefox. It is made by the makers of GHunt, and can read Google's cookies in that browser: remove it afterwards.");
+    s2("Click its button, then ", b("Synchronize to GHunt"), ", and sign in with the spare account.");
+    s2("Press ", b("Launch"), " next to ", b("Method 2"), ". Paste what it copied into the field above.");
+    box.append(more, el("p", "GHunt then keeps a key to that Google account on this computer. It opens as much as a password does, so use an account with nothing important in it.", "hint"));
+    return read;
+  }, async (read) => {
+    $("form-msg").className = ""; $("form-msg").textContent = "Signing in…";
+    try { who = await post("/api/incognito/google/in", read()); } catch (e) { $("form-msg").className = "error"; throw e; }
+    return true;
+  });
+  if (!done) return;
+  await showScanSets();
+  await question({ title: "GHunt is signed in", text: `It uses the Google account ${who.email || who.name || "you chose"}. The next Deep Scan checks your emails with it.`, ok: "OK" });
+}
+
 function incSettingsTab(d, changed) {  // changed: called when something was typed or chosen; then it has no Save button, and .save() of the answer saves it
-  const p = el("div"), msg = el("p");
+  const p = el("div"), msg = el("p", undefined, "inc-said");
   msg.setAttribute("role", "status");
   const has = d.installed, tl = d.settings.tools;
   const maigretDepth = tl.maigret ? (tl.maigret_all ? "all" : "top") : "off";  // the two stored flags shown as one choice
@@ -952,6 +1015,7 @@ function incSettingsTab(d, changed) {  // changed: called when something was typ
     ["hibp_key", "Have I Been Pwned key (optional)", { type: "password", max: 100, note: d.settings.hibp ? "A key is saved. Leave empty to keep it." : "Without a key, the free XposedOrNot checks your emails." }]],
   { userscanner: tl.userscanner, holehe: tl.holehe, hudson: tl.hudson }, changed);
   fEmail.inputs.hibp_key.autocomplete = "off";
+  incGoogle(p, has, !!changed);
   const pg = d.settings.pages, rows = (v) => v.split(/[\n,;]/).map((x) => x.trim()).filter(Boolean);
   p.append(el("h3", incYou("Finding pages about you")));
   if (incPerson) p.append(el("p", `Only for ${d.targets.name}, except the search-engine keys. What is above this is the same for everyone. Words about them are in the Family tab.`, "hint"));
@@ -973,8 +1037,7 @@ function incSettingsTab(d, changed) {  // changed: called when something was typ
   { paid_first: pg.paid_first }, changed);
   for (const e of ["serper", "brave", "tavily"]) eng.inputs[e].autocomplete = "off";
   p.append(el("p", has === null ? "The online check helper is not running." :
-    ["Sherlock", "Maigret", "GHunt", "user-scanner", "Holehe"].map((n) => `${n} ${has[n.toLowerCase().replace("-", "")] ? "✓" : "not installed"}`).join(" · ") +
-    (has.ghunt ? (has.ghunt_signed_in ? " · GHunt signed in" : " · GHunt not signed in (see the README)") : ""), "hint"));
+    ["Sherlock", "Maigret", "GHunt", "user-scanner", "Holehe"].map((n) => `${n} ${has[n.toLowerCase().replace("-", "")] ? "✓" : "not installed"}`).join(" · "), "hint"));
   const tools = el("div", undefined, "inc-bar");
   p.save = async () => {
     const v = { ...fGen(), ...fUser(), ...fEmail() }, w = g(), e = eng(), search_keys = {};
@@ -983,12 +1046,13 @@ function incSettingsTab(d, changed) {  // changed: called when something was typ
       pages: { region: w.region, paid_first: e.paid_first, podcasts: w.podcasts, profile: w.profile ?? true, names: rows(w.names), words: rows(w.words || ""), sites: rows(w.sites) }, auto: v.auto, hibp_key: v.hibp_key || null, tools: { sherlock: v.sherlock, maigret: v.maigret_depth !== "off", maigret_all: v.maigret_depth === "all", userscanner: v.userscanner, holehe: v.holehe, hudson: v.hudson } });
     fEmail.inputs.hibp_key.value = eng.inputs.serper.value = eng.inputs.brave.value = eng.inputs.tavily.value = "";
   };
-  const doing = (fn, said) => async (ev) => { const b = ev.currentTarget; b.disabled = true; try { await fn(b); msg.textContent = said; msg.className = ""; } catch (err) { msg.textContent = err.message; msg.className = "error"; } b.disabled = false; };
+  const doing = (fn, said) => async (ev) => { const b = ev.currentTarget; b.disabled = true; try { await fn(b); msg.textContent = said; msg.className = "inc-said"; } catch (err) { msg.textContent = err.message; msg.className = "error"; } b.disabled = false; };
   if (!changed) tools.append(incSmall("Save settings", doing(p.save, "Saved."), "main"));
   const drop = (label, body, field, gone) => tools.append(incSmall(label, doing(async (b) => { await post(incUrl("/settings"), body); gone(); b.remove(); field.parentNode.querySelector(".hint").textContent = "The key is removed."; }, "Removed.")));  // what you typed in the other fields stays
   for (const [name, label] of [["serper", "Serper"], ["brave", "Brave"], ["tavily", "Tavily"]]) if (sk[name]) {
     drop(`Remove ${label} key`, { search_keys: { [name]: "" } }, eng.inputs[name], () => { sk[name] = false; });
   }
+  if (!changed) tools.append(incSmall("Restore default", incRestore));
   if (d.settings.hibp) drop("Remove the leak-check key", { hibp_key: "" }, fEmail.inputs.hibp_key, () => { d.settings.hibp = false; });
   p.append(tools, msg);
   return p;

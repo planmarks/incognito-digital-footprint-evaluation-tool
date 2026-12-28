@@ -49,11 +49,24 @@ def login(pw, who):
         return None
     with _lock:
         _fails.pop(who, None)
+    return session()
+
+
+def session():
+    """A new session, for somebody who may have one."""
+    now = time.time()
+    with _lock:
         for t in [t for t, e in _sessions.items() if e < now]:
             del _sessions[t]
         token = secrets.token_urlsafe(32)
         _sessions[token] = now + AGE
     return token
+
+
+def again(token):
+    """Lets a session that was ended go on."""
+    with _lock:
+        _sessions[token] = time.time() + AGE
 
 
 def valid(token):

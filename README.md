@@ -127,8 +127,7 @@ sudo bash install.sh --from-local-ai
 
 GHunt shows what a Google account makes public. It needs a Google sign-in of its own; use a spare account, not your main one.
 
-- **Windows** — right-click the Start button → *Terminal (Admin)*, and run `& "C:\Program Files\Incognito\ghunt-login.cmd"`
-- **Linux** — `sudo -u incognito-check HOME=/var/lib/incognito-check /opt/incognito/osint/ghunt/bin/ghunt login`
+Open **Settings → Scans → Google accounts (GHunt)** and press **Sign in to Google**. The window shows the steps: sign in on Google's page, copy one code from your browser, and paste it. No terminal is needed. **Sign out** there deletes the key from this computer.
 
 ---
 
@@ -226,7 +225,7 @@ Web pages can contain text written to trick an AI. That is why it only suggests 
 | Part of the app | Internet? | Sees your data? |
 |---|---|---|
 | The page (`incognito`) | ❌ No | Yes — stored only on your computer |
-| Online helper (`incognito-check`) | ✅ Yes | Only what the check at hand needs. It saves no results; for the logs it remembers its newest requests until it restarts |
+| Online helper (`incognito-check`) | ✅ Yes | Only what the check at hand needs. It saves no results; for the logs it remembers its newest requests until it restarts. It keeps GHunt's Google sign-in, if you set that up |
 | Home-network check (`incognito-lan`) | ❌ Local network only | No |
 
 The full install (Option B) enforces these walls. With `start.py` the parts are separate programs, but nothing stops them from reaching further.
@@ -263,7 +262,7 @@ Passwords live in an optional **vault**, encrypted with its own password (scrypt
 | Restart it | **Windows:** *Shut down Incognito* in the Start menu, then *Incognito*<br>**Linux:** `sudo systemctl restart incognito incognito-check incognito-lan` |
 | Incognito says the helper for Claude is not running | **Windows:** *Shut down Incognito* in the Start menu, then *Incognito*<br>**Linux:** `systemctl --user restart incognito-claude` |
 | See errors | **Settings → System**. If the page does not open:<br>**Windows**, in *Terminal (Admin)*: `Get-Content C:\ProgramData\Incognito\data\service.log -Tail 50`<br>**Linux:** `journalctl -u incognito -n 50` |
-| Forgot your password | **Keep your data:** delete one file, then run the installer again and choose a new one.<br>**Windows**, in *Terminal (Admin)*: `Remove-Item C:\ProgramData\Incognito\data\auth.json`<br>**Linux:** `sudo rm /var/lib/incognito/auth.json`<br>**Start over:** *Reset Incognito* on the sign-in page deletes everything it saved, also the password vault, and sets a new password |
+| Forgot your password | **Keep your data:** delete one file, then run the installer again and choose a new one.<br>**Windows**, in *Terminal (Admin)*: `Remove-Item C:\ProgramData\Incognito\data\auth.json`<br>**Linux:** `sudo rm /var/lib/incognito/auth.json`<br>**Start over:** *Reset Incognito* on the sign-in page deletes everything it saved, also the password vault, and sets a new password. Still signed in? *Settings → About me → Wipe all data* does the same and keeps your password |
 | The home network check says nothing about your Wi-Fi (Windows) | Turn on *Settings → Privacy & security → Location*. Windows hides Wi-Fi names from programs without it |
 | Something is missing or won't open | Run the installer again |
 

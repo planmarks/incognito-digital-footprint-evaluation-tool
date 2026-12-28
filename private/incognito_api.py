@@ -215,6 +215,30 @@ def incognito_settings(b: Settings):
     return {"ok": True}
 
 
+class Restore(BaseModel):
+    everything: bool = False
+
+
+@api.post("/incognito/settings/default")
+def incognito_settings_default(b: Restore):
+    inc.restore(b.everything)
+    return {"ok": True}
+
+
+class GoogleCode(BaseModel):
+    code: str = Field(max_length=20_000)
+
+
+@api.post("/incognito/google/in")
+def incognito_google_in(b: GoogleCode):
+    return inc.google_sign_in(b.code)
+
+
+@api.post("/incognito/google/out")
+def incognito_google_out():
+    return {"was": inc.google_sign_out()}
+
+
 class Member(BaseModel):
     id: str = Field("", max_length=20)
     name: str = Field("", max_length=200)
@@ -335,6 +359,11 @@ class Details(BaseModel):
     macs: list[str] = Field([], max_length=100)
     plates: list[str] = Field([], max_length=30)
     photo: str = Field("", max_length=1_500_000)
+
+
+@api.get("/incognito/details")
+def incognito_details_now():
+    return dossier.details()
 
 
 @api.post("/incognito/details")

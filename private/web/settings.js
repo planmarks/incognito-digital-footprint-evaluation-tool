@@ -1,5 +1,5 @@
 "use strict";
-// Forms, and the Settings page: your details, the password vault, companies and notifications. Loaded after space.js.
+// Forms, and the Settings page: your details and companies, the password vault and notifications. Loaded after space.js.
 let setDirty = false, dateNo = 0;
 function clearSettings() {
   setDirty = vaultDirty = false;
@@ -78,35 +78,40 @@ window.addEventListener("beforeunload", (ev) => { if (setDirty || vaultDirty || 
 
 // ---------- settings
 
-const SETS = { about: "About me", details: "More details", firms: "Companies", vault: "Password vault", family: "Family", checks: "Scans", tell: "Notifications", assistant: "Assistant", system: "System", requests: "Requests" };
-let setTurn = 0, setShown = "about";  // one part of the settings shows at a time; what is typed in the others stays
+const SETS = { about: "About me", vault: "Password vault", family: "Family", checks: "Scans", tell: "Notifications", assistant: "Assistant", system: "System", requests: "Requests" };
+const SET_IN = { details: "about", firms: "about", google: "checks" };  // sections of a part, which can be gone to
+let setTurn = 0, setShown = "about", setTo = "";  // one part of the settings shows at a time; what is typed in the others stays
 async function showSettings() {
-  if (setDirty || vaultDirty) { showSet(setShown); return; }  // typed but not saved: keep it on the screen
+  if (setDirty || vaultDirty) { showSet(setShown); setJump(); return; }  // typed but not saved: keep it on the screen
   const box = $("settings"), bar = el("div", undefined, "seg"), turn = ++setTurn;
   bar.setAttribute("role", "tablist"); bar.setAttribute("aria-label", "Settings");
-  for (const [k, name] of Object.entries(SETS)) { const t = btn(name, () => showSet(k)); t.dataset.set = k; t.setAttribute("role", "tab"); bar.append(t); }
+  for (const [k, name] of Object.entries(SETS)) { const t = btn(name, () => { setTo = ""; showSet(k); }); t.dataset.set = k; t.setAttribute("role", "tab"); bar.append(t); }
   // one part at a time from the start: the others are hidden, and what is still loading says so
   const later = (parts) => { const p = el("div", undefined, "panel"); p.dataset.part = parts; p.append(skWait(skForm(parts.length > 9 ? 5 : 3))); return p; };
-  const lateSets = () => ["details", "family", "checks"].map((k) => { const p = later(k); p.dataset.mine = "1"; return p; });
-  box.replaceChildren(bar, later("about firms vault tell assistant system requests"), ...lateSets()); showSet(setShown);
+  const lateSets = () => ["family", "checks"].map((k) => { const p = later(k); p.dataset.mine = "1"; return p; });
+  box.replaceChildren(bar, later("about vault tell assistant system requests"), ...lateSets()); showSet(setShown);
   try {
-    const [m, n, a] = await Promise.all([get("/api/me"), get("/api/notify/settings"), get("/api/assistant/settings")]);
+    const [m, n, a, more] = await Promise.all([get("/api/me"), get("/api/notify/settings"), get("/api/assistant/settings"), get("/api/incognito/details")]);
     if (turn !== setTurn) return;  // opened again meanwhile
     const vault = vaultPanel(); vault.dataset.part = "vault";
-    box.replaceChildren(bar, personal(m), vault, telling(n), astPanel(a), lgsPanel("system"), lgsPanel("requests"), ...lateSets()); showSet(setShown);
+    box.replaceChildren(bar, personal(m, more), vault, telling(n), astPanel(a), lgsPanel("system"), lgsPanel("requests"), ...lateSets()); showSet(setShown); setJump();
     await showScanSets();
   } catch (e) { box.querySelectorAll("[data-part] > .wait").forEach((x) => { x.className = "error"; x.textContent = e.message; }); }
 }
-async function showScanSets() {  // the parts that come from Incognito: more details, the family and how scans are done
+async function showScanSets() {  // the parts that come from Incognito: the family and how scans are done
   const d = await get(incUrl("")), box = $("settings"), first = incPerson ? incFirst() : "";
   dos.d = d; incFamily = d.family; incSocial = d.social_names;
   box.querySelectorAll("[data-mine]").forEach((x) => x.remove());
-  for (const [k, title, body] of [["details", first ? "More details of " + first : "More details", dosDetailsTab(d)], ["family", "Family", incFamilyTab()], ["checks", first ? "Scans for " + first : "Scans", incSettingsTab(d)]]) {
+  for (const [k, title, body] of [["family", "Family", incFamilyTab()], ["checks", first ? "Scans for " + first : "Scans", incSettingsTab(d)]]) {
     const p = el("div", undefined, "panel"); p.dataset.part = k; p.dataset.mine = "1"; p.append(el("h2", title), body); box.append(p);
   }
-  showSet(setShown);
+  showSet(setShown); setJump();
 }
-function openSettings(k) { setShown = k; go("settings"); }
+function openSettings(k) { setShown = SET_IN[k] || k; setTo = SET_IN[k] ? k : ""; go("settings"); }
+function setJump() {  // to the section that was asked for
+  const s = setTo && $("settings").querySelector(`[data-section="${setTo}"]`);
+  if (s) { setTo = ""; s.scrollIntoView({ block: "start" }); }
+}
 const showAgain = () => (tab === "settings" ? showScanSets() : showIncognito());  // after something was saved
 function showSet(k) {
   setShown = k;
@@ -115,15 +120,15 @@ function showSet(k) {
   if (LGS[k]) lgsLoad(k);
 }
 
-function personal(m) {
-  const p = el("div", undefined, "panel"), msg = el("p"), about = el("div"), firms = el("div"), cards = el("div"), all = [];  // two parts, one button saves both
+function personal(m, more) {
+  const p = el("div"), msg = el("p"), about = el("section", undefined, "panel"), mine = el("section", undefined, "panel"), firms = el("section", undefined, "panel"), cards = el("div"), all = [];  // three sections, one button saves them all
   msg.setAttribute("role", "status");
-  about.dataset.part = "about"; firms.dataset.part = "firms"; p.dataset.part = "about firms";
+  p.dataset.part = "about"; mine.dataset.section = "details"; firms.dataset.section = "firms";
   const dirty = () => { setDirty = true; msg.textContent = "Not saved yet."; msg.className = ""; };
   const lines = (v) => v.split("\n").map((x) => x.trim()).filter(Boolean), text = (k) => [k, m[k].join("\n")];
-  about.append(el("p", "What Incognito looks for online. Everything is optional, and stays on this computer until you start a check.", "hint"));
+  about.append(el("h2", "About me"), el("p", "What Incognito looks for online. Everything is optional, and stays on this computer until you start a check.", "hint"));
   const read = fields(about, [["name", "Full name", { hint: "First and last name" }], ["email", "Email", { type: "email" }], ["phone", "Phone number", { type: "tel" }], ["address", "Address"]], m, dirty);
-  const more = fields(about, [["other_emails", "Other emails", { rows: 3, max: 6000, hint: "One per line" }],
+  const long = fields(about, [["other_emails", "Other emails", { rows: 3, max: 6000, hint: "One per line" }],
     ["other_phones", "Other phone numbers", { rows: 3, max: 6000, hint: "One per line, such as +372 5123 4567" }],
     ["usernames", "Usernames", { rows: 3, max: 6000, hint: "One per line: names you use on websites and apps" }],
     ["known", "Work, projects and schools", { rows: 3, max: 6000, hint: "One per line", note: "They tell pages about you from pages about others with your name. The first ten are used." }]],
@@ -131,6 +136,8 @@ function personal(m) {
   about.append(el("h3", "Social media"), el("p", "Links to your profiles. Leave empty what you do not use.", "hint"));
   const social = fields(about, Object.entries(m.social_names).map(([k, n]) => [k, n, { max: 300, hint: "https://" }]), m.social, dirty);
   const others = fields(about, [["other_links", "Other profiles and links", { rows: 3, wide: true, max: 9000, hint: "One per line" }]], Object.fromEntries([text("other_links")]), dirty);
+  mine.append(el("h2", "More details"));
+  const details = dosDetails(mine, more, "", dirty);
   const add = (data = {}, fresh) => {
     const card = el("div", undefined, "cardrow"), r = fields(card, [["name", "Company"], ["website", "Website", { hint: "https://" }], ["email", "Email", { type: "email" }],
       ["registration", "Registration nr", { max: 100 }], ["vat", "VAT nr", { max: 100 }], ["phone", "Business phone", { type: "tel", max: 100 }], ["address", "Address"], ["industry", "Industry", { max: 200 }]], data, dirty);
@@ -143,13 +150,26 @@ function personal(m) {
   const tools = el("div", undefined, "tools savebar");
   tools.append(btn("Save", async () => {
     try {
-      const v = more(), rows = all.map((r) => r());
+      const v = long(), rows = all.map((r) => r());
       if (rows.some((r) => !r.name && (r.website || r.email))) throw new Error("Write the name of each company.");
       await post("/api/me", { ...read(), ...Object.fromEntries(Object.entries(v).map(([k, x]) => [k, lines(x)])), other_links: lines(others().other_links), social: social(), companies: rows });
+      await post("/api/incognito/details", details());
       setDirty = false; msg.textContent = "Saved."; msg.className = "";
     } catch (e) { msg.textContent = e.message; msg.className = "error"; }
-  }, "main"));
-  p.append(about, firms, tools, msg);
+  }, "main"), msg);
+  p.append(about, mine, firms, tools, wiping());
+  return p;
+}
+function wiping() {  // everything goes, the password stays
+  const p = el("section", undefined, "panel");
+  p.append(el("h2", "Wipe all data"), el("p", "Deletes everything Incognito saved on this computer, and starts over. Your password for Incognito stays the same.", "hint"), btn("Wipe all data", () => openForm("Wipe all data?", "Delete everything", (box) => {
+    box.append(el("p", "Everything is deleted for good: your details, your family, all results and marks, letters and removal requests, the password vault, settings and logs."),
+      el("p", "A scan that is running is stopped. An AI assistant has to be connected again, and GHunt signed in to Google again. Websites you wrote to may still answer you by mail.", "hint"));
+    return fields(box, [["sure", "Type DELETE to confirm", { max: 10, required: true }]]);
+  }, async (read) => {
+    if (read().sure.toUpperCase() !== "DELETE") throw new Error("Type DELETE to confirm.");
+    await startOver("/api/wipe", { sure: "DELETE" });
+  }, true), "danger"));
   return p;
 }
 

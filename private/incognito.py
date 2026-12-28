@@ -3,6 +3,7 @@
 Incognito has no internet, so the online part is done by a separate helper (app/check.py) that has no files. This
 module decides what to ask it, one item at a time, and keeps the answers in a hidden file in your private folder.
 """
+import base64
 import hashlib
 import json
 import os
@@ -1324,12 +1325,31 @@ def _usernames(users):
     return _rest("usernames", "username", users, [r for r in rows if r])
 
 
+def google_sign_in(text):
+    """Signs GHunt in to Google. text: the code from Google's page, alone or with something around it, or what the extension GHunt Companion copied."""
+    text = text.strip().replace("oauth2_4%2F", "oauth2_4/")
+    if "oauth2_4/" not in text:
+        try:  # the extension also puts the cookies of the account in it. They stay here
+            text = str(json.loads(base64.b64decode("".join(text.split()), validate=True))["oauth_token"])
+        except (ValueError, KeyError, TypeError):
+            text = ""
+    m = re.search(r"oauth2_4/[A-Za-z0-9_./~+=-]{10,2000}", text)
+    if not m:
+        raise files.Bad("That is not the code. It starts with oauth2_4/ and is the value of the cookie oauth_token.")
+    return call("/ghunt-login", {"code": m[0]}, 150)
+
+
+def google_sign_out():
+    """Was GHunt signed in to Google? Now it is not."""
+    return bool(call("/ghunt-logout", {}, 15).get("was"))
+
+
 def _google(emails):
     have = installed() or {}
     if not have.get("ghunt"):
         raise files.Bad("GHunt is not installed. Run the installer again.")
     if not have.get("ghunt_signed_in"):
-        raise files.Bad("GHunt is not signed in to Google yet. See the README, “GHunt sign-in”.")
+        raise files.Bad("GHunt is not signed in to Google yet. Sign it in under Settings, Scans.")
     rows, was = [], {x["email"]: x for x in (load()["results"].get("google") or {}).get("items", []) if x.get("found")}
     for e in emails:
         if _run["stop"]:
@@ -1662,6 +1682,20 @@ def page_settings(v):
         sites.append(h)
     return {"region": v["region"], "names": tidy(v.get("names", []), 5), "words": tidy(v.get("words", []), 20),
             "sites": list(dict.fromkeys(filter(None, sites)))[:12], "podcasts": bool(v.get("podcasts")), "profile": bool(v.get("profile", True)), "paid_first": bool(v.get("paid_first", True))}
+
+
+def restore(everything=False):
+    """How scans are done, as after the installation. everything: also what you wrote yourself, which is names, words and keys. The page search
+    is this person's own, the rest is everyone's."""
+    with files._lock:
+        d = load()
+        was = d["settings"]["pages"]
+        d["settings"]["pages"] = {**PAGES, **({} if everything else {k: was[k] for k in ("names", "words")})}
+        _save(d)
+        with person(""):
+            d = load()
+            d["settings"].update(auto=False, tools=dict(TOOLS), **({"hibp_key": "", "search_keys": {}} if everything else {}))
+            _save(d)
 
 
 def weekly():

@@ -124,10 +124,25 @@ class StartOver(BaseModel):
 def start_over(b: StartOver, req: Request):
     """From the sign-in page, so without a password: who sits at this computer may delete everything, but sees nothing of it."""
     try:
-        reset.reset(b.password)
+        left = reset.reset(b.password)
     except ValueError as e:
         raise files.Bad(str(e))
-    return {"token": auth.login(b.password, req.client.host)}
+    return {"token": auth.login(b.password, req.client.host), "left": left}
+
+
+class Wipe(BaseModel):
+    sure: Literal["DELETE"]  # what you typed
+
+
+@app.post("/api/wipe")
+def wipe(_: Wipe, req: Request):
+    """From Settings: the same, but your password stays."""
+    try:
+        left = reset.reset()
+    except files.Bad:
+        auth.again(token(req))  # it did not work: you are still signed in
+        raise
+    return {"token": auth.session(), "left": left}
 
 
 @app.post("/api/logout")

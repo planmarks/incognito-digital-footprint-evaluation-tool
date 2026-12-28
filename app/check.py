@@ -443,6 +443,17 @@ def _ghunt_signed_in():
     return (_home() / ".malfrats/ghunt/creds.m").is_file()
 
 
+_ghunt = {"out": False}  # did Google refuse the sign-in the last time?
+
+
+def _ghunt_who():
+    """The Google account that GHunt is signed in with; "" if that was done in a terminal."""
+    try:
+        return str(json.loads((_home() / ".malfrats/ghunt/who.json").read_text(encoding="utf-8"))["email"])[:200]
+    except (OSError, ValueError, KeyError, TypeError):
+        return ""
+
+
 _scans = set()  # the programs of a scan that are at work
 
 
@@ -473,17 +484,17 @@ def _note(folder, before, code):
     return "; ".join(filter(None, [_answers(folder), _cause(before, code)]))
 
 
-def _run(cmd, out_dir, seconds, done=None):
+def _run(cmd, out_dir, seconds, done=None, feed=None):
     """(exit code, last lines of output). The program gets a clean environment and an empty folder. done(what it said): tells if it did its
-    work, for a program whose exit code does not."""
+    work, for a program whose exit code does not. feed: what it reads from stdin."""
     import subprocess
     began, name, mem = time.time(), _name(cmd), watch.memory()
-    p = subprocess.Popen([str(c) for c in cmd], cwd=out_dir, env=_env(_home(), NO_COLOR="1"), stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, creationflags=win.QUIET if WIN else 0)
+    p = subprocess.Popen([str(c) for c in cmd], cwd=out_dir, env=_env(_home(), NO_COLOR="1"), stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL if feed is None else subprocess.PIPE, creationflags=win.QUIET if WIN else 0)
     watch.reached(lost=1)  # how it went online is not known here, so a scan looks if the internet is still there
     _scans.add(p)
     _work[p] = name, began, out_dir
     try:
-        out, err = p.communicate(timeout=seconds)
+        out, err = p.communicate(None if feed is None else feed.encode(), timeout=seconds)
     except subprocess.TimeoutExpired:
         _kill(p)
         p.wait()
@@ -544,7 +555,7 @@ def _run_all(cmd, cwd, seconds, env):
 def tools(_: Nothing):
     return {"sherlock": bool(_bin("sherlock")), "maigret": bool(_bin("maigret")), "ghunt": bool(_bin("ghunt")),
             "userscanner": bool(_bin("user-scanner")), "holehe": bool(_bin("holehe")), "harvester": bool(_bin("theHarvester")), "spiderfoot": _spiderfoot() is not None,
-            "ghunt_signed_in": bool(_bin("ghunt")) and _ghunt_signed_in()}
+            **({"ghunt_signed_in": True, "ghunt_who": _ghunt_who(), "ghunt_out": _ghunt["out"]} if _bin("ghunt") and _ghunt_signed_in() else {"ghunt_signed_in": False})}
 
 
 @app.post("/stop")
@@ -675,20 +686,23 @@ def ghunt(b: GEmail):
     import tempfile
     exe = _need("ghunt")
     if not _ghunt_signed_in():
-        raise HTTPException(409, "GHunt is not signed in to Google yet. See the README, “GHunt sign-in”.")
+        raise HTTPException(409, "GHunt is not signed in to Google yet. Sign it in under Settings, Scans.")
     with tempfile.TemporaryDirectory() as d:
         nobody = lambda said: "wasn't found" in said or "does not match a public Google Account" in said  # noqa: E731 - then it ends with code 1
         _, log = _run([_python(exe), "-I", Path(__file__).with_name("ghuntfix.py"), "email", "--json", "out.json", "--", b.email.lower()], d, 300, done=nobody)
         f = Path(d) / "out.json"
         if not f.is_file():
             if nobody(log):
+                _ghunt["out"] = False
                 return {"found": False}
             last = (log.strip().splitlines() or [""])[-1]
             if re.match(r"[\w.]*(Error|Exception)\b", last):  # it broke down. Its sign-in may be fine, and it always prints the word session
                 raise HTTPException(502, f"GHunt itself stopped with an error ({last[:120]}). Your Google sign-in is not the problem.")
             if "session" in log.lower() or "credentials" in log.lower():
-                raise HTTPException(409, "GHunt's Google sign-in has run out. Sign in again (see the README).")
+                _ghunt["out"] = True
+                raise HTTPException(409, "GHunt's Google sign-in has run out. Sign in again under Settings, Scans.")
             raise HTTPException(502, "GHunt did not finish.")
+        _ghunt["out"] = False
         data = json.loads(f.read_text(encoding="utf-8"))
         m = Path(d) / "missed.json"  # see ghuntfix.py
         missed = json.loads(m.read_text(encoding="utf-8")) if m.is_file() else []
@@ -709,6 +723,43 @@ def ghunt(b: GEmail):
             "maps_reviews": did("maps", len(maps.get("reviews") or []) or count("Reviews", "Ratings")), "maps_photos": did("maps", len(maps.get("photos") or []) or count("Photos")),
             "calendar": did("calendar", bool(p.get("calendar"))), "games": did("games", bool(p.get("play_games"))),
             "maps": f"https://www.google.com/maps/contrib/{quote(str(prof.get('personId', '')))}" if prof.get("personId") else ""}
+
+
+class GCode(BaseModel):
+    code: str = Field(pattern=r"^oauth2_4/[A-Za-z0-9_./~+=-]{10,2000}$")
+
+
+@app.post("/ghunt-login")
+def ghunt_login(b: GCode):
+    """Signs GHunt in with the code that Google's sign-in page left in your browser. See ghuntlogin.py."""
+    import tempfile
+    exe = _need("ghunt")
+    with tempfile.TemporaryDirectory() as d:
+        _run([_python(exe), "-I", Path(__file__).with_name("ghuntlogin.py")], d, 120, feed=b.code)
+        try:
+            got = json.loads((Path(d) / "result.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            raise HTTPException(502, "GHunt could not sign in. The System log in Settings says more.")
+    why = f" ({got['why']})" if got.get("why") else ""
+    if got.get("error") == "refused":
+        raise HTTPException(400, f"Google did not accept the code{why}. It works only once and only for a few minutes. Open Google's page again and copy the new one.")
+    if got.get("error") == "offline":
+        raise HTTPException(502, f"Google could not be reached{why}. Check the internet and try again.")
+    if got.get("error"):
+        raise HTTPException(502, f"Google accepted the code, but did not let GHunt in{why}. Get a new code and try again, or use another Google account.")
+    _ghunt["out"] = False
+    (_home() / ".malfrats/ghunt/who.json").write_text(json.dumps({"email": got["email"]}), encoding="utf-8")
+    return {"email": got["email"], "name": got["name"]}
+
+
+@app.post("/ghunt-logout")
+def ghunt_logout(_: Nothing):
+    """Forgets GHunt's Google sign-in."""
+    was = _ghunt_signed_in()
+    for n in ("creds.m", "who.json"):
+        (_home() / ".malfrats/ghunt" / n).unlink(missing_ok=True)
+    _ghunt["out"] = False
+    return {"was": was}
 
 
 @app.post("/user-scanner")

@@ -692,44 +692,36 @@ function dosLeft(k, d) {  // findings of one check that are not looked at
 }
 
 // ---------- more details about the person, in Incognito's settings
-function dosDetailsTab(d) {
-  const p = el("div"), msg = el("p"), v = d.details, lines = (t) => t.split("\n").map((x) => x.trim()).filter(Boolean);
-  msg.setAttribute("role", "status");
-  p.append(el("p", `More about ${incPerson ? d.targets.name : "you"}, only for Incognito. Leave out what you do not want to keep here. They are saved on this computer, but not encrypted like the password vault.`, "hint"));
-  const f = fields(p, [["born", "Date of birth", { type: "date", note: "Looked for on the pages found. Never sent to a search engine." }],
+function dosDetails(box, v, name, changed) {  // the fields of More details, for you or the family member of this name; returns a function that reads them
+  const lines = (t) => t.split("\n").map((x) => x.trim()).filter(Boolean), bad = el("p", undefined, "error");
+  bad.setAttribute("role", "status");
+  box.append(el("p", `More about ${name || "you"}, only for Incognito. Leave out what you do not want to keep here. They are saved on this computer, but not encrypted like the password vault.`, "hint"));
+  const f = fields(box, [["born", "Date of birth", { type: "date", note: "Looked for on the pages found. Never sent to a search engine." }],
     ["birthplace", "Place of birth", { max: 60, note: "Counts as a word about the person, so it is sent to the search engines with the name." }],
     ["nationality", "Nationality", { max: 60, note: "Only for the report." }],
     ["national_id", "National ID number", { max: 30, note: "Looked for on the pages found. Never sent to a search engine." }],
     ["domains", "Domains", { rows: 3, max: 2000, hint: "One per line, such as example.ee", note: "Searched for on other websites." }],
     ["macs", "MAC addresses of devices", { rows: 3, max: 2000, hint: "One per line, such as 0A:1B:2C:3D:4E:5F", note: "Looked for on the pages found. Never sent to a search engine." }],
     ["plates", "Car number plates", { rows: 2, max: 200, hint: "One per line, such as 123 ABC", note: "Searched for on the web, so the search engines see them." }]],
-  { ...v, domains: v.domains.join("\n"), macs: v.macs.join("\n"), plates: v.plates.join("\n") });
-  const car = el("p", "What anyone can see about a car by its number: ", "hint"); car.append(incLink("Official vehicle check", "https://eteenindus.mnt.ee/public/soidukTaustakontroll.jsf")); p.append(car);
+  { ...v, domains: v.domains.join("\n"), macs: v.macs.join("\n"), plates: v.plates.join("\n") }, changed);
+  const car = el("p", "What anyone can see about a car by its number: ", "hint"); car.append(incLink("Official vehicle check", "https://eteenindus.mnt.ee/public/soidukTaustakontroll.jsf")); box.append(car);
   let photo = v.photo;
   const row = el("div", undefined, "dos-photo"), file = el("input"), face = el("img");
   file.type = "file"; file.accept = "image/jpeg,image/png,image/webp"; file.setAttribute("aria-label", "Personal photo"); face.alt = "Photo";
-  const drop = incSmall("Remove photo", () => { photo = ""; file.value = ""; see(); });
+  const drop = incSmall("Remove photo", () => { photo = ""; file.value = ""; see(); changed(); });
   const see = () => { face.hidden = drop.hidden = !photo; if (photo) face.src = photo; };
   file.onchange = async () => {  // made small here: a square of 320 dots
+    bad.textContent = "";
     if (!file.files[0]) return;
     try {
       const b = await createImageBitmap(file.files[0]), s = Math.min(b.width, b.height), c = el("canvas");
       c.width = c.height = 320;
       const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, 320, 320);
       x.drawImage(b, (b.width - s) / 2, (b.height - s) / 3, s, s, 0, 0, 320, 320);
-      photo = c.toDataURL("image/jpeg", 0.88); see();
-    } catch { msg.className = "error"; msg.textContent = "That picture could not be read. Choose a JPG, PNG or WebP photo."; }
+      photo = c.toDataURL("image/jpeg", 0.88); see(); changed();
+    } catch { bad.textContent = "That picture could not be read. Choose a JPG, PNG or WebP photo."; }
   };
   row.append(face, file, drop); see();
-  p.append(el("h3", "Personal photo"), el("p", "For the dossier and the report. It is not sent anywhere.", "hint"), row);
-  const bar = el("div", undefined, "inc-bar");
-  bar.append(incSmall("Save details", async () => {
-    const w = f();
-    try {
-      await post(incUrl("/details"), { ...w, domains: lines(w.domains), macs: lines(w.macs), plates: lines(w.plates), photo });
-      msg.className = ""; msg.textContent = "Saved. The next scan uses them."; await dosFresh();
-    } catch (e) { msg.className = "error"; msg.textContent = e.message; }
-  }, "main"));
-  p.append(bar, msg);
-  return p;
+  box.append(el("h3", "Personal photo"), el("p", "For the dossier and the report. It is not sent anywhere.", "hint"), row, bad);
+  return () => { const w = f(); return { ...w, domains: lines(w.domains), macs: lines(w.macs), plates: lines(w.plates), photo }; };
 }
