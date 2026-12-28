@@ -335,7 +335,7 @@ def suggest(a):
     log.add("assistant", f"Your assistant made suggestions for {len(took)} pages")
     if took:
         _did("pages", took)
-    return {"saved": len(took), "unknown_ids": unknown, "next": "The person accepts or refuses them in Incognito, New Scan, Pages about you."}
+    return {"saved": len(took), "unknown_ids": unknown, "next": "The person accepts or refuses them in Incognito, Scan, Pages about you."}
 
 
 class Search(Args):

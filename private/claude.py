@@ -1,6 +1,6 @@
 """Starts jobs for your own Claude from the page: finding usernames in mails, judging pages, preparing letters, writing to newsletters.
 
-Off until you switch it on in New Scan, Advanced. This program cannot start Claude itself: it has no internet and no access to your
+Off until you switch it on in Scan, Advanced. This program cannot start Claude itself: it has no internet and no access to your
 account. It keeps one job at a time ready, and a small helper in your own desktop session (app/claude.py) fetches it, starts the Claude
 Code that you installed and signed in to, and says how it went. Incognito never sees that sign-in.
 
@@ -126,7 +126,7 @@ def _overdue():
 
 def start(kind):
     if not on():
-        raise files.Bad("Switch Claude on first: New Scan, Advanced.")
+        raise files.Bad("Switch Claude on first: Scan, Advanced.")
     if missing := ready():
         raise files.Bad({"helper": "The helper that starts Claude is not running. Sign out of your computer and in again, or run the installer again.",
                          "program": "Claude Code is not installed on this computer.", "sign-in": "Claude Code is not signed in on this computer."}[missing])

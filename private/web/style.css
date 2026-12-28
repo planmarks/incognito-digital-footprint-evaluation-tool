@@ -270,7 +270,7 @@ details { margin:8px 0; }
 .inc-page { align-items:flex-start; } .inc-page .inc-acts { flex:0 1 auto; justify-content:flex-end; max-width:560px; } .inc-page .dos-say { justify-content:flex-end; }
 .dos-page { align-items:flex-start; } .dos-page > .dos-say { flex:0 1 auto; max-width:325px; justify-content:flex-end; }
 .inc-quote { margin:5px 0; padding-left:10px; border-left:2px solid var(--bar); color:var(--ink) !important; } .inc-also { color:var(--good) !important; }
-.inc-src { font-size:14px; margin:4px 0 10px; }
+.inc-src { font-size:14px; margin:4px 0 10px; } .inc-none { overflow-wrap:anywhere; }
 .inc-src:has(+ .item) { margin-bottom:12px; }
 .inc-bar, .tools, .chips, .seg { display:flex; flex-wrap:wrap; gap:8px 11px; align-items:center; }
 .dos-all { margin:0 0 12px; } .dos-chips, .dos-tools, .nws-tools { margin:14px 0; } .tools { margin-top:18px; }

@@ -1,4 +1,4 @@
-"""Files from Incognito. Lists as .csv, for a spreadsheet: what New Scan found, the platforms, the removal requests and the links. And the whole report as one .zip."""
+"""Files from Incognito. Lists as .csv, for a spreadsheet: what Scan found, the platforms, the removal requests and the links. And the whole report as one .zip."""
 import csv
 import io
 import re

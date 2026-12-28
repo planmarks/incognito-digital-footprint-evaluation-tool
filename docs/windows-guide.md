@@ -47,7 +47,7 @@ You can use the computer meanwhile. Leave the window open.
 
 <img src="windows-4-ready.png" width="560" alt="Incognito is ready, with the button Open Incognito">
 
-Type your password. Then write your name and email in **Settings** and press **New Scan**.
+Type your password. Then write your name and email in **Settings**, open **Scan** and press **Quick Scan**.
 
 You can delete the downloaded file now. If you took over details from another folder, that folder still holds a copy of them.
 

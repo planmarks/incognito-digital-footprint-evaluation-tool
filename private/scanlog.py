@@ -167,7 +167,8 @@ def username(i, n, u, row, seconds, before, again=False, main=False):
     now = [s for s in row["sites"] if s.get("found") is True and not s.get("old")]
     old = {s["url"] for s in before.get("sites", []) if s.get("found") is True}
     log.add("scan", f"Username {i} of {n} ({u}{', second try' if again else ', the most popular sites' if main else ''}) {'was cut short' if row.get('cut') else 'is not complete' if row.get('failed') else 'is done'} after {long(seconds)}: {len(now)} accounts found, {sum(1 for s in now if s['url'] not in old)} of them new"
-            + (f", {sum(1 for s in row['sites'] if s.get('old'))} kept from earlier" if any(s.get("old") for s in row["sites"]) else "") + (f". Did not work: {'; '.join(row['errors'])}" if row["errors"] else ""), bool(row["errors"]))
+            + (f", {sum(1 for s in row['sites'] if s.get('old'))} kept from earlier" if any(s.get("old") for s in row["sites"]) else "")
+            + (f", {len(row['nobody'])} left out: no account, or a site that says yes to every name" if row.get("nobody") else "") + (f". Did not work: {'; '.join(row['errors'])}" if row["errors"] else ""), bool(row["errors"]))
 
 
 # ---------- after

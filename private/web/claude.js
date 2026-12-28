@@ -1,5 +1,5 @@
 "use strict";
-// Your own Claude, started from here (private/claude.py): the switch in New Scan, Advanced, and a button on four cards. It is off until
+// Your own Claude, started from here (private/claude.py): the switch in Scan, Advanced, and a button on four cards. It is off until
 // you switch it on, and works only for you, not for your family. Loaded after assistant.js. Names start with cld.
 const CLD_DOES = {  // on the button, what it says while it works, what Claude gets to see
   mail: ["Find usernames with Claude", "reading your mails: website", "Claude reads the saved mails about your accounts. Your own details and other email addresses in them are replaced."],
@@ -33,7 +33,7 @@ function cldBar(kind) {
     const b = incSmall(name, () => act("/api/claude/start", { kind })); b.disabled = cldBusy(j); b.title = cldBusy(j) ? "Claude is still busy with another job" : sees;
     box.append(b);
     if (mine && j.note) { const s = el("span", j.note, j.bad ? "error" : "hint"); s.setAttribute("role", "status"); box.append(s); }
-    else if (c.missing) box.append(el("span", "Claude is not ready. New Scan, Advanced shows what is missing.", "hint"));
+    else if (c.missing) box.append(el("span", "Claude is not ready. Scan, Advanced shows what is missing.", "hint"));
     else box.append(el("span", sees, "hint"));
   };
   box.show();
@@ -48,7 +48,7 @@ async function cldLive(j) {  // the job as the page just heard of it
   if (was && cldBusy(was) && !cldBusy(j)) await cldFresh(); else cldShow();
 }
 
-// ---------- the switch, in New Scan, Advanced
+// ---------- the switch, in Scan, Advanced
 function cldSetup(box) {
   const part = el("div"), l = el("label", undefined, "ast-can"), i = el("input"), t = el("span"), state = el("div", undefined, "inc-bar"); let c = dos.d.claude, timer;
   i.type = "checkbox"; state.setAttribute("role", "status");

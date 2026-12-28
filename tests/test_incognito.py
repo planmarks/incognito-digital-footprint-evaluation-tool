@@ -348,11 +348,12 @@ def test_tool_programs(monkeypatch, tmp_path):
                 "profilePhotos": {"PROFILE": {"isDefault": False, "url": "https://p"}}}, "maps": {"reviews": [1, 2], "photos": []}, "calendar": {"x": 1}}}))
         return 0, ""
     monkeypatch.setattr(check, "_run", run)
+    monkeypatch.setattr(check, "fetch", lambda url, **k: (b"<title>Kim</title>", url))
     r = t.post("/sherlock", json={"username": "kim"}, headers=h).json()
-    assert r == {"checked": 3, "sites": [{"site": "GitHub", "url": "https://github.com/kim", "found": True}, {"site": "Odd", "url": "https://odd.io/kim", "found": None}]}
-    assert ran[-1][-2:] == ["--", "kim"] and "--cloudflare-bypass" not in ran[-1]
+    assert r == {"checked": 3, "sites": [{"site": "GitHub", "url": "https://github.com/kim", "found": True}, {"site": "Odd", "url": "https://odd.io/kim", "found": None}], "nobody": [], "any": []}
+    assert ran[-2][-2:] == ["--", "kim"] and "--cloudflare-bypass" not in ran[-2]  # the last one asks about a name that nobody has
     r = t.post("/maigret", json={"username": "kim", "all": True}, headers=h).json()
-    assert r == {"sites": [{"site": "GitHub", "url": "https://github.com/kim", "found": True, "info": {"fullname": "Kim"}, "tags": ["coding"]}], "skipped": 0, "gone": False, "done": []}
+    assert r == {"sites": [{"site": "GitHub", "url": "https://github.com/kim", "found": True, "info": {"fullname": "Kim"}, "tags": ["coding"]}], "skipped": 0, "gone": False, "done": [], "nobody": [], "any": []}
     assert "-a" in ran[-1] and ran[-1][-2:] == ["--", "kim"] and "--cloudflare-bypass" not in ran[-1] and "--use-disabled-sites" not in ran[-1]
     assert t.post("/ghunt", json={"email": "kim@x.ee"}, headers=h).status_code == 409  # not signed in
     (tmp_path / ".malfrats/ghunt").mkdir(parents=True)

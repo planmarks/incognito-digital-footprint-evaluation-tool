@@ -436,12 +436,12 @@ const DOS_PAGES = {
 const dosPiece = ([kind, value]) => kind + "\n" + value;  // one detail on a page, in the menu
 const DOS_LISTS = {
   platforms: { only: DOS_ONLY, one: "platform", many: "platforms", thing: "account", things: "accounts", hint: "Search by platform, address, username or email",
-    none: "No accounts were found yet. Run the checks of usernames and emails, or upload a mailbox under New Scan, Advanced.",
+    none: "No accounts were found yet. Run the checks of usernames and emails, or upload a mailbox under Scan, Advanced.",
     say: (n) => `Accounts on ${incNum(n)} ${n === 1 ? "platform" : "platforms"}. Profiles that turned up as pages are here too, posts and articles are not. False and removed ones are left out.`,
     text: (f) => [f.url, ...f.users, ...f.emails, ...f.with], picks: dosPickOwn, of: (by) => [by.users, by.emails].filter(Boolean).join(" or "),
     fits: (f, by) => !(by.users || by.emails) || f.users.includes(by.users) || f.emails.includes(by.emails) },  // both chosen: accounts of either
   pages: { only: DOS_PAGES, one: "website", many: "websites", thing: "page", things: "pages", hint: "Search by website, title, address, text or detail",
-    none: "No pages were found yet. Run the check Pages about you under New Scan.",
+    none: "No pages were found yet. Run the check Pages about you under Scan.",
     say: (n, all) => incYou(`${incNum(all)} ${all === 1 ? "page that mentions" : "pages that mention"} you, on ${incNum(n)} ${n === 1 ? "website" : "websites"}. `) + "Under each one is what was found on it. False and removed ones are left out.",
     text: (f) => [f.url, f.title, f.sub, ...f.with, ...f.holds.flat()], picks: dosPickHolds, of: (by) => (by.piece ? by.piece.split("\n")[1] : by.kind),
     fits: (f, by) => (!by.kind || f.holds.some(([k]) => k === by.kind)) && (!by.piece || f.holds.some((x) => dosPiece(x) === by.piece)) },
@@ -695,7 +695,7 @@ const DOS_DO = {  // the buttons of each step
 };
 function dosTodo(d) {
   const open = d.todo.filter((x) => !x.done), did = d.todo.filter((x) => x.done), out = [];
-  if (!open.length) out.push(el("p", d.report.findings.length || did.length ? "Nothing to do right now." : "Nothing to do yet. Say Correct or False next to each finding first, under New Scan or on the map."));
+  if (!open.length) out.push(el("p", d.report.findings.length || did.length ? "Nothing to do right now." : "Nothing to do yet. Say Correct or False next to each finding first, under Scan or on the map."));
   for (const x of open) {
     const box = el("div", undefined, "rep-do"), bar = el("div", undefined, "inc-bar"), few = 8;
     box.append(el("h4", incYou(x.title)), el("p", incYou(x.text), "hint"));

@@ -9,7 +9,7 @@ const tourSeen = () => { try { return !!localStorage.getItem(TOUR_KEY); } catch 
 const tourMark = () => { try { localStorage.setItem(TOUR_KEY, "done"); } catch { /* a tour, not vital */ } };
 const tourLines = (v) => v.split("\n").map((x) => x.trim()).filter(Boolean);
 
-// the places the spotlight stops at, in order. Each: a selector, a title and a line. `scan` steps need the New Scan page.
+// the places the spotlight stops at, in order. Each: a selector, a title and a line. `scan` steps need the Scan page.
 const TOUR_STEPS = [
   { sel: ".inc-live", title: "Your scan runs here", text: "The live view: a radar with a dot for each check (blue working, green done, red skipped), the newest finding, a log, and a bar showing how far each check is." },
   { sel: '[data-view="scan"] .inc-tiles', title: "The headline numbers", text: "Leaked passwords, infected computers, accounts found and more. Each tile has a small graph of how it changed since the last scan. Click a tile to jump to its results." },

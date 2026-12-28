@@ -301,7 +301,7 @@ def test_it_stops_as_soon_as_the_internet_is_gone(tmp_path, monkeypatch):
     assert r is got and 401 <= cut[0] < 100_000 and "s1" not in got  # many silent sites alone did not end it
     x = json.loads((tmp_path / "progress.json").read_text())
     assert x["gone"] and x["before"] == 2 and x["all"] == 99_998 and "2 done before" in check._answers(tmp_path) and check._answers(tmp_path).endswith("; it stopped because the internet was gone")
-    assert len(json.loads((tmp_path / "done.json").read_text())) == 50 and not maigretlog.silent()  # silent ones are asked again, and not held against them
+    assert json.loads((tmp_path / "done.json").read_text()) == [] and not maigretlog.silent()  # silent ones are asked again, and not held against them. So are those that found an account: nobody could check if they say that to everybody
 
 
 def test_all_sites_are_done_when_it_ends_well(tmp_path, monkeypatch):

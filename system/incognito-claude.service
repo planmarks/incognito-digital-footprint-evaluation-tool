@@ -1,5 +1,5 @@
 # Runs in your own session (a user service), because your Claude is signed in there. It does nothing until you switch Claude on in
-# Incognito: New Scan, Advanced.
+# Incognito: Scan, Advanced.
 [Unit]
 Description=Incognito: starts your own Claude when you press a button
 

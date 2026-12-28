@@ -19,7 +19,7 @@ function incYou(text, name = incFirst()) {  // "Pages that mention you" -> "Page
   return text.replace(/\b(about|names?|mentions?|of|for) (you|me)\b/g, `$1 ${name}`).replace(/\b[Yy]our\b(?! own browser)/g, name + "'s");
 }
 
-const incSince = (d) => Object.fromEntries(Object.entries(d.results).filter(([, r]) => (r.time || 0) > (d.cleared || 0)));  // what New Scan shows: only what was checked since you cleared it
+const incSince = (d) => Object.fromEntries(Object.entries(d.results).filter(([, r]) => (r.time || 0) > (d.cleared || 0)));  // what Scan shows: only what was checked since you cleared it
 
 let incSocial = {};
 async function showIncognito() {
@@ -56,45 +56,23 @@ async function incFile(what, b) {  // a .csv file into the downloads. b: the but
   } catch (e) { await question({ title: "Not exported", text: e.message, ok: "OK" }); return ""; }
   finally { b.disabled = false; }
 }
-function incExport(d) {  // everything New Scan found, as a file. There only when it shows something
+function incExport(d) {  // everything Scan found, as a file. There only when it shows something
   if (!INC_ORDER.some((k) => incSince(d)[k]) && !d.results.mailbox) return [];
   const b = btn("Export results", async () => { if (await incFile("findings", b)) { b.textContent = "Saved to your downloads"; setTimeout(() => { b.textContent = "Export results"; }, 3000); } }, "pill");
   b.title = "Save all findings as a .csv file for a spreadsheet, with what you marked them"; b.id = "inc-export";
   return [b];
 }
-function incClear(d) {  // empties New Scan, for a fresh start. There only when it shows something
+function incClear(d) {  // empties Scan, for a fresh start. There only when it shows something
   if (!INC_ORDER.some((k) => incSince(d)[k])) return [];
   const b = btn("Clear results", async () => {
     const who = incFirst();
     if (!await question({ title: who ? `Clear the results of ${who}?` : "Clear the results?", ok: "Clear", danger: true,
-      text: "New Scan becomes empty, and findings you have not marked are deleted for good. What you marked Correct or Removed stays in the Dossier, and what you marked False stays hidden in later scans. Leaked passwords stay on the Dashboard until the next check. Mailboxes, newsletters and removal requests are not touched." })) return;
+      text: "Scan becomes empty, and findings you have not marked are deleted for good. What you marked Correct or Removed stays in the Dossier, and what you marked False stays hidden in later scans. Leaked passwords stay on the Dashboard until the next check. Mailboxes, newsletters and removal requests are not touched." })) return;
     try { await post(incUrl("/clear"), {}); } catch (e) { await question({ title: "Not cleared", text: e.message, ok: "OK" }); return; }
     vwFolds.clear(); await showIncognito(); window.tocBuild?.();
   }, "pill");
   b.title = "Empty this page. What you marked Correct stays in the Dossier"; b.id = "inc-clear";
   return [b];
-}
-
-function incByHand(x, row) {  // big sites that no program may look at. What you say is not there leaves the list
-  const hand = el("details", undefined, "inc-more"), all = x.by_hand;
-  const draw = () => {
-    const left = all.filter((s) => !dos.d.absent.includes(s.url)), away = all.filter((s) => dos.d.absent.includes(s.url));
-    hand.replaceChildren(el("summary", left.length ? `Check ${left.length} big ${left.length === 1 ? "site" : "sites"} yourself` : incYou("You are on none of the big sites you checked yourself")));
-    for (const s of left) {
-      const no = incSmall("Not there", () => say([s.url], true, left.indexOf(s)));
-      no.title = "The page says that it does not exist: take it off this list"; no.setAttribute("aria-label", `${s.site}: not there`);
-      hand.append(row(s.site, "", incLink("Open", s.url), no));
-    }
-    if (away.length) { const back = el("p", `Not there: ${away.map((s) => s.site).join(", ")}. `, "hint"); back.append(btn("Show again", () => say(away.map((s) => s.url), false, 0), "link")); hand.append(back); }
-  };
-  const say = async (urls, absent, at) => {
-    const who = incPerson;
-    try { const r = await post(incUrl("/absent"), { urls, absent }); if (who !== incPerson) return; dos.d.absent = r.absent; } catch (e) { return question({ title: "Not saved", text: e.message, ok: "OK" }); }
-    draw();
-    const nos = [...hand.querySelectorAll(".item button")]; (nos[Math.min(at, nos.length - 1)] || hand.firstChild).focus();  // on to the next one
-  };
-  draw();
-  return hand;
 }
 
 const incShown = new Set();  // which long lists are shown whole
@@ -702,7 +680,17 @@ function incPartBody(p, k, r, d) {
     const about = (s) => [s.old && "From an earlier deep scan", `Found by ${(s.by || []).join(", ")}`, ...Object.entries(s.info || {}).map(([k, v]) => `${k.replace(/_/g, " ")}: ${v}`)].filter(Boolean).join(" · ");
     if (found.length > 1) p.append(dosAll(found.map((s) => "account/" + s.url)));
     some(p, found.map((s) => dosRow(row(s.site, about(s), dosButtons("account/" + s.url, { life: true }), incLink("Open", s.url)), "account/" + s.url)), 8);
-    if (x.by_hand?.length) p.append(incByHand(x, row));
+    const none = Object.values(x.nobody || {});
+    if (none.length) {  // so that you can see for yourself what was left out
+      const m = el("details", undefined, "inc-none"), every = new Set(x.every || []);
+      m.append(el("summary", `${none.length} left out`));
+      for (const [say, urls] of [["The page says that there is no account:", none.filter((u) => !every.has(u))], ["These sites say yes to every name, so no tool can tell. Open one if you may have had an account there:", none.filter((u) => every.has(u))]]) if (urls.length) {
+        const s = el("p", undefined, "hint");
+        for (const u of urls) { const a = el("a", u.replace(/^https?:\/\/(www\.)?/, "")); a.href = u; a.target = "_blank"; a.rel = "noreferrer noopener"; s.append(a, " "); }
+        m.append(el("p", say, "hint"), s);
+      }
+      p.append(m);
+    }
   }
   if (k === "google") for (const x of items) {
     if (x.error && !x.found) { p.append(row(x.email, x.error)); continue; }
@@ -947,7 +935,7 @@ function incBrokers(d) {
 async function incRestore() {
   const done = await openForm("Restore the default settings?", "Restore", (box) => {
     box.append(el("p", "How scans are done becomes as it was after the installation: the tools, the search engines, the country and the sites to look in. The weekly check is switched off."),
-      ...(incPerson ? [el("p", `The page search is changed only for ${incFirst()}, the rest for everyone.`, "hint")] : []), el("p", "Your details, your results and the choices in New Scan stay.", "hint"));
+      ...(incPerson ? [el("p", `The page search is changed only for ${incFirst()}, the rest for everyone.`, "hint")] : []), el("p", "Your details, your results and the choices in Scan stay.", "hint"));
     return fields(box, [["everything", "Also delete the keys I saved, and the other names and words I wrote here", { type: "checkbox" }]]);
   }, async (read) => { await post(incUrl("/settings/default"), read()); return true; }, true);
   if (!done) return;

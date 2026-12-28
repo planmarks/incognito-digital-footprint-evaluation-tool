@@ -169,7 +169,7 @@ const skMap = () => skWait(sk(79, 30, "round sk-fresh"), skBox("sk-pills sk-kind
   c.style.left = 50 + r * Math.cos(a) + "%"; c.style.top = 50 + r * Math.sin(a) + "%"; return c;
 })), skBox("sk-rows", sk(130, 18), sk("90%", 13), sk("70%", 13), sk("80%", 13))));
 function skPage(k) {  // a page of Incognito, about as large as it will be
-  const name = { dashboard: "Dashboard", scan: "New Scan", tools: "Extra tools", dossier: "Dossier" }[k], pills = { dashboard: [122, 118], scan: [122, 118, 116], tools: [], dossier: [60, 95, 76, 160] }[k];
+  const name = { dashboard: "Dashboard", scan: "Scan", tools: "Extra tools", dossier: "Dossier" }[k], pills = { dashboard: [122, 118], scan: [122, 118, 116], tools: [], dossier: [60, 95, 76, 160] }[k];
   const head = vwTitle(name, "\u00a0"), title = head.querySelector(".page-title"), folds = (n) => skMany(n, (i) => skBox("panel sk-fold", sk([210, 150, 180, 240, 130][i % 5], 18), sk([300, 380, 260][i % 3], 13)));
   if (pills.length) title.append(skBox("wait sk-pills", ...pills.map((w) => sk(w, 38, "round")))), title.lastChild.setAttribute("aria-hidden", "true");
   const who = () => skBox("sk-who", skBox("who-card", sk("75%", 22), sk("60%", 16), sk("45%", 16)), skBox("who-counts", ...skMany(4, (i) => sk([130, 165, 120, 150][i], 50, "round"))));

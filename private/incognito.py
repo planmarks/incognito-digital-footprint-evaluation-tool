@@ -125,7 +125,7 @@ def load():
     d.setdefault("leave", [])  # pages you do not want such a letter about
     d.setdefault("asks", {})  # letters to other websites and companies, see letters.py
     d.setdefault("history", [])
-    d.setdefault("cleared", 0)  # when you cleared New Scan: it shows only what was checked after that
+    d.setdefault("cleared", 0)  # when you cleared Scan: it shows only what was checked after that
     _one_creditinfo(d)
     return d
 
@@ -492,7 +492,7 @@ def bring(label, rows):
 
 def _searched(t, s):
     """The emails, phones, usernames, domains and number plates a scan actually looks for: the kind must be switched on in "scope", and
-    the item not unticked in the New Scan picker ("skip", each person's own)."""
+    the item not unticked in the Scan picker ("skip", each person's own)."""
     skip = s.get("skip") or {}
     return {k: ([] if k not in s["scope"] else [x for x in t.get(k, []) if x not in (skip.get(k) or [])]) for k in ("emails", "phones", "usernames", "domains", "plates")}
 
@@ -511,7 +511,7 @@ def _off_parts(t, s):
 
 def start_all(people, chosen, depth=""):
     """Checks several people, one after another. depth: "quick" is done within two minutes for each person, "deep" uses every
-    program to its full extent, "" does what the settings say. Kinds switched off, and items unticked in New Scan, are left out."""
+    program to its full extent, "" does what the settings say. Kinds switched off, and items unticked in Scan, are left out."""
     people = list(dict.fromkeys(people))
     if not people:
         raise files.Bad("Choose who to check.")
@@ -524,7 +524,7 @@ def start_all(people, chosen, depth=""):
             todo.append((pid, cats, depth))
     todo = [x for x in todo if x[1]]  # a person with every chosen kind switched off has nothing to check
     if not todo:
-        raise files.Bad("This check is switched off under “Look for” on New Scan." if chosen and not depth else "Turn on at least one thing to look for.")
+        raise files.Bad("This check is switched off under “Look for” on Scan." if chosen and not depth else "Turn on at least one thing to look for.")
     with _lock:
         if _run["running"]:
             raise files.Bad("Checks are running already.")
@@ -534,7 +534,7 @@ def start_all(people, chosen, depth=""):
 
 
 def clear():
-    """Empties New Scan. What you marked correct or removed stays for the dossier and what you marked false stays hidden; the rest is deleted.
+    """Empties Scan. What you marked correct or removed stays for the dossier and what you marked false stays hidden; the rest is deleted.
     Which passwords leaked and the old copies of removed pages stay too: they are facts about what you keep, not findings to look at."""
     with files._lock, _lock:
         if _run["running"]:
@@ -546,7 +546,7 @@ def clear():
             items = r.get("items", [])
             if p == "usernames":
                 items = [{**x, "sites": [s for s in x.get("sites", []) if kept("account", s["url"])], "by_hand": [], "checked": {}, "errors": []} for x in items]
-                items = [{k: v for k, v in x.items() if k not in ("cut", "failed", "rest", "leave")} for x in items if x["sites"] or x.get("hidden")]
+                items = [{k: v for k, v in x.items() if k not in ("cut", "failed", "rest", "leave", "nobody", "every")} for x in items if x["sites"] or x.get("hidden")]
             elif p == "accounts":
                 items = [x for x in ({**x, "accounts": [a for a in x.get("accounts", []) if kept("account", a["url"])]} for x in items) if x["accounts"]]
             elif p == "breaches":
@@ -564,7 +564,7 @@ def clear():
         _save(d)
         if _run["person"] == _person.get():  # the live view starts from nothing again
             _run.update(step="", done=0, total=0, errors=[], started=0, live={}, events=[], last=0, depth="", stop=False, why="", name="", parts=[])
-    log.add("scan", "The results on New Scan were cleared")
+    log.add("scan", "The results on Scan were cleared")
 
 
 def stop(why=""):
@@ -1174,12 +1174,13 @@ def _usernames(users):
 
     clock = lambda: time.time() - _run["paused"]  # stands still while the scan waits for the internet  # noqa: E731
 
-    def maigret(u, full, leave, add):
+    def maigret(u, full, leave, add, drop):
         """leave: the sites that are done, also when this fails. When the internet goes away in the middle, it goes on with the others."""
         for _ in range(10):
             began = time.time()
-            r = call("/maigret", {"username": u, "all": full, "leave": list(leave)}, 3660 if full else 1860)
-            add(r["sites"], "Maigret")
+            r = call("/maigret", {"username": u, "all": full, "leave": list(leave)}, 3870 if full else 2070)
+            add(r["sites"], "Maigret", r.get("gone"))
+            drop(r, "Maigret")
             leave += r.get("done") or []
             if not r.get("gone"):
                 return r.get("skipped")
@@ -1202,13 +1203,14 @@ def _usernames(users):
         # an account keeps the address you know it by, whatever this scan's tools write: your marks belong to that address
         known = {**hidden, **{_host_key(s["url"]): s["url"] for s in before.get(u, {}).get("sites", []) if s.get("found") is True}, **{h: urls[-1] for (h, who), urls in mine.items() if who == u.lower()}}
         sites, checked, errors = {}, {"Built-in check": f"{len(got['sites'])} sites"}, []
+        nobody, every, loose = dict((row or {}).get("nobody") or {}), set((row or {}).get("every") or []), set()  # what a tool found where there is no account; where the site says yes to every name; what it could not make sure of
 
         def broke(tool, name, e, began, most):
             errors.append(f"{name}: {e}")
             if clock() - began < most / 2 and not _run["stop"]:  # one that ran out of time would do so again
                 failed.append(tool)
 
-        def add(rows_, by):
+        def add(rows_, by, unsure=False):
             for s in rows_:
                 k = _host_key(s["url"])  # one entry per platform, however many tools (or paths) report it
                 s = {**s, "url": known.get(k, s["url"])}
@@ -1222,6 +1224,7 @@ def _usernames(users):
                     if x["found"] is not True:  # the first tool to confirm the account gives it its name and address
                         x["site"], x["url"] = s["site"], s["url"]
                     x["found"] = True
+                    (loose.add if unsure and k not in told else loose.discard)(k)
                     x.pop("old", None)  # it is there now, not only in an earlier scan
                     if by not in x["by"]:
                         x["by"].append(by)
@@ -1231,6 +1234,21 @@ def _usernames(users):
                 x["info"].update(s.get("info") or {})
                 if s.get("tags"):
                     x["tags"] = s["tags"]
+
+        def drop(r, by):
+            """Where the tool now knows that there is no account, an earlier find of the same tool goes too, unless you marked it."""
+            here = {_host_key(s["url"]) for s in r["sites"] if s["found"] is True}
+            every.update(r.get("any") or [])
+            for url in r.get("nobody") or []:
+                k = _host_key(url)
+                x = sites.get(k)
+                if k in here or k in hidden:
+                    continue
+                nobody[k] = url
+                if x and x["found"] is True and (x.get("old") or k in loose) and not marks.get("account/" + x["url"]):
+                    x["by"] = [t for t in x.get("by") or [] if t != by]
+                    if not x["by"]:
+                        del sites[k]
         if row:
             sites, checked = {_host_key(s["url"]): s for s in row["sites"]}, dict(row["checked"])
             known.update({k: s["url"] for k, s in sites.items()})
@@ -1259,8 +1277,9 @@ def _usernames(users):
             trim = bool(use.get("maigret_all") and have.get("maigret"))
             _step(f"Looking for the username {u} with Sherlock ({'the sites Maigret does not cover' if trim else 'about 400 sites'})")
             try:
-                r = call("/sherlock", {"username": u, "trim": trim}, 960)
+                r = call("/sherlock", {"username": u, "trim": trim}, 1260)
                 add(r["sites"], "Sherlock")
+                drop(r, "Sherlock")
                 checked["Sherlock"] = f"{r['checked']} sites"
                 ran.add("sherlock")
             except files.Bad as e:
@@ -1271,15 +1290,17 @@ def _usernames(users):
             n = "over 10,000" if full else "500"
             _step(f"Looking for the username {u} with Maigret ({'the 500 most popular sites' if main else f'{n} sites, this can take a while'})")
             try:
-                away = maigret(u, full, leave, add)
+                away = maigret(u, full, leave, add, drop)
                 checked["Maigret"] = f"{n} sites" + (f" without {away:,} that did not answer the last times" if away else "")
                 ran.add("maigret")
             except files.Bad as e:
                 broke("maigret", "Maigret", e, began, 3660 if full else 1860)
         _step("", 1)
+        nobody = {k: url for k, url in nobody.items() if (sites.get(k) or {}).get("found") is not True}
+        none = {"nobody": nobody, "every": sorted(every & set(nobody.values()))} if nobody else {}
         if _run["stop"] and not quick and any(use.get(t) and have.get(t) and t not in ran for t in ("sherlock", "maigret")):  # you stopped it before every tool was done
-            return {"username": u, "sites": list(sites.values()), "by_hand": got["by_hand"], "checked": checked, "errors": [], "hidden": hidden, "cut": True}
-        return {"username": u, "sites": list(sites.values()), "by_hand": got["by_hand"], "checked": checked, "errors": errors, "hidden": hidden, **({"failed": failed} if failed else {}),
+            return {"username": u, "sites": list(sites.values()), "by_hand": got["by_hand"], "checked": checked, "errors": [], "hidden": hidden, "cut": True, **none}
+        return {"username": u, "sites": list(sites.values()), "by_hand": got["by_hand"], "checked": checked, "errors": errors, "hidden": hidden, **none, **({"failed": failed} if failed else {}),
                 **({"rest": True} if main else {}), **({"leave": leave} if leave and (main or failed) else {})}
     if quick:  # three at a time
         with ThreadPoolExecutor(3) as pool:
@@ -1666,7 +1687,7 @@ def add_page(url):
                 mine = {"query": "Added by you", "results": []}
                 m["items"].append(mine)
             mine["results"].append(row)
-        if m["time"] <= d["cleared"]:  # New Scan was cleared before you added this
+        if m["time"] <= d["cleared"]:  # Scan was cleared before you added this
             m["time"] = time.time()
         _save(d)
     return row

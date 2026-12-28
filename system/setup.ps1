@@ -94,7 +94,7 @@ $VERSION = [regex]::Match([IO.File]::ReadAllText((Join-Path $source 'app\version
       <TextBlock x:Name="DoneText"/>
       <StackPanel x:Name="Guide" Margin="0,16,0,0">
         <TextBlock Margin="0,0,0,10"><Run FontWeight="SemiBold">Open it:</Run> click Start, type Incognito and press Enter.</TextBlock>
-        <TextBlock Margin="0,0,0,10"><Run FontWeight="SemiBold">First time:</Run> write your name and email in Settings, then press New Scan.</TextBlock>
+        <TextBlock Margin="0,0,0,10"><Run FontWeight="SemiBold">First time:</Run> write your name and email in Settings, then open Scan and press Quick Scan.</TextBlock>
         <TextBlock Margin="0,0,0,10"><Run FontWeight="SemiBold">Shut it down:</Run> press the power button at the top of Incognito, or choose &#8220;Shut down Incognito&#8221; in the Start menu.</TextBlock>
         <TextBlock Margin="0,0,0,10"><Run FontWeight="SemiBold">Update or remove it:</Run> open Incognito-Setup again.</TextBlock>
       </StackPanel>

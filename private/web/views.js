@@ -1,5 +1,5 @@
 "use strict";
-// The four pages of Incognito (Dashboard, New Scan, Extra tools, Dossier): their titles, whose results they show, starting a scan,
+// The four pages of Incognito (Dashboard, Scan, Extra tools, Dossier): their titles, whose results they show, starting a scan,
 // and the cards that fold. Loaded after incognito.js and uses its helpers. Names start with vw.
 const VW_PAGES = ["dashboard", "scan", "tools", "dossier"];
 let vwAll = false;  // the next scan is for everyone
@@ -22,11 +22,11 @@ function vwAgo(t) {  // "2 days ago"
   return m < 2880 ? "yesterday" : say(Math.floor(m / 1440), "day");
 }
 
-// ---------- the top of Dashboard and New Scan: the scans, whose details are used, and how many of each there are
+// ---------- the top of Dashboard and Scan: the scans, whose details are used, and how many of each there are
 function vwTop(d, k) {
   const last = Math.max(0, ...INC_ORDER.map((p) => d.results[p]?.time || 0)), quick = btn("Quick Scan", () => vwScan("quick"), "pill blue"), deep = btn("Deep Scan", () => vwScan("deep"), "pill purple");
   quick.title = "Passwords, leaks, infected computers, email traces and a short username check. Up to two minutes" + (vwAll ? " for each person" : ""); deep.title = "Every check with every tool, to its full extent. This can take hours";
-  const head = vwTitle(k === "scan" ? "New Scan" : "Dashboard", "Last checked: " + vwAgo(last), quick, deep, ...(k === "scan" ? [btn("Advanced", vwAdvanced, "pill")] : [])), row = el("div", undefined, "who");
+  const head = vwTitle(k === "scan" ? "Scan" : "Dashboard", "Last checked: " + vwAgo(last), quick, deep, ...(k === "scan" ? [btn("Advanced", vwAdvanced, "pill")] : [])), row = el("div", undefined, "who");
   row.append(vwCard(d), vwCounts(d)); head.append(row, ...(k === "scan" ? [vwScope(d)] : []), ...vwNeeds(d));
   return head;
 }
@@ -42,7 +42,7 @@ async function vwFresh() {  // everything about this person, never from before a
     if (was === vwSaved) return d;
   }
 }
-function vwScope(d) {  // New Scan: which kinds of detail the next scan looks for. Switched-off kinds are skipped and keep their last results
+function vwScope(d) {  // Scan: which kinds of detail the next scan looks for. Switched-off kinds are skipped and keep their last results
   const wrap = el("div", undefined, "scan-scope chips"), chips = {}, note = el("span", undefined, "hint scope-note"); let kept = d.settings.scope; wrap.append(el("span", "Look for", "scope-lab"));
   note.setAttribute("role", "status");
   for (const [k, label, tip] of VW_KINDS) {

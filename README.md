@@ -150,6 +150,8 @@ When you first open Incognito, a short **guided setup** helps you fill in the ba
 - **Deep Scan** — every check with every tool, to its full extent. Can take hours.
 - **Stop** ends a running scan at any time; whatever was found is kept.
 
+Many sites answer "yes, this account exists" to any username. So Sherlock and Maigret ask the sites that found an account once more, for a made-up name that nobody has, and Incognito opens each account that is left. If the page says that there is no account, or the site gives the same answer for every name, it is left out. A site that refuses, asks if you are a robot or does not answer stays in the results. What you marked is never left out, and under each username you can see the list of what was. Some sites, such as Scribd and Reddit, show a robot check to every program, so no tool can tell there: open those yourself.
+
 A scan keeps running even if you close the browser. A long Deep Scan (many usernames, or Maigret set to all 10,000+ sites in Settings) is meant to run overnight: it saves each username and email as it finishes, so Stopping it — or a crash or power cut — keeps what is done and picks up the rest on the next scan. With all 10,000+ sites, the 500 most popular ones are searched first for every username, and then all the others. If the internet goes away, the scan waits (up to 12 hours), looks every few seconds if it is back, and goes on where it was; to see that, it looks up a made-up name at example.com and wikipedia.org and opens a connection to Wikipedia or GitHub. If a program fails for one username, that username gets a second try at the end. Maigret leaves out sites that gave no answer at all in three searches in a row, and tries them again after two weeks. While a scan runs, Incognito keeps the computer from going to sleep on its own; closing the lid of a laptop still can. If that does not work on your computer, the installer and **Settings → System** say so: then turn off automatic sleep before an overnight scan.
 
 If a paid search service runs out of credits or refuses to search, the next one you have a key for takes over, then DuckDuckGo. The results say so.
@@ -159,7 +161,7 @@ The pages are simple:
 | Page | What's there |
 |---|---|
 | **Dashboard** | The headline numbers, your network, and statistics |
-| **New Scan** | Run scans, watch them live, and review every result |
+| **Scan** | Run scans, watch them live, and review every result |
 | **Extra tools** | Home network, business domains, data brokers, search removal, removal letters |
 | **Dossier** | Your map, the platforms you're on, the pages that mention you, a printable report, and recommendations |
 | **Settings** | What to look for, the password vault with a score for each password, family members, scan options, your AI assistant, and logs |
@@ -182,7 +184,7 @@ You can export both logs to send to somebody who helps you. Names, emails, phone
 
 ### Claude buttons inside Incognito
 
-Optional, and off until you switch it on in **New Scan → Advanced**. Four cards then get a button that starts your own Claude:
+Optional, and off until you switch it on in **Scan → Advanced**. Four cards then get a button that starts your own Claude:
 
 | Button | Claude | You still |
 |---|---|---|
@@ -253,7 +255,7 @@ The full install enforces these walls. With `start.py` the parts are separate pr
 | Infected computers | Your email address | Hudson Rock (can be switched off) |
 | Where your emails show | Your email address, or a fingerprint of it | Gravatar and GitHub. A Deep Scan also asks about 250 websites through user-scanner and Holehe (each can be switched off) |
 | Google accounts | Your email address | Google, through GHunt, if you set it up |
-| Accounts | Your username | The websites that are checked |
+| Accounts | Your username, and a made-up one to test the site | The websites that are checked |
 | Pages about you | Your name, emails, phone numbers and usernames, as search words | DuckDuckGo, Bing News and Apple Podcasts, or a paid search service if you add your own key. Pages that are found are then opened to look for you in them |
 | Old copies of removed pages | The address of the page | Internet Archive |
 | Home network | Maker and model of the devices you enter. For the view from outside, your public IP address | NVD, CISA, ipify and Shodan |

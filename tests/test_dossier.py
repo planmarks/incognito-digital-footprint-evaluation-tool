@@ -57,7 +57,7 @@ def test_marks(full):
     assert say(full, []).status_code == 422
 
 
-def test_account_tile_counts(full):  # dashboard shows only the correct ones; the New Scan tile shows what this scan found
+def test_account_tile_counts(full):  # dashboard shows only the correct ones; the Scan tile shows what this scan found
     s = full.get("/api/incognito").json()["summary"]
     assert (s["accounts"], s["accounts_now"], s["accounts_sure"]) == (3, 3, 0)
     say(full, ["account/https://github.com/kimo"], "me")
@@ -357,7 +357,7 @@ def test_one_address_in_two_spellings_counts_once(full):
     nodes, finds, r = now()
     assert finds[0]["key"] == one and finds[0]["with"] == ["kim@x.ee", "two@y.com"] and nodes[page]["shows"] == ["date of birth", "address"]
     assert {(e["a"], e["b"]) for e in r["dossier"]["edges"]} >= {("email:kim@x.ee", one), ("email:two@y.com", one), ("user:kimo", page)}  # both details lead to it
-    # New Scan still lists both, and each can be marked: the newest word counts for the address
+    # Scan still lists both, and each can be marked: the newest word counts for the address
     assert say(full, [two]).status_code == 200 and now()[1][0]["key"] == two and now()[1][0]["mark"] == "me"
     assert say(full, [one], "not").status_code == 200 and now()[1] == [] and two not in inc.load()["marks"]
     assert say(full, [two]).status_code == 200 and now()[1][0]["mark"] == "me" and one not in inc.load()["marks"]

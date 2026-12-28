@@ -12,6 +12,10 @@ found. done.json then says which sites gave an answer; the next run gets them as
 
 Maigret prepares the same security settings, with all certificates a browser trusts, again for every site, and then does not use the
 certificates. Here that is done once for all sites: half the work, and a search in which every site fails does not fill the memory.
+
+Some sites say yes to every name, for example because they show a robot check instead of the page. So the sites that found an account are
+asked once more, for a name that nobody has. What says yes to that too is left out, and noted in anybody.json. If the internet went away,
+that cannot be asked, so the next run looks at the sites that found an account again.
 Usage: maigretlog.py (the options of maigret)
 """
 import asyncio
@@ -131,6 +135,26 @@ def _quiet(x):
     return getattr(getattr(x.get("status"), "status", None), "name", "") == "UNKNOWN" and not x.get("http_status")
 
 
+def made_up():
+    """A username that nobody has: letters only, as every site allows those."""
+    return "q" + "".join(secrets.choice("bcdfghjklmnpqrstvwxz") for _ in range(11))
+
+
+def _claimed(x):
+    return getattr(getattr(x.get("status"), "status", None), "name", "") == "CLAIMED"
+
+
+async def not_anybody(found, search, a, k):
+    """(what was found without the sites that find anybody, {site: address} of those)"""
+    ask = {n: s for n, s in (k.get("site_dict") or {}).items() if n in found and _claimed(found[n])}
+    if not ask or "username" not in k:
+        return found, {}
+    got = {}
+    await search(*a, **{**k, "username": made_up(), "site_dict": ask, "output_container": got})
+    out = [n for n in ask if n in got and _claimed(got[n])]
+    return {n: x for n, x in found.items() if n not in out}, {n: str(found[n].get("url_user") or "") for n in out}
+
+
 def lost(got):
     """Did nearly all of the last sites give no answer? Normally that is one in ten."""
     last = list(islice(reversed(list(got.values())), LAST))
@@ -224,8 +248,14 @@ def follow(search, path, every=EVERY, look=1, once=None):
                     raise
                 found = got  # Maigret writes its report with what there is
             try:
+                found, out = (found, {}) if gone else await not_anybody(found, search, a, k)
+                with open(os.path.join(folder, "anybody.json"), "w", encoding="utf-8") as f:
+                    json.dump(out, f)
+            except Exception:  # then everything that was found counts
+                pass
+            try:
                 with open(os.path.join(folder, "done.json"), "w", encoding="utf-8") as f:
-                    json.dump([x for x, r in list(got.items()) if not gone or not _quiet(r)], f)
+                    json.dump([x for x, r in list(got.items()) if not gone or not (_quiet(r) or _claimed(r))], f)
                 if not gone:
                     remember(got)
             except Exception:

@@ -558,9 +558,13 @@ def tools(_: Nothing):
             **({"ghunt_signed_in": True, "ghunt_who": _ghunt_who(), "ghunt_out": _ghunt["out"]} if _bin("ghunt") and _ghunt_signed_in() else {"ghunt_signed_in": False})}
 
 
+_stops = [0]  # how often you stopped a scan
+
+
 @app.post("/stop")
 def stop(_: Nothing):
     """Ends the programs of a scan that are at work."""
+    _stops[0] += 1
     now = list(_scans)
     for p in now:
         _ended.add(p)
@@ -596,6 +600,7 @@ def _need(tool):
 
 @app.post("/sherlock")
 def sherlock(b: Tool):
+    """nobody: addresses that Sherlock found, but that are left out. any: those of them where the site says yes to every name."""
     import csv
     import tempfile
     exe = _need("sherlock")
@@ -609,9 +614,104 @@ def sherlock(b: Tool):
         if not f.is_file():
             raise HTTPException(502, "Sherlock did not finish." + (" " + log.strip().splitlines()[-1][:200] if log.strip() else ""))
         rows = list(csv.DictReader(f.open(encoding="utf-8", newline="")))
+        yes, anybody = [r.get("name", "") for r in rows if r.get("exists") == "Claimed"], set()
+        if yes:  # the same sites once more, for a name that nobody has: what says yes to that too says it to everybody
+            nobody = maigretlog.made_up()
+            try:
+                _run([exe, "--csv", "--print-all", "--no-color", "--timeout", "15", "-fo", "out", *[a for name in yes for a in ("--site", name)], "--", nobody], d, 120)
+                with (Path(d) / "out" / f"{nobody}.csv").open(encoding="utf-8", newline="") as f:
+                    anybody = {r.get("name", "") for r in csv.DictReader(f) if r.get("exists") == "Claimed"}
+            except (HTTPException, OSError) as e:  # then everything that was found counts, unless you stopped the scan
+                if getattr(e, "status_code", 0) == 409:
+                    raise
     found = {"Claimed": True, "Available": False}
     sites = [{"site": r.get("name", "")[:100], "url": r.get("url_user", "")[:500], "found": found.get(r.get("exists", ""))} for r in rows]
-    return {"checked": len(sites), "sites": [s for s in sites if s["found"] is not False and s["url"].startswith("http")]}
+    sites = [s for s in sites if s["found"] is not False and s["url"].startswith("http")]
+    real, false = _look_again([s for s in sites if s["site"] in anybody], b.username)
+    sites, none = _without_nobody([s for s in sites if s["site"] not in anybody])
+    return {"checked": len(rows), "sites": sites + real, "nobody": false + none, "any": false}
+
+
+# what the title or the heading of a page says when there is no account
+NOBODY = re.compile(r"^\W*(?:error\W*)?404\b|^\W*not found\W*$|\bno such (?:user|page|account|member)\b"
+                    r"|\b(?:page|user|profile|account|member|channel)\W+(?:(?:was|is|could|can|has)\W+)?not\W+(?:be\W+|been\W+)?(?:found|exist)"
+                    r"|\b(?:page|user|profile|account|member)\b.{0,40}\b(?:does not|doesn.?t|do not|don.?t) exist", re.I)
+PRIVATE = {"dribbble.com"}  # these also answer 404 for an account that is there, but not public
+_opened = {}  # {address: (when, does it show that there is no account)}: Sherlock and Maigret often find the same one
+
+
+def _heads(raw):
+    """The title and the first heading of a page, as text."""
+    import html
+    text = raw.decode("utf-8", "replace")
+    found = [re.search(rf"<{t}\b[^>]*>(.{{0,2000}}?)</{t}", text, re.S | re.I) for t in ("title", "h1")]
+    return [" ".join(html.unescape(re.sub(r"<[^>]*>", " ", m[1])).split()) if m else "" for m in found]
+
+
+def _nobody(url):
+    """Does the page say that there is no account? Not when it says nothing: a refusal, a robot check or no answer."""
+    was = _opened.get(url)
+    if was and time.time() - was[0] < 3600:
+        return was[1]
+    s, raw = _get(url)
+    if s in (404, 410):
+        no = (urlsplit(url).hostname or "").removeprefix("www.") not in PRIVATE
+    else:
+        no = any(NOBODY.search(h) for h in _heads(raw))
+    if len(_opened) > 5000:
+        _opened.clear()
+    _opened[url] = time.time(), no
+    return no
+
+
+def _differs(url, name):
+    """For a site that says yes to every name: is the page of this name clearly another one than that of a name that nobody has?"""
+    other = maigretlog.made_up()
+    twin = re.sub(re.escape(name), other, url, flags=re.I)
+    if twin == url:
+        return False
+    s, raw = _get(url)
+    if s != 200 or ROBOT.search(raw) or any(NOBODY.search(h) for h in _heads(raw)):
+        return False
+    s, blank = _get(twin)
+    if s in (404, 410):
+        return True
+    if s != 200 or ROBOT.search(blank):
+        return False
+    a, b = _heads(raw)[0], _heads(blank)[0]
+    # the title must name the account, as a page that changes by itself also has another title each time
+    return max(len(raw), len(blank)) > 1.5 * min(len(raw), len(blank)) or name.lower() in a.lower() and name.lower() not in b.lower() and re.sub(re.escape(name), "", a, flags=re.I) != re.sub(other, "", b, flags=re.I)
+
+
+def _look_again(sites, name, seconds=60):
+    """(those with an account after all, the addresses of the others), of what was found at sites that say yes to every name"""
+    stops, end = _stops[0], time.monotonic() + seconds
+
+    def look(s):
+        try:
+            return _stops[0] == stops and time.monotonic() < end and _differs(s["url"], name)
+        except Exception:  # one odd page must not stop the rest
+            return False
+    here = [contextvars.copy_context() for _ in sites]
+    with ThreadPoolExecutor(6) as pool:
+        yes = list(pool.map(lambda c, s: c.run(look, s), here, sites))
+    return [s for s, y in zip(sites, yes) if y], [s["url"] for s, y in zip(sites, yes) if not y]
+
+
+def _without_nobody(sites, seconds=150):
+    """(the sites, the addresses that were left out). It opens each found account as you would, and leaves out those whose page says that
+    there is none. What was not opened in time, or after you stopped the scan, stays."""
+    urls, stops, end = list(dict.fromkeys(s["url"] for s in sites if s["found"] is True)), _stops[0], time.monotonic() + seconds
+
+    def look(url):
+        try:
+            return _stops[0] == stops and time.monotonic() < end and _nobody(url)
+        except Exception:  # one odd page must not stop the rest
+            return False
+    here = [contextvars.copy_context() for _ in urls]
+    with ThreadPoolExecutor(6) as pool:
+        out = {u for u, no in zip(urls, pool.map(lambda c, u: c.run(look, u), here, urls)) if no}
+    return [s for s in sites if s["url"] not in out], sorted(out)
 
 
 def _short(v):
@@ -621,7 +721,7 @@ def _short(v):
 @app.post("/maigret")
 def maigret(b: Tool):
     """Never with --cloudflare-bypass or disabled sites: no getting around bot checks. gone: the internet went away before it was ready.
-    done: the sites that need not be searched again, for the run that goes on after this one."""
+    done: the sites that need not be searched again, for the run that goes on after this one. nobody, any: as for Sherlock."""
     import tempfile
     exe = _need("maigret")
     scope = ["-a"] if b.all else ["--top-sites", "500"]
@@ -640,6 +740,10 @@ def maigret(b: Tool):
         except (OSError, ValueError, KeyError, TypeError):
             away, gone = 0, False
         done = [] if b.all and not gone else sorted(maigretlog._read(Path(d) / "done.json"))
+        try:
+            anybody = [{"site": _short(n)[:100], "url": str(url)[:500], "found": True, "info": {}} for n, url in json.loads((Path(d) / "anybody.json").read_text(encoding="utf-8")).items()]
+        except (OSError, ValueError, AttributeError):
+            anybody = []
     watch.reached(ok=2)  # it looks for itself if the internet is there
     sites = []
     for name, r in data.items() if isinstance(data, dict) else []:
@@ -650,7 +754,11 @@ def maigret(b: Tool):
         info = {k: _short(v) for k, v in list(ids.items())[:12] if not k.startswith("_") and v not in (None, "")} if isinstance(ids, dict) else {}
         tags = [t[:30] for t in st.get("tags") or [] if isinstance(t, str)][:10] if isinstance(st.get("tags"), list) else []  # what type of site it is
         sites.append({"site": _short(name)[:100], "url": str(st.get("url") or r.get("url_user") or "")[:500], "found": True, "info": info, **({"tags": tags} if tags else {})})
-    return {"sites": [s for s in sites if s["url"].startswith("http")], "skipped": away, "gone": gone, "done": done}
+    sites, none = [s for s in sites if s["url"].startswith("http")], []
+    if not gone:
+        sites, none = _without_nobody(sites)
+    real, false = _look_again([x for x in anybody if x["url"].startswith("http")], b.username)
+    return {"sites": sites + real, "skipped": away, "gone": gone, "done": done, "nobody": false + none, "any": false}
 
 
 # ---------- newsletters

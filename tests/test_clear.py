@@ -1,4 +1,4 @@
-"""The Clear button of New Scan: the page is empty again, and what you said about findings is not lost."""
+"""The Clear button of Scan: the page is empty again, and what you said about findings is not lost."""
 import copy
 import time
 
