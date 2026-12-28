@@ -291,7 +291,7 @@ Passwords live in an optional **vault**, encrypted with its own password (scrypt
 Made with care by **[Muru Global](https://muru.global)**.
 
 - 🌐 Website — [muru.global](https://muru.global)
-- 📸 Instagram — [@papathought](https://instagram.com/papathought)
+- 📸 Follow yaboi on Instagram — [@papathought](https://instagram.com/papathought)
 - 🔑 2FAK security key — [store.muru.global/2fak](https://store.muru.global/2fak)
 
 The extra data brokers for Estonia, Latvia, Lithuania, Finland, Sweden, Germany and the United Kingdom come from **[f-ck_data_brokers](https://github.com/gary23w/f-ck_data_brokers)** (MIT licence, included in `private/brokers.json`). Only its list is used, none of its code runs here.
