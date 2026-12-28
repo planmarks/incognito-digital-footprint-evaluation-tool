@@ -12,7 +12,7 @@ import pytest
 
 from test_private import c  # noqa: F401
 
-from app import auth, check, claude, lan, notifier, service, win
+from app import address, auth, check, claude, lan, notifier, service, win
 from private import incognito as inc
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "system"))
@@ -220,7 +220,7 @@ def test_no_rights_through_a_link(tmp_path):
 
 def test_nothing_starts_when_a_wall_is_missing(monkeypatch):
     did = []
-    for name in ("halt", "program", "listed", "services", "seal", "folder", "key", "details", "firewall", "rights", "tools", "at_sign_in", "menu"):
+    for name in ("halt", "program", "listed", "services", "seal", "folder", "key", "details", "firewall", "rights", "tools", "at_sign_in", "nickname", "menu"):
         monkeypatch.setattr(windows, name, lambda *a, name=name, **k: did.append(name))
     monkeypatch.setattr(windows, "D", Path(os.devnull).parent / "x")
     monkeypatch.setattr(windows, "S", Path(os.devnull).parent / "x")
@@ -244,18 +244,45 @@ def test_nothing_starts_when_a_wall_is_missing(monkeypatch):
 def test_the_order_of_the_installation(monkeypatch, tmp_path, capsys):
     """The steps the window shows are those that are printed, and the walls are checked before your details and the downloads."""
     did = []
-    for name in ("halt", "program", "listed", "services", "seal", "folder", "key", "details", "firewall", "rights", "tools", "at_sign_in", "menu", "service", "run", "shell"):
+    for name in ("halt", "program", "listed", "services", "seal", "folder", "key", "details", "firewall", "rights", "tools", "at_sign_in", "nickname", "menu", "service", "run", "shell"):
         monkeypatch.setattr(windows, name, lambda *a, name=name, **k: did.append(name))
     monkeypatch.setattr(windows, "D", tmp_path / "D")
     monkeypatch.setattr(windows, "S", tmp_path / "S")
     monkeypatch.setattr(windows, "wait", lambda *a: True)
     monkeypatch.setattr(windows, "walls", lambda: did.append("walls") or [])
     windows.install("S-1-5-21-1-2-3-1001", {})
-    order = ["program", "listed", "services", "firewall", "walls", "details", "tools", "at_sign_in", "menu"]
+    order = ["program", "listed", "services", "firewall", "walls", "details", "tools", "at_sign_in", "nickname", "menu"]
     assert [x for x in did if x in order] == order
     steps = re.findall(r"^(\d)\. ", capsys.readouterr().out, re.M)
     shown = re.search(r"\$STEPS = @\{ install = (.+)", Path(windows.__file__).with_name("setup.ps1").read_text(encoding="utf-8"))[1].count("', '") + 1
     assert steps == ["2", "3", "4", "5", "6", "7"] and shown == 7
+
+
+def test_the_name_in_the_hosts_file(monkeypatch, tmp_path, capsys):
+    f = tmp_path / "hosts"
+    monkeypatch.setattr(windows, "HOSTS", f)
+    monkeypatch.setattr(windows, "handed_over", lambda: True)
+    line = b"127.0.0.91 incognito.local # Incognito\r\n"
+    for was in (b"", b"# caf\xe9 \xff\r\n1.2.3.4 a.b", b"1.2.3.4 a.b\r\n", b"# 127.0.0.1 incognito.local\r\n", b"1.2.3.4 my-incognito.local incognito.localhost\r\n"):
+        f.write_bytes(was)
+        windows.nickname()
+        with_it = f.read_bytes()
+        assert with_it.startswith(was) and with_it.endswith(b"\n" + line if was else line)
+        windows.nickname()
+        assert f.read_bytes() == with_it  # once
+        windows.nickname(False)
+        assert f.read_bytes().rstrip() == was.rstrip()  # all else stays, byte for byte
+    f.write_bytes(b"127.0.0.1 x incognito.local\r\n")  # you wrote it there yourself
+    windows.nickname()
+    windows.nickname(False)
+    assert f.read_bytes() == b"127.0.0.1 x incognito.local\r\n" and capsys.readouterr().out == ""
+    monkeypatch.setattr(windows, "handed_over", lambda: False)
+    windows.nickname()
+    assert "another program uses port 80" in capsys.readouterr().out
+    monkeypatch.setattr(windows, "HOSTS", tmp_path)  # it cannot be written
+    monkeypatch.setattr(Path, "is_file", lambda _: True)
+    windows.nickname()
+    assert "Note: The name incognito.local could not be set up" in capsys.readouterr().out  # and the installation goes on
 
 
 @only

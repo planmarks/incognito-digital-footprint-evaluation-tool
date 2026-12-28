@@ -105,6 +105,15 @@ def watch(every=3600):
         time.sleep(every)
 
 
+def nickname():
+    """http://incognito.local, while the page runs."""
+    from app import address
+    try:
+        address.serve()
+    except OSError:  # another program has port 80 and keeps it. The page is at http://localhost:8091 as ever
+        pass
+
+
 def server(name):
     import uvicorn
     program, port, _, _ = SERVICES[name]
@@ -157,6 +166,7 @@ def serve(name):
                 if s.started and not now["stop"] and not now["over"]:
                     say(RUNNING)
                     if name == "Incognito":
+                        threading.Thread(target=nickname, daemon=True).start()
                         watch()
             threading.Thread(target=started, daemon=True).start()
             if now["stop"]:

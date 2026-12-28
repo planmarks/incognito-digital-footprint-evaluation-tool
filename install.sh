@@ -2,7 +2,7 @@
 # Installs or updates Incognito on Ubuntu, Debian and Linux Mint. Safe to run again.
 #   sudo bash install.sh                   installs or updates
 #   sudo bash install.sh --from-local-ai   also copies your Incognito data from Local AI's My Space, once
-# It can stand next to Local AI on the same computer: it has its own users, folders, keys and ports (8091, 8092, 8095).
+# It can stand next to Local AI on the same computer: it has its own users, folders, keys and ports (8091, 8092, 8095, and 80 for the name incognito.local if it is free).
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 
@@ -105,7 +105,7 @@ install -d -o root -g root -m 0755 /etc/incognito-notify
 key /etc/incognito-notify/incognito.key
 chown "$PERSON:" /etc/incognito-notify/incognito.key
 chmod 0400 /etc/incognito-notify/incognito.key
-cp system/incognito.service system/incognito-check.service system/incognito-lan.service system/incognito-awake.service system/incognito-awake.path /etc/systemd/system/
+cp system/incognito.service system/incognito-check.service system/incognito-lan.service system/incognito-name.service system/incognito-awake.service system/incognito-awake.path /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable -q incognito incognito-check incognito-lan incognito-awake.path
 systemctl restart incognito incognito-check incognito-lan incognito-awake.path
@@ -123,6 +123,22 @@ for s in incognito:8091 incognito-check:8092 incognito-lan:8095; do
   done
   [ "$OK" ] || { echo "${s%:*} did not start. Send this output:"; journalctl -u "${s%:*}" -n 30 --no-pager; exit 1; }
 done
+
+# http://incognito.local on this computer, which hands over to the page. A program that has port 80 already keeps it
+if ! grep -qE '^[^#]*[[:space:]]incognito\.local([[:space:]#]|$)' /etc/hosts; then
+  { [ -z "$(tail -c1 /etc/hosts)" ] || echo >> /etc/hosts; echo "127.0.0.91 incognito.local # Incognito" >> /etc/hosts; } || true
+fi
+systemctl enable -q incognito-name || true
+systemctl restart incognito-name || true
+ADDRESS=http://localhost:8091
+for _ in $(seq 10); do
+  [ "$(curl -s -m 3 --noproxy '*' -o /dev/null -w '%{redirect_url}' http://incognito.local/)" = "$ADDRESS/" ] && ADDRESS="http://incognito.local or $ADDRESS" && break
+  sleep 0.5
+done
+if [ "$ADDRESS" = http://localhost:8091 ]; then
+  systemctl disable -q --now incognito-name || true
+  echo "   Note: http://incognito.local does not work here, most likely because another program uses port 80. Incognito opens at $ADDRESS"
+fi
 
 # a scan can take hours: can it keep the computer awake? Tried once, the way the page does it
 runuser -u incognito -- touch "$S/awake"
@@ -146,4 +162,4 @@ else
 fi
 
 echo
-echo "Done. Open http://localhost:8091 on this computer."
+echo "Done. Open $ADDRESS on this computer."

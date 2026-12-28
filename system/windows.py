@@ -9,6 +9,7 @@ The window reads what is printed here: "2. …" begins a step, "   Tool 3 of 7" 
 """
 import ctypes
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -27,6 +28,7 @@ from pathlib import Path
 SOURCE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SOURCE))
 sys.dont_write_bytecode = True
+from app import address  # noqa: E402
 from app.service import SERVICES, reaches  # noqa: E402
 
 D = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Incognito"
@@ -300,6 +302,42 @@ def at_sign_in(person, base):
       $null = New-Item -Force $k; $null = New-ItemProperty -Force $k -Name DisplayName -Value 'Incognito'""", person=person, pythonw=Path(base).with_name("pythonw.exe"), program=D / "app")
 
 
+HOSTS = SYS / "drivers/etc/hosts"
+OURS = f"{address.IP} {address.NAME} # Incognito"
+
+
+def nickname(on=True):
+    """The name incognito.local in the hosts file of this computer, or out of it. The installation goes on without it."""
+    try:
+        was = HOSTS.read_bytes() if HOSTS.is_file() else b""
+        now = was.decode("latin-1")  # every byte comes back as it was
+        if on and not re.search(rf"^[^#\r\n]*\s{re.escape(address.NAME)}(?=\s|#|$)", now, re.M):
+            now += ("\r\n" if now and not now.endswith("\n") else "") + OURS + "\r\n"
+        if not on:
+            now = re.sub(rf"^{re.escape(OURS)}[ \t]*(\r?\n|\Z)", "", now, flags=re.M)
+        if (new := now.encode("latin-1")) != was:
+            with open(HOSTS, "r+b" if HOSTS.is_file() else "wb") as f:  # in place: it keeps its rights
+                f.write(new)
+                f.truncate()
+    except OSError:
+        print(f"   Note: The name {address.NAME} could not be {'set up' if on else 'removed from the file ' + str(HOSTS)}. Another program may protect that file." + (f" Incognito opens at {address.PAGE}" if on else ""))
+        return
+    if on and not handed_over():
+        print(f"   Note: http://{address.NAME} does not work here, most likely because another program uses port 80. Incognito opens at {address.PAGE}")
+
+
+def handed_over():
+    """Does http://incognito.local lead to the page?"""
+    for _ in range(20):
+        try:
+            c = http.client.HTTPConnection(address.IP, 80, timeout=3)
+            c.request("GET", "/", headers={"Host": address.NAME})
+            return c.getresponse().getheader("Location") == address.PAGE
+        except (OSError, http.client.HTTPException):
+            time.sleep(0.5)
+    return False
+
+
 LINKS = Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "Microsoft/Windows/Start Menu/Programs"
 
 
@@ -468,6 +506,7 @@ def _install(person, said):
         if not wait(name, 4, 60):
             raise Stop(f"{name} did not start. Send this output:\n{last_words(name)}")
     at_sign_in(person, base)
+    nickname()
     menu(base)
     shell("Get-ScheduledTask -TaskPath '\\Incognito\\' | Start-ScheduledTask")
     print("Done.")
@@ -484,6 +523,7 @@ def uninstall(_, said):
       Get-ScheduledTask -TaskPath '\\Incognito\\' -ErrorAction SilentlyContinue | Unregister-ScheduledTask -Confirm:$false
       try { $t = New-Object -ComObject Schedule.Service; $t.Connect(); $t.GetFolder('\\').DeleteFolder('Incognito', 0) } catch { }
       Remove-Item -Recurse -ErrorAction SilentlyContinue 'HKLM:\\SOFTWARE\\Classes\\AppUserModelId\\Incognito', 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Incognito'; exit 0""")
+    nickname(False)
     for name in ("Incognito.url", "Incognito.lnk", "Shut down Incognito.lnk"):
         (LINKS / name).unlink(missing_ok=True)
     os.chdir(SYS)

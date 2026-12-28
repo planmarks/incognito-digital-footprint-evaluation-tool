@@ -101,7 +101,7 @@ It asks you to choose a password, sets everything up to run in the background, a
 
 **📖 [The guide for Windows](docs/windows-guide.md)** shows each step with pictures, and how to open, shut down, update and remove it.
 
-- **Open it:** *Incognito* in the Start menu.
+- **Open it:** *Incognito* in the Start menu, or **[http://incognito.local](http://incognito.local)** in your browser.
 - **Shut it down:** the power button at the top of Incognito, or *Shut down Incognito* in the Start menu.
 - **Update or remove it:** start *install-windows* again.
 
@@ -115,7 +115,7 @@ From inside the project folder:
 sudo bash install.sh
 ```
 
-Then open **[http://localhost:8091](http://localhost:8091)**. Run the same command again any time to update.
+Then open **[http://incognito.local](http://incognito.local)** or [http://localhost:8091](http://localhost:8091). Run the same command again any time to update.
 
 Already use **Local AI**? Copy your existing Incognito data across once with:
 
@@ -227,6 +227,7 @@ Web pages can contain text written to trick an AI. That is why it only suggests 
 | The page (`incognito`) | ❌ No | Yes — stored only on your computer |
 | Online helper (`incognito-check`) | ✅ Yes | Only what the check at hand needs. It saves no results; for the logs it remembers its newest requests until it restarts. It keeps GHunt's Google sign-in, if you set that up |
 | Home-network check (`incognito-lan`) | ❌ Local network only | No |
+| The name incognito.local (`incognito-name`, only on Linux; on Windows the page does it) | ❌ No | No. It only leads your browser to the page |
 
 The full install (Option B) enforces these walls. With `start.py` the parts are separate programs, but nothing stops them from reaching further.
 
@@ -261,6 +262,8 @@ Passwords live in an optional **vault**, encrypted with its own password (scrypt
 |---|---|
 | Restart it | **Windows:** *Shut down Incognito* in the Start menu, then *Incognito*<br>**Linux:** `sudo systemctl restart incognito incognito-check incognito-lan` |
 | Incognito says the helper for Claude is not running | **Windows:** *Shut down Incognito* in the Start menu, then *Incognito*<br>**Linux:** `systemctl --user restart incognito-claude` |
+| `incognito.local` does not open | Type it with `http://` in front; without it, some browsers search the web for it. Only the full install has this name, and only on the same computer. The address then changes to `localhost:8091`, which is the same page: browsers trust that name more. If another program uses port 80, use [http://localhost:8091](http://localhost:8091) |
+| Another program needs port 80 (Linux) | `sudo systemctl disable --now incognito-name`. Then use [http://localhost:8091](http://localhost:8091) |
 | See errors | **Settings → System**. If the page does not open:<br>**Windows**, in *Terminal (Admin)*: `Get-Content C:\ProgramData\Incognito\data\service.log -Tail 50`<br>**Linux:** `journalctl -u incognito -n 50` |
 | Forgot your password | **Keep your data:** delete one file, then run the installer again and choose a new one.<br>**Windows**, in *Terminal (Admin)*: `Remove-Item C:\ProgramData\Incognito\data\auth.json`<br>**Linux:** `sudo rm /var/lib/incognito/auth.json`<br>**Start over:** *Reset Incognito* on the sign-in page deletes everything it saved, also the password vault, and sets a new password. Still signed in? *Settings → About me → Wipe all data* does the same and keeps your password |
 | The home network check says nothing about your Wi-Fi (Windows) | Turn on *Settings → Privacy & security → Location*. Windows hides Wi-Fi names from programs without it |

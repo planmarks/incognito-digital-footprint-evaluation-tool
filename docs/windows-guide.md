@@ -61,6 +61,8 @@ You can delete the ZIP and the folder now. If you took over details from another
 
 Click **Start**, type **Incognito** and press Enter. It opens in your browser.
 
+Or type **http://incognito.local** in your browser. The address then changes to `localhost:8091`: that is the same page. This works only on the computer where Incognito is installed, and while it runs.
+
 To keep it at hand, right-click it there and choose **Pin to taskbar** or **Pin to Start**.
 
 Incognito starts together with Windows and runs quietly in the background, so closing the browser does not stop a scan.
