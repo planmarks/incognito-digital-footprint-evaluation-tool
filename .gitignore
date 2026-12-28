@@ -7,6 +7,8 @@ venv/
 .env
 # your own details and results, when started with start.py
 data/
+# the files of a release (tools/release.py)
+dist/
 *.mbox
 # drawings of the pages, which show real details
 Incognito - *.pdf

@@ -28,8 +28,8 @@ def say(text, ask=False, bad=False):
 
 def why(code):
     return {NO_RIGHT: "Only the person who installed Incognito, or an administrator, can turn it on or off.",
-            DISABLED: "The last installation did not finish. Run install-windows.cmd again.",
-            NOT_THERE: "Incognito is not installed completely. Run install-windows.cmd again."}.get(code, f"Windows said no (error {code}). Restart the computer and try again.")
+            DISABLED: "The last installation did not finish. Open Incognito-Setup.exe again.",
+            NOT_THERE: "Incognito is not installed completely. Open Incognito-Setup.exe again."}.get(code, f"Windows said no (error {code}). Restart the computer and try again.")
 
 
 def wait(done, seconds=45):

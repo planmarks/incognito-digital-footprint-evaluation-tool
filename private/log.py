@@ -19,6 +19,8 @@ from urllib.parse import unquote, urlsplit
 
 import httpx
 
+from app.version import VERSION
+
 from . import files
 
 LOGS = {"system": "System", "requests": "Requests"}
@@ -343,7 +345,7 @@ def export(what):
         rules = _hosts(rules)
     s, day = inc.load()["settings"], lambda t: datetime.fromtimestamp(t).astimezone().strftime("%Y-%m-%d %H:%M:%S")
     yes = lambda d: ", ".join(f"{k} {'yes' if v else 'no'}" for k, v in d.items()) or "not known"  # noqa: E731
-    head = [f"Incognito log: {LOGS[what]}", f"Made: {day(time.time())} {datetime.now().astimezone().strftime('%z')}", f"System: {platform.platform()}, Python {sys.version.split()[0]}",
+    head = [f"Incognito log: {LOGS[what]}", f"Version: {VERSION}", f"Made: {day(time.time())} {datetime.now().astimezone().strftime('%z')}", f"System: {platform.platform()}, Python {sys.version.split()[0]}",
             "Running: " + yes({x["name"]: x["on"] for x in services(up)}), "Installed: " + yes(programs()), "Switched on: " + yes(s["tools"]),
             "Own keys: " + yes({"Have I Been Pwned": bool(s.get("hibp_key")), **{inc.ENGINES[k]: bool(s["search_keys"].get(k)) for k in inc.PAID}}),
             f"Lines: {len(got)}, of the last {DAYS} days. Names, emails, phone numbers and usernames from Settings were replaced.", ""]

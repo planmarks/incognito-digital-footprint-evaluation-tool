@@ -39,7 +39,8 @@ echo "3. Installing the program"
 D=/opt/incognito
 install -d -m 0755 "$D"
 rm -rf "${D:?}/app" "${D:?}/private"
-cp -r app private requirements.txt "$D/"
+cp -r app private requirements.txt LICENSE "$D/"
+install -m 0755 uninstall.sh "$D/uninstall.sh"
 [ -x "$D/venv/bin/pip" ] || python3 -m venv "$D/venv"
 "$D/venv/bin/pip" install -q --disable-pip-version-check -r "$D/requirements.txt"
 # free OSINT programs, each in its own folder so their parts do not clash

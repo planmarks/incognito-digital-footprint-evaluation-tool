@@ -300,7 +300,7 @@ def test_other_firewalls_and_the_list_of_programs(monkeypatch):
         assert got["Unfinished"] == "1" and "not finished" in got["DisplayName"] and got["UninstallString"].endswith('install-windows.cmd" uninstall')
         windows.listed()
         got = values()
-        assert got["DisplayName"] == "Incognito" and "Unfinished" not in got
+        assert got["DisplayName"] == "Incognito" and got["DisplayVersion"] == windows.VERSION and "Unfinished" not in got
         windows.listed(half=True)  # an update that breaks off is still an installed program
         assert values() == got
     finally:

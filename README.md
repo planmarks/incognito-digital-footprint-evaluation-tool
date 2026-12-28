@@ -51,11 +51,60 @@ You review each result and mark it **Correct**, **False** or **Removed**. What y
 
 ## Getting started
 
-New to GitHub? No problem. There are two ways to run Incognito.
+New to GitHub? No problem. The installation asks you to choose a password, runs Incognito in the background, also after a restart, and walls its parts off from each other.
 
-### Option A — Try it on any computer (Windows, macOS, Linux)
+### Windows 10 and 11
 
-This is the quickest way to look around. You'll need **[Python 3.10 or newer](https://www.python.org/downloads/)** installed.
+**1.** Open the **[download page](https://github.com/planmarks/incognito-digital-footprint-evaluation-tool/releases)** and click **Incognito-Setup.exe** under the newest version.
+
+**2.** Open the file. If Windows says that it protected your PC, click *More info* → *Run anyway*. When it asks to allow changes, choose *Yes*.
+
+**3.** Follow the window: choose a password, wait a few minutes, press **Open Incognito**.
+
+<img src="docs/windows-1-welcome.png" width="410" alt="The Windows installer: Welcome"> <img src="docs/windows-4-ready.png" width="410" alt="The Windows installer: Incognito is ready">
+
+**📖 [The guide for Windows](docs/windows-guide.md)** shows each step with pictures, and how to open, shut down, update and remove it.
+
+- **Open it:** *Incognito* in the Start menu, or **[http://incognito.local](http://incognito.local)** in your browser.
+- **Shut it down:** the power button at the top of Incognito, or *Shut down Incognito* in the Start menu.
+- **Update it:** download and open the newest *Incognito-Setup.exe*.
+- **Remove it:** Windows' *Settings → Apps → Installed apps*.
+
+It uses the firewall that is built into Windows. If another program takes its place, often an antivirus with a firewall of its own, turn off the firewall in that program; its virus protection can stay on. The installer warns you, checks whether the walls hold, and leaves Incognito off if they don't. While it runs, Incognito tries once an hour whether the page can reach the internet, and tells you if it suddenly can.
+
+### Ubuntu, Debian or Linux Mint
+
+Open the terminal, paste this line and press Enter:
+
+```bash
+sudo apt install -y curl && curl -fsSL https://raw.githubusercontent.com/planmarks/incognito-digital-footprint-evaluation-tool/main/get.sh | bash
+```
+
+It asks for the password of your computer, and then for a new password for Incognito. Both stay invisible while you type. After some minutes, open **[http://incognito.local](http://incognito.local)** or [http://localhost:8091](http://localhost:8091).
+
+- **Update it:** paste the same line again.
+- **Remove it:** `sudo bash /opt/incognito/uninstall.sh`. It asks whether your details go too.
+
+<details>
+<summary>From the code, or with your data from Local AI</summary>
+
+Inside the project folder, this installs or updates Incognito:
+
+```bash
+sudo bash install.sh
+```
+
+Already use **Local AI**? Copy your existing Incognito data across once with:
+
+```bash
+sudo bash install.sh --from-local-ai
+```
+
+</details>
+
+### Try it without installing (Windows, macOS, Linux)
+
+For a Mac, or to look around first. You'll need **[Python 3.10 or newer](https://www.python.org/downloads/)** installed.
 
 **1. Get the code.** Click the green **Code** button at the top of this page → **Download ZIP**, then unzip it. (Or, if you have Git: `git clone https://github.com/planmarks/incognito-digital-footprint-evaluation-tool.git`.)
 
@@ -83,45 +132,7 @@ venv/bin/python start.py
 
 **4. Open [http://localhost:8091](http://localhost:8091)** in your browser and choose a password. That's it.
 
-Your data is saved in a `data` folder here (Git ignores it). This mode is great for trying Incognito, but the deep-scan tools, the home-network check and the walls between the parts of the app aren't included — for the full experience on Windows or Linux, use Option B.
-
-### Option B — Full install (Windows and Linux, all features)
-
-It asks you to choose a password, sets everything up to run in the background, also after a restart, and walls the parts off from each other.
-
-#### Windows 10 and 11
-
-**1.** Click the green **Code** button at the top of this page → **Download ZIP**. Right-click the file and choose **Extract All**.
-
-**2.** Double-click **install-windows** in the new folder. If Windows says that it protected your PC, click *More info* → *Run anyway*. When it asks to allow changes, choose *Yes*.
-
-**3.** Follow the window: choose a password, wait a few minutes, press **Open Incognito**.
-
-<img src="docs/windows-1-welcome.png" width="410" alt="The Windows installer: Welcome"> <img src="docs/windows-4-ready.png" width="410" alt="The Windows installer: Incognito is ready">
-
-**📖 [The guide for Windows](docs/windows-guide.md)** shows each step with pictures, and how to open, shut down, update and remove it.
-
-- **Open it:** *Incognito* in the Start menu, or **[http://incognito.local](http://incognito.local)** in your browser.
-- **Shut it down:** the power button at the top of Incognito, or *Shut down Incognito* in the Start menu.
-- **Update or remove it:** start *install-windows* again.
-
-It uses the firewall that is built into Windows. If another program takes its place, often an antivirus with a firewall of its own, turn off the firewall in that program; its virus protection can stay on. The installer warns you, checks whether the walls hold, and leaves Incognito off if they don't. While it runs, Incognito tries once an hour whether the page can reach the internet, and tells you if it suddenly can.
-
-#### Ubuntu, Debian or Linux Mint
-
-From inside the project folder:
-
-```bash
-sudo bash install.sh
-```
-
-Then open **[http://incognito.local](http://incognito.local)** or [http://localhost:8091](http://localhost:8091). Run the same command again any time to update.
-
-Already use **Local AI**? Copy your existing Incognito data across once with:
-
-```bash
-sudo bash install.sh --from-local-ai
-```
+Your data is saved in a `data` folder here (Git ignores it). This mode is great for trying Incognito, but the deep-scan tools, the home-network check and the walls between the parts of the app aren't included — for the full experience on Windows or Linux, install it as shown above.
 
 #### GHunt sign-in (optional)
 
@@ -229,7 +240,7 @@ Web pages can contain text written to trick an AI. That is why it only suggests 
 | Home-network check (`incognito-lan`) | ❌ Local network only | No |
 | The name incognito.local (`incognito-name`, only on Linux; on Windows the page does it) | ❌ No | No. It only leads your browser to the page |
 
-The full install (Option B) enforces these walls. With `start.py` the parts are separate programs, but nothing stops them from reaching further.
+The full install enforces these walls. With `start.py` the parts are separate programs, but nothing stops them from reaching further.
 
 #### What is sent, and to whom
 
@@ -305,3 +316,5 @@ Run the tests with:
 pip install -r requirements.txt pytest
 python -m pytest tests
 ```
+
+**Make a release:** set the number in `app/version.py`, change `docs/release-notes.md`, commit, and push a tag with the same number, such as `v0.9.0`. GitHub then tests it, makes the files, installs them on clean computers and writes a draft. Publish it on the *Releases* page once all of that is green. *Actions → Release → Run workflow* does the same without a release.

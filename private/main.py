@@ -12,6 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
 from app import auth
+from app.version import VERSION
 
 from . import business as biz
 from . import assistant, claude, files, household, incognito, log, notify, reset, scanlog, vault
@@ -260,7 +261,7 @@ def power_off(_: Nothing):
         raise HTTPException(404, "Not here")
     from app import win
     if any([win.stop(name) for name in ("IncognitoCheck", "IncognitoLan")]):
-        raise files.Bad("Windows did not allow it. Run install-windows.cmd again, or use “Shut down Incognito” in the Start menu.")
+        raise files.Bad("Windows did not allow it. Open Incognito-Setup.exe again, or use “Shut down Incognito” in the Start menu.")
     log.add("start", "You turned Incognito off")
     threading.Timer(0.7, win.stop, ["Incognito"]).start()  # after this answer has arrived
     return {"ok": True}
@@ -385,7 +386,7 @@ class Which(BaseModel):
 @app.get("/api/log/{what}")
 def log_rows(what: Literal["system", "requests"], problems: bool = False, find: str = "", most: int = 200):
     up = log.flush(collect=True)
-    more = {"services": log.services(up), "programs": log.programs()} if what == "system" else {}
+    more = {"version": VERSION, "services": log.services(up), "programs": log.programs()} if what == "system" else {}
     return {**log.rows(what, problems, find[:100], min(max(most, 1), 5000)), "days": log.DAYS, **more}
 
 

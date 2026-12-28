@@ -44,8 +44,10 @@ async function lgsLoad(what) {
   const box = lgsBox(what), s = lgs[what]; if (!box) return;
   const turn = s.turn = (s.turn || 0) + 1, sum = box.querySelector(".lgs-sum");
   let d;
+  s.busy = true;
   try { d = await get("/api/log/" + what, { problems: s.problems, find: s.find, most: s.most }); }
   catch (e) { sum.className = "error lgs-sum"; sum.textContent = e.message; box.querySelector(".lgs-rows > .wait")?.remove(); return; }
+  finally { if (turn === s.turn) s.busy = false; }
   if (turn !== s.turn || !box.isConnected) return;  // a newer search is on its way
   sum.className = "hint lgs-sum";
   sum.textContent = d.total ? `${incNum(d.total)} ${d.total === 1 ? "line" : "lines"} from the last ${d.days} days, ${incNum(d.problems)} with a problem.` + (d.found < d.total ? ` ${incNum(d.found)} fit.` : "") : LGS[what].none;
@@ -62,7 +64,7 @@ function lgsNow(box, d) {  // which programs run and which are there
   const a = el("div"), b = el("div"), have = Object.entries(d.programs);
   a.append(...d.services.map((x) => line(x.name, x.on, x.since ? `running since ${lgsTime(x.since)}` : "running", "not running")));
   if (have.length) b.append(...have.map(([n, on]) => line(n, on, "installed", "not installed")));
-  box.replaceChildren(a, b);
+  box.replaceChildren(el("p", "Incognito " + d.version, "hint"), a, b);
 }
 function lgsRow(what, x) {
   const row = el("div", undefined, "lgs-row" + (x.bad ? " bad" : "")), main = el("div");
@@ -75,4 +77,4 @@ function lgsRow(what, x) {
   row.append(main);
   return row;
 }
-setInterval(() => { if (tab === "settings" && lgs[setShown] && !document.hidden) lgsLoad(setShown); }, 5000);  // new lines appear by themselves while you look
+setInterval(() => { if (tab === "settings" && lgs[setShown] && !lgs[setShown].busy && !document.hidden) lgsLoad(setShown); }, 5000);  // new lines appear by themselves while you look. A slow answer is waited for: it is slow when the helper is off

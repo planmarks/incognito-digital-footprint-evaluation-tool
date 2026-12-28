@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from test_private import c, empty  # noqa: F401
 
 from app import check, netguard, watch
+from app.version import VERSION
 from private import files, log
 from private import incognito as inc
 
@@ -142,6 +143,7 @@ def test_log_pages(c, fresh, helper, web):  # noqa: F811
     watch.web(time.time(), method="GET", url="https://b.example/", status=0, type="", size=0, error="TimeoutError: ")
     s = c.get("/api/log/system").json()
     assert [x["text"] for x in s["rows"]] == ["Something broke", "Quick Scan started"] and (s["total"], s["problems"]) == (2, 1)
+    assert s["version"] == VERSION and f"Version: {VERSION}\n" in c.get("/api/log/system/export").json()["text"]
     assert [x["on"] for x in s["services"]] == [True, True, False] and s["programs"]["Sherlock"] is False
     r = c.get("/api/log/requests").json()
     assert (r["total"], r["problems"]) == (3, 1)  # that there is no such page is an answer

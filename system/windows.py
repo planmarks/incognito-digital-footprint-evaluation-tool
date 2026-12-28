@@ -30,6 +30,7 @@ sys.path.insert(0, str(SOURCE))
 sys.dont_write_bytecode = True
 from app import address  # noqa: E402
 from app.service import SERVICES, reaches  # noqa: E402
+from app.version import VERSION  # noqa: E402
 
 D = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Incognito"
 S = Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "Incognito"
@@ -171,7 +172,7 @@ def program(d, base):
         if (d / name).exists():
             raise Stop(f"{d / name} is in use. Restart the computer and try again.")
         shutil.copytree(SOURCE / name, d / name, ignore=shutil.ignore_patterns("__pycache__"))
-    for name in ("requirements.txt", "install-windows.cmd"):
+    for name in ("requirements.txt", "install-windows.cmd", "LICENSE"):
         shutil.copyfile(SOURCE / name, d / name)
     if not python_of(d / "venv").is_file():
         uv("venv", "--clear", "--python", base, d / "venv")
@@ -362,10 +363,10 @@ def listed(half=False):
     shell("""$k = $env:LIST
       if ($env:HALF) { if (Test-Path $k) { exit 0 } }
       $null = New-Item -Force $k  # empties it too
-      foreach ($x in @{ DisplayName = 'Incognito'; Publisher = 'Muru Global'; DisplayIcon = $env:PROGRAM + '\\system\\incognito.ico'; InstallLocation = $env:PROGRAM; UninstallString = '"' + $env:PROGRAM + '\\install-windows.cmd" uninstall' }.GetEnumerator()) { $null = New-ItemProperty -Force $k -Name $x.Key -Value $x.Value }
+      foreach ($x in @{ DisplayName = 'Incognito'; DisplayVersion = $env:VERSION; Publisher = 'Muru Global'; DisplayIcon = $env:PROGRAM + '\\system\\incognito.ico'; InstallLocation = $env:PROGRAM; UninstallString = '"' + $env:PROGRAM + '\\install-windows.cmd" uninstall' }.GetEnumerator()) { $null = New-ItemProperty -Force $k -Name $x.Key -Value $x.Value }
       foreach ($x in 'NoModify', 'NoRepair') { $null = New-ItemProperty -Force $k -Name $x -Value 1 -PropertyType DWord }
       if ($env:HALF) { $null = New-ItemProperty -Force $k -Name DisplayName -Value 'Incognito (installation not finished)'; $null = New-ItemProperty -Force $k -Name Unfinished -Value 1 -PropertyType DWord }""",
-          program=D, list=LIST, half="1" if half else "")
+          program=D, list=LIST, version=VERSION, half="1" if half else "")
 
 
 def walls():

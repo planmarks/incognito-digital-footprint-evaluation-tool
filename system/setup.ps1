@@ -15,7 +15,7 @@ if (-not $admin -and -not $trial) {
     Start-Process -Verb RunAs -WindowStyle Hidden -FilePath $powershell -ArgumentList "-NoProfile -STA -ExecutionPolicy Bypass -File `"$PSCommandPath`" $What $Person"
     exit 0
   } catch {
-    Write-Host "`n  Nothing was changed. Incognito needs your Yes once, to set up its services and the walls around your details.`n  Double-click install-windows to try again.`n"
+    Write-Host "`n  Nothing was changed. Incognito needs your Yes once, to set up its services and the walls around your details.`n  Open the installer again to try again.`n"
     exit 1
   }
 }
@@ -25,6 +25,7 @@ $D = Join-Path $env:ProgramFiles 'Incognito'
 $S = Join-Path $env:ProgramData 'Incognito'
 $source = Split-Path $PSScriptRoot
 $PAGE = 'http://localhost:8091/'
+$VERSION = [regex]::Match([IO.File]::ReadAllText((Join-Path $source 'app\version.py')), 'VERSION = "([\d.]+)"').Groups[1].Value
 
 [xml]$xaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Incognito" Width="660" Height="560"
@@ -96,7 +97,7 @@ $PAGE = 'http://localhost:8091/'
         <TextBlock Margin="0,0,0,10"><Run FontWeight="SemiBold">Open it:</Run> click Start, type Incognito and press Enter.</TextBlock>
         <TextBlock Margin="0,0,0,10"><Run FontWeight="SemiBold">First time:</Run> write your name and email in Settings, then press New Scan.</TextBlock>
         <TextBlock Margin="0,0,0,10"><Run FontWeight="SemiBold">Shut it down:</Run> press the power button at the top of Incognito, or choose &#8220;Shut down Incognito&#8221; in the Start menu.</TextBlock>
-        <TextBlock Margin="0,0,0,10"><Run FontWeight="SemiBold">Update or remove it:</Run> start install-windows again.</TextBlock>
+        <TextBlock Margin="0,0,0,10"><Run FontWeight="SemiBold">Update or remove it:</Run> open Incognito-Setup again.</TextBlock>
       </StackPanel>
       <TextBox x:Name="Notes" Margin="0,14,0,0" Visibility="Collapsed" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="190" VerticalScrollBarVisibility="Auto" Background="#1C1C1C" Foreground="#D8D8D8" BorderBrush="#4A4A4A" Padding="10" FontSize="13"/>
     </StackPanel></ScrollViewer>
@@ -146,7 +147,7 @@ function Show($page) {
     'Welcome' {
       Warn
       if (There) {
-        $ui.WelcomeHead.Text = 'Update Incognito'; $ui.WelcomeText.Text = 'Incognito is already on this computer. Update brings it to the version in this folder. Your password, details and results stay.'
+        $ui.WelcomeHead.Text = 'Update Incognito'; $ui.WelcomeText.Text = "Incognito is already on this computer. Update brings it to version $VERSION. Your password, details and results stay."
         if (Forgot) { $ui.WelcomeText.Text = 'Your details are still here, but there is no password. Choose a new one on the next page.' }
         $ui.WelcomeSteps.Visibility = 'Collapsed'; $ui.WelcomeSoft.Text = 'It takes a few minutes and needs the internet. A scan that is running is cut off.'
         $ui.Next.Content = if (Forgot) { 'Next' } else { 'Update' }; $ui.Left.Content = [string]'Remove' + [char]0x2026

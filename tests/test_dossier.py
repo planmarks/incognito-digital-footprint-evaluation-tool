@@ -249,7 +249,7 @@ def test_removed(full):
     r = get()
     assert (r["summary"]["accounts"], r["summary"]["pages"]) == (before["summary"]["accounts"] - 1, before["summary"]["pages"] - 1)
     assert not {hub, page} & ({n["id"] for n in r["dossier"]["nodes"]} | {f["key"] for f in r["report"]["findings"]})
-    assert [(x["title"], x["url"]) for x in r["report"]["removed"]] == [("GitHub", "https://github.com/kimo"), ("News", "https://news.ee/1")]
+    assert sorted((x["title"], x["url"]) for x in r["report"]["removed"]) == [("GitHub", "https://github.com/kimo"), ("News", "https://news.ee/1")]
     assert full.post("/api/incognito/report", json={"what": "details"}).content[:4] == b"%PDF"
     site = {"items": [{"username": "kimo", "sites": [{"site": "GitHub", "url": "https://github.com/kimo", "found": True, "by": ["Sherlock"]}]}]}  # a real tool confirmed it, not just the built-in check
     read = lambda **k: {"items": [{"query": "x", "results": [{"url": "https://news.ee/1", "title": "News", "on": "yes", **k}]}]}  # noqa: E731
