@@ -324,7 +324,7 @@ def mark(keys, value):
             d["marks"].pop(k, None)
             d["back"].pop(k, None)
             if value != "me":
-                d["state"].pop(k, None)  # active/old only makes sense while it is marked correct
+                d["state"].pop(key, None)  # active/old only makes sense while it is marked correct
             was = d["removed"].pop(k, None)
             letters.marked(d, key, (what.get(key) or was or {}).get("url") or (k if key != k else ""), value == "gone")
             if value:
@@ -339,15 +339,15 @@ def mark(keys, value):
 
 
 def life(keys, value):
-    """An account you marked correct: whether it is still reachable ("active"), is gone/locked ("old") or neither ("")."""
+    """An account or a page you marked correct: whether it is still reachable ("active"), is gone, locked or out of date ("old") or neither ("")."""
     if value not in ("", "active", "old"):
         raise files.Bad("Choose active or old.")
-    if any(not k.startswith("account/") for k in keys):
-        raise files.Bad("Only an account can be active or old.")
+    if any(not k.startswith(("account/", "page/")) for k in keys):
+        raise files.Bad("Only an account or a page can be active or old.")
     with files._lock:
         d = inc.load()
         for key in keys:
-            if value and d["marks"].get(key) == "me":  # only an account you said is correct
+            if value and d["marks"].get(key.removeprefix("page/")) == "me":  # only what you said is correct
                 d["state"][key] = value
             else:
                 d["state"].pop(key, None)
@@ -561,17 +561,15 @@ def _short(t, n):
     return t if len(t) <= n else t[:n - 1].rstrip() + "…"
 
 
-PAPERS = {"all": "Digital footprint", "details": "Details", "todo": "To do", "advice": "Recommendations"}  # what can be made as a PDF
+PAPERS = {"details": "Details", "todo": "To do", "advice": "Recommendations"}  # what can be made as a PDF
 
 
-def make(d, what="all", advice=()):
-    """The report, or one part of it, as an A4 PDF for printing: what to do has a box to tick, and addresses are written out as well as linked.
+def make(d, what="details", advice=()):
+    """One part of the report as an A4 PDF for printing: what to do has a box to tick, and addresses are written out as well as linked.
     advice: the Recommendations as the page shows them, [{name, items: [{q, a, do}]}]."""
     from . import summary
     t = inc.targets()
-    g = graph(d, t)
-    r, groups, steps = summary.of(d, t, g)
-    whole = what == "all"
+    r, groups, steps = summary.of(d, t)
     p = pdf.Doc(format="A4")
     p.words, p.number = {"page": "Page"}, f"{PAPERS[what]}: {r['name']}"
     pdf.fonts(p)
@@ -618,7 +616,7 @@ def make(d, what="all", advice=()):
     if r["photo"]:
         p.image(io.BytesIO(base64.b64decode(r["photo"].split(",", 1)[1])), x=left + width - 28, y=18, w=28, h=28, keep_aspect_ratio=True)
         side = 34
-    text("Digital footprint report" + ("" if whole else ": " + PAPERS[what].lower()), "", 11, color=(110, 110, 110), w=width - side)
+    text("Digital footprint report: " + PAPERS[what].lower(), "", 11, color=(110, 110, 110), w=width - side)
     text(r["name"] or "No name", "B", 22, w=width - side, gap=1)
     born = "/".join(reversed(r["born"].split("-"))) if r["born"] else ""
     text("   ".join(x for x in (f"Born {born}" if born else "", r["nationality"], f"Report made {_day(r['time'])}",
@@ -649,7 +647,7 @@ def make(d, what="all", advice=()):
     text(f"{len(r['findings'])} confirmed findings: " + (", ".join(f"{n} {KINDS[k][0].lower() + KINDS[k][1:] if n > 1 else ONE[k]}" for k, n in count.items() if n) or "none") + ("" if what == "details" else f". {n} {'thing' if n == 1 else 'things'} to do."), "B", 10.5)
     text("Only findings marked as correct are in this report." + (f" {r['unmarked']} more are not looked at yet." if r["unmarked"] else ""), "", 9, color=(110, 110, 110))
 
-    if whole or what == "details":
+    if what == "details":
         head("Details")
         for x in groups:
             if not x["rows"] or x["key"] in ("exposed", "where"):  # these two have a part of their own below
@@ -665,7 +663,7 @@ def make(d, what="all", advice=()):
                 text(say or "–", "", 9.5, x=left + 68, color=(90, 90, 90))
                 y = max(y, low)
             y += 3
-    if what != "details" and (steps or what == "todo"):
+    if what == "todo":
         head("What to do")
         if not steps:
             text("Nothing to do right now.", "", 10)
@@ -685,7 +683,6 @@ def make(d, what="all", advice=()):
                 if url:
                     text(url, "", 8.5, x=left + 8, color=(17, 85, 204), link=url)
             y += 3
-    if what == "todo":
         return finish()
 
     if r["exposed"]:
@@ -701,76 +698,6 @@ def make(d, what="all", advice=()):
             text(f"{k['name']} ({len(k['platforms'])})", "B", 10)
             text(", ".join(x["name"] for x in k["platforms"][:60]) + (f" and {len(k['platforms']) - 60} more" if len(k["platforms"]) > 60 else ""), "", 9.5, gap=1.5)
 
-    if not whole:
-        return finish()
-    home = household.load() if not inc._person.get() else {"scan": None, "devices": []}
-    if home["scan"] or home["devices"]:
-        head("Home network and devices")
-    if home["scan"]:
-        near, w = household.rows(home), home["scan"].get("wifi") or {}
-        text(f"{len(near)} devices on the network on {_day(home['scan']['time'])}" + (f", Wi-Fi {w['name']} ({w['security'] or 'no password'})" if w.get("name") else ""), "B", 10, gap=0.5)
-        for x in near[:80]:
-            text(_short(x["label"], 70) + ("" if x["known"] or x["router"] else "  (not confirmed)"), "", 10, x=left + 4)
-            text(_short("  ".join(s for s in (x["ip"], x["mac"], "open: " + ", ".join(f"{o['name']} ({o['port']})" for o in x["doors"]) if x["doors"] else "") if s), 220), "", 8.5, x=left + 4, color=(110, 110, 110), gap=0.7)
-    if home["devices"]:
-        y += 1.5
-        text(f"Smart home devices ({len(home['devices'])})", "B", 10, gap=0.5)
-        for x in home["devices"]:
-            f = home["flaws"].get(x["id"])
-            hot = sum(1 for i in f["items"] if i["attacked"]) if f else 0
-            say = "not checked for flaws" if not f else f"no known flaws listed on {_day(f['time'])}" if not f["items"] else f"known flaws: {len(f['items'])}" + (f", used in attacks: {hot}" if hot else "")
-            text(_short(f"{x['name']}: {say}", 160), "", 10, x=left + 4)
-
-    names = {n["id"]: _short(n["title"], 60) + {"leak": " (leak)", "account": " (account)", "password": " (password)"}.get(n["kind"], "") for n in g["nodes"]}
-    good = {f["key"]: f for f in r["findings"]}
-    ids = [n for n in g["nodes"] if n["kind"] in ("name", "email", "user", "phone", "domain", "plate")]
-    rows = [(i, [good[e["b"]] for e in g["edges"] if e["a"] == i["id"] and e["b"] in good and "maybe" not in e["why"]]) for i in ids]
-    if any(fs for _, fs in rows):
-        head("What each detail leads to")
-        for i, fs in rows:
-            if fs:
-                text(i["title"], "B", 10)
-                for k, label in KINDS.items():
-                    some = [f["host"] if k == "page" and f["host"] else f["title"] for f in fs if f["kind"] == k]
-                    some = list(dict.fromkeys(some))
-                    if some:
-                        text(f"{label}: {', '.join(some[:25])}" + (f" and {len(some) - 25} more" if len(some) > 25 else ""), "", 9.5, x=left + 4)
-                y += 1.5
-    sure = {"me", *(i["id"] for i in ids), *good}
-    ties = [e for e in g["edges"] if e["why"] and e["a"] in sure and e["b"] in sure]
-    if ties:
-        head("Connections")
-        for e in ties[:60]:
-            text(f"{names[e['a']]}  –  {names[e['b']]}: {e['why']}", "", 9.5)
-
-    if r["findings"]:
-        head("All confirmed findings")
-    for k, label in KINDS.items():
-        rows = [f for f in r["findings"] if f["kind"] == k]
-        if rows:
-            room(16)
-            text(f"{label} ({len(rows)})", "B", 11, gap=0.5)
-        for f in rows:
-            room(14)
-            when = "/".join(reversed(f["date"].split("-"))) if re.fullmatch(r"\d{4}-\d\d-\d\d", f.get("date", "")) else f.get("date", "")
-            text(_short(f["title"], 160) + (f"  ({when})" if when else ""), "", 10, x=left + 4)
-            if f["sub"]:
-                text(_short(f["sub"], 220), "", 8.5, x=left + 4, color=(110, 110, 110))
-            if f["url"]:
-                text(_short(f["url"], 110), "", 8.5, x=left + 4, color=(17, 85, 204), link=f["url"])
-            y += 1
-        y += 1.5
-    if r["removed"]:
-        head(f"Removed ({len(r['removed'])})")
-        for x in r["removed"][:150]:
-            text(_short(x["title"], 140) + f"  ({_day(x['time'])})", "", 10, x=left + 4)
-            if x["url"]:
-                text(_short(x["url"], 110), "", 8.5, x=left + 4, color=(110, 110, 110), gap=0.7)
-    waits, _ = summary.requests(letters.brokers(), letters.asks())
-    if waits:
-        head(f"Removal requests waiting for an answer ({len(waits)})")
-        for b in waits:
-            text(_short(b["name"], 120) + (f"  (answer due {_day(b['due'])})" if b["due"] else ""), "", 10, x=left + 4)
     return finish()
 
 

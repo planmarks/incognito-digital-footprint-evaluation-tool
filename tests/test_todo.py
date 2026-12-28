@@ -104,6 +104,20 @@ def test_old_accounts(full):  # noqa: F811
     assert s["old"]["rows"][0][1] == ["Gravatar"] and "requests" in s  # one is on its way
 
 
+def test_old_pages(full):  # noqa: F811
+    page = "page/https://news.ee/1"
+    say(full, [page, GIT])
+    assert steps(full) == {}
+    full.post("/api/incognito/state", json={"keys": [page], "value": "old"})
+    s = steps(full)["old"]
+    assert s["title"] == "Have 1 old page deleted" and s["rows"] == [["Old pages", ["News"], ""]] and s["n"] == 1
+    full.post("/api/incognito/state", json={"keys": [GIT], "value": "old"})
+    s = steps(full)["old"]
+    assert s["title"] == "Have 1 old account and 1 old page deleted" and [r[0] for r in s["rows"]] == ["Old accounts", "Old pages"]
+    full.post("/api/incognito/letter/sent", json={"name": "News", "found": "https://news.ee/1", "kind": "erase", "about": page})
+    assert steps(full)["old"]["title"] == "Have 1 old account deleted"
+
+
 def test_everyone_has_their_own(full):  # noqa: F811
     say(full, ["leak/Shop"])
     who = full.post("/api/incognito/family", json=ANNA).json()

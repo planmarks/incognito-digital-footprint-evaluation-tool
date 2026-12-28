@@ -83,16 +83,38 @@ def test_false_ones_can_be_brought_back(full):  # noqa: F811
 
 
 @pytest.mark.parametrize(("what", "there", "gone"), [("details", ("Provided data", "What others can find out", "Privacy Score"), ("What to do", "Use long")), ("todo", ("What to do", "Change the password of your mailboxes", "https://mail.google.com/", "From your vault: mail"), ("Provided data", "GitHub")),
-                                                     ("advice", ("Passwords and signing in", "Use long"), ("Provided data", "What to do")), ("all", ("Provided data", "What to do", "All confirmed findings", "Use long"), ())])
+                                                     ("advice", ("Passwords and signing in", "Use long"), ("Provided data", "What to do"))])
 def test_each_part_as_pdf(full, what, there, gone):  # noqa: F811
     from pypdf import PdfReader
     me(full, usernames=["kimo"], other_emails=["two@y.com", "kim@gmail.com"], social={})
     change(lambda d: d["results"]["breaches"]["items"].append({"email": "kim@gmail.com", "source": "X", "breaches": [LEAK]}))
     say(full, ["leak/Shop", GIT, "password/mail", "page/https://news.ee/1"])
-    advice = [{"name": "Passwords and signing in", "items": [{"q": "What is good?", "a": "Use long ones.", "do": ["Write 你好 it down"]}]}] if what in ("all", "advice") else []
+    advice = [{"name": "Passwords and signing in", "items": [{"q": "What is good?", "a": "Use long ones.", "do": ["Write 你好 it down"]}]}] if what == "advice" else []
     raw = full.post("/api/incognito/report", json={"what": what, "advice": advice})
     text = "\n".join(p.extract_text() for p in PdfReader(io.BytesIO(raw.content)).pages)
     assert raw.status_code == 200 and all(x in text for x in there) and not any(x in text for x in gone)
+
+
+def test_everything_is_a_zip_of_five_files(full):  # noqa: F811
+    import csv
+    import zipfile
+
+    from pypdf import PdfReader
+    say(full, ["leak/Shop", GIT, "password/mail", "page/https://news.ee/1"])
+    full.post("/api/incognito/letter/sent", json={"name": "GitHub", "found": "https://github.com/kimo", "kind": "erase", "about": GIT})
+    raw = full.post("/api/incognito/report", json={"what": "all", "advice": [{"name": "Passwords and signing in", "items": [{"q": "What is good?", "a": "Use long ones."}]}]})
+    assert raw.status_code == 200 and raw.headers["content-type"] == "application/zip"
+    z = zipfile.ZipFile(io.BytesIO(raw.content))
+    assert z.testzip() is None and [(n.split(" - ")[0], n.rsplit(".", 1)[1]) for n in z.namelist()] == [("Details", "pdf"), ("Removal requests", "csv"), ("To Do", "pdf"), ("Recommendations", "pdf"), ("Links to findings", "csv")]
+    assert all(state(full)["report"]["name"] in n and "/" not in n for n in z.namelist())
+    f = {n.split(" - ")[0]: z.read(n) for n in z.namelist()}
+    pdf = {k: "\n".join(p.extract_text() for p in PdfReader(io.BytesIO(v)).pages) for k, v in f.items() if v[:4] == b"%PDF"}
+    assert "Provided data" in pdf["Details"] and "What to do" in pdf["To Do"] and "Use long" in pdf["Recommendations"] and "Use long" not in pdf["Details"] + pdf["To Do"]
+    rows = {k: list(csv.reader(io.StringIO(v.decode("utf-8-sig")))) for k, v in f.items() if k not in pdf}
+    assert rows["Removal requests"][1][0] == "GitHub" and {r[2] for r in rows["Links to findings"][1:]} == {"https://github.com/kimo", "https://news.ee/1"}
+    assert [r["Active or old"] for r in sheet(full, "findings") if r["Link"] == "https://news.ee/1"] == [""]
+    full.post("/api/incognito/state", json={"keys": ["page/https://news.ee/1"], "value": "active"})
+    assert [r["Active or old"] for r in sheet(full, "findings") if r["Link"] == "https://news.ee/1"] == ["Active"]
 
 
 def test_files_for_a_spreadsheet(full):  # noqa: F811

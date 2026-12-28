@@ -115,16 +115,27 @@ $xaml.SelectNodes('//*') | ForEach-Object { $n = $_.GetAttribute('Name', 'http:/
 $icons = [Windows.Media.Imaging.BitmapDecoder]::Create((New-Object Uri (Join-Path $PSScriptRoot 'incognito.ico')), 'None', 'OnLoad').Frames  # OnLoad: the file can be deleted meanwhile
 $ui.Logo.Source = $icons | Sort-Object PixelWidth | Select-Object -Last 1; $win.Icon = $ui.Logo.Source
 
-$STEPS = @{ install = 'Getting ready', 'Installing the program and the scan tools', 'Creating the services', 'Setting up your details and the password', 'Checking the walls around your details', 'Starting Incognito'
+$STEPS = @{ install = 'Getting ready', 'Installing the program', 'Creating the services', 'Making the folders for your details', 'Checking the walls around your details', 'Installing the scan tools', 'Starting Incognito'
             uninstall = 'Turning Incognito off', 'Removing the program', 'Deleting your details' }
-$SHARE = @{ install = 0, 12, 70, 76, 82, 92; uninstall = 0, 25, 85 }  # where on the bar each step begins
-$now = @{ page = ''; what = $What; copy = ''; asked = $false; process = $null; out = $null; err = $null; notes = @(); why = ''; step = 0; busy = $false; code = 0 }
+$SHARE = @{ install = 0, 10, 22, 26, 30, 38, 92; uninstall = 0, 25, 85 }  # where on the bar each step begins
+$now = @{ page = ''; what = $What; copy = ''; asked = $false; process = $null; out = $null; err = $null; notes = @(); why = ''; step = 0; busy = $false; code = 0; other = '' }
 
-function There { Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Incognito' }  # written at the very end
+function There {  # it is in the list of installed programs, and not only half
+  $k = Get-Item 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Incognito' -ErrorAction SilentlyContinue
+  [bool]$k -and -not $k.GetValue('Unfinished')
+}
 function Half { (Test-Path (Join-Path $D 'python')) -and -not (There) }  # an installation that broke off
 function Kept { Test-Path (Join-Path $S 'data\auth.json') }  # details and password from before
 function Forgot { (Test-Path (Join-Path $S 'data\me')) -and -not (Kept) }  # only the password was deleted, so a new one can be chosen
 function Trial($folder) { foreach ($f in $folder, (Join-Path $folder 'data')) { if (Test-Path -LiteralPath (Join-Path $f 'auth.json')) { return $true } }; $false }
+
+function Replaced {  # programs that took over from the Windows firewall, which is the wall around your details. Windows itself still says that its firewall is on
+  try { @(@((New-Object -ComObject HNetCfg.FwProducts) | Where-Object { $_.RuleCategories -contains 2 } | ForEach-Object { $_.DisplayName }) | Select-Object -Unique) -join ', ' } catch { '' }
+}
+function Warn {
+  $now.other = Replaced
+  $ui.WelcomeBad.Text = if ($now.other) { "Another program has taken over from the Windows firewall, which Incognito needs to keep your details off the internet: $($now.other). Turn off its firewall first (its virus protection can stay on). Otherwise the installation will probably stop." } else { '' }
+}
 
 function Show($page) {
   $now.page = $page
@@ -133,7 +144,7 @@ function Show($page) {
   $ui.Next.IsEnabled = $true; $ui.Cancel.Content = 'Cancel'; $ui.Left.Content = 'Back'
   switch ($page) {
     'Welcome' {
-      $ui.WelcomeBad.Text = ''
+      Warn
       if (There) {
         $ui.WelcomeHead.Text = 'Update Incognito'; $ui.WelcomeText.Text = 'Incognito is already on this computer. Update brings it to the version in this folder. Your password, details and results stay.'
         if (Forgot) { $ui.WelcomeText.Text = 'Your details are still here, but there is no password. Choose a new one on the next page.' }
@@ -220,7 +231,7 @@ function Start-Work($what) {
 
 function Heard($line) {
   if ($line -match '^(\d)\. ') { Mark ([int]$Matches[1]) }
-  elseif ($line -match '^\s+Tool (\d+) of (\d+)') { Mark $now.step ": $($Matches[1]) of $($Matches[2])"; $ui.Bar.Value = [Math]::Max($ui.Bar.Value, 20 + 48 * [int]$Matches[1] / [int]$Matches[2]) }
+  elseif ($line -match '^\s+Tool (\d+) of (\d+)') { Mark $now.step ": $($Matches[1]) of $($Matches[2])"; $ui.Bar.Value = [Math]::Max($ui.Bar.Value, 38 + 50 * [int]$Matches[1] / [int]$Matches[2]) }
   elseif ($line -match '^It did not work: (.*)') { $now.why = $Matches[1] }
   elseif ($now.why) { $now.why += "`n" + $line.Trim() }
   elseif ($line -match '^\s+Note: (.*)') { $now.notes += $Matches[1] }
@@ -278,6 +289,7 @@ $ui.Next.Add_Click({
 $ui.Left.Add_Click({
   if ($now.page -eq 'Welcome') { Show 'Remove' } elseif ($now.page -eq 'Done') { [Windows.Clipboard]::SetText($ui.Notes.Text); $ui.Left.Content = 'Copied' } else { Show 'Welcome' }
 })
+$win.Add_Activated({ if ($now.page -eq 'Welcome' -and $now.other) { Warn } })  # you come back after turning it off
 $ui.Cancel.Add_Click({ $win.Close() })
 $ui.First.Add_PasswordChanged({ Check }); $ui.Second.Add_PasswordChanged({ Check })
 foreach ($b in $ui.Copy, $ui.Delete) { $b.Add_Click({ Check }) }

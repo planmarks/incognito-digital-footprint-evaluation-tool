@@ -105,7 +105,7 @@ It asks you to choose a password, sets everything up to run in the background, a
 - **Shut it down:** the power button at the top of Incognito, or *Shut down Incognito* in the Start menu.
 - **Update or remove it:** start *install-windows* again.
 
-It uses the firewall that is built into Windows. If another program replaces it, the installer checks whether the walls still hold, and leaves Incognito off if they don't. While it runs, Incognito tries once an hour whether the page can reach the internet, and tells you if it suddenly can.
+It uses the firewall that is built into Windows. If another program takes its place, often an antivirus with a firewall of its own, turn off the firewall in that program; its virus protection can stay on. The installer warns you, checks whether the walls hold, and leaves Incognito off if they don't. While it runs, Incognito tries once an hour whether the page can reach the internet, and tells you if it suddenly can.
 
 #### Ubuntu, Debian or Linux Mint
 
@@ -252,7 +252,7 @@ The full install (Option B) enforces these walls. With `start.py` the parts are 
 
 As with any visit to a website, those services also see your IP address.
 
-Passwords live in an optional **vault**, encrypted with its own password (scrypt + AES-GCM). If you forget that password, nobody — including us — can open it.
+Passwords live in an optional **vault**, encrypted with its own password (scrypt + AES-GCM). If you forget that password, nobody — including us — can open it: **Reset vault** deletes what is in it and lets you start with a new one.
 
 ---
 
@@ -263,7 +263,7 @@ Passwords live in an optional **vault**, encrypted with its own password (scrypt
 | Restart it | **Windows:** *Shut down Incognito* in the Start menu, then *Incognito*<br>**Linux:** `sudo systemctl restart incognito incognito-check incognito-lan` |
 | Incognito says the helper for Claude is not running | **Windows:** *Shut down Incognito* in the Start menu, then *Incognito*<br>**Linux:** `systemctl --user restart incognito-claude` |
 | See errors | **Settings → System**. If the page does not open:<br>**Windows**, in *Terminal (Admin)*: `Get-Content C:\ProgramData\Incognito\data\service.log -Tail 50`<br>**Linux:** `journalctl -u incognito -n 50` |
-| Forgot your password | Delete one file, then run the installer again and choose a new one. Your data stays.<br>**Windows**, in *Terminal (Admin)*: `Remove-Item C:\ProgramData\Incognito\data\auth.json`<br>**Linux:** `sudo rm /var/lib/incognito/auth.json` |
+| Forgot your password | **Keep your data:** delete one file, then run the installer again and choose a new one.<br>**Windows**, in *Terminal (Admin)*: `Remove-Item C:\ProgramData\Incognito\data\auth.json`<br>**Linux:** `sudo rm /var/lib/incognito/auth.json`<br>**Start over:** *Reset Incognito* on the sign-in page deletes everything it saved, also the password vault, and sets a new password |
 | The home network check says nothing about your Wi-Fi (Windows) | Turn on *Settings → Privacy & security → Location*. Windows hides Wi-Fi names from programs without it |
 | Something is missing or won't open | Run the installer again |
 

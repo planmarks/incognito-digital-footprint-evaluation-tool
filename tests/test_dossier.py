@@ -75,12 +75,27 @@ def test_account_pulse(full):  # of the accounts you marked correct, how many ar
     keys = ["account/" + u for u in sorted({s["url"] for x in inc.load()["results"]["usernames"]["items"] for s in x["sites"] if s["found"]} | {a["url"] for x in inc.load()["results"]["accounts"]["items"] for a in x["accounts"] if a["found"]})]
     live = lambda k, v: full.post("/api/incognito/state", json={"keys": [k], "value": v}).status_code  # noqa: E731
     live(keys[0], "active")
-    assert now() == [0, 0, 0]  # not marked correct, so it does not count
+    assert live("leak/Shop", "old") == 400 and now() == [0, 0, 0]  # not marked correct, so it does not count
     say(full, keys[:2], "me")
     assert now() == [2, 0, 0] and live(keys[0], "active") == live(keys[1], "old") == 200 and now() == [2, 1, 1]
     assert live(keys[1], "") == 200 and now() == [2, 1, 0]
     say(full, keys[:1], "gone")
     assert now() == [1, 0, 0]
+
+
+def test_a_page_is_active_or_old(full):
+    key, live = "page/https://news.ee/1", lambda v: full.post("/api/incognito/state", json={"keys": ["page/https://news.ee/1"], "value": v}).status_code
+    state = lambda: full.get("/api/incognito").json()  # noqa: E731
+    live("old")
+    assert key not in state()["state"]  # not marked correct
+    say(full, [key], "me")
+    assert live("old") == 200
+    s = state()
+    assert s["state"][key] == "old" and next(n for n in s["dossier"]["nodes"] if n["id"] == key)["state"] == "old" and s["summary"]["accounts_old"] == 0
+    assert live("active") == 200 and state()["state"][key] == "active" and live("") == 200 and key not in state()["state"]
+    live("old")
+    say(full, [key], "")
+    assert key not in state()["state"]
 
 
 def test_devices_on_the_map(full):  # the MAC addresses from More details, and the home network's devices, each once by its MAC
@@ -132,23 +147,26 @@ def test_report(full):
     r = full.get("/api/incognito").json()["report"]
     assert dict(map(tuple, ((k, tuple(v)) for k, v in r["exposed"])))["Date of birth"] == ("news.ee",)
     # the PDF is A4 and says the same
-    raw = full.post("/api/incognito/report", json={})
-    assert raw.headers["content-type"] == "application/pdf"
     from pypdf import PdfReader
-    pdf = PdfReader(io.BytesIO(raw.content))
-    text = "\n".join(p.extract_text() for p in pdf.pages)
-    assert [round(float(x)) for x in pdf.pages[0].mediabox[2:]] == [595, 842]
-    for want in ("Kim Õun", "What to do", "Change your leaked passwords", "same site, shop.ee", "news.ee/1", "03/02/2020"):
+
+    def paper(what):
+        raw = full.post("/api/incognito/report", json={"what": what})
+        assert raw.headers["content-type"] == "application/pdf"
+        pdf = PdfReader(io.BytesIO(raw.content))
+        assert [round(float(x)) for x in pdf.pages[0].mediabox[2:]] == [595, 842]
+        return "\n".join(p.extract_text() for p in pdf.pages)
+    text = paper("details") + paper("todo")
+    for want in ("Kim Õun", "What to do", "Change your leaked passwords", "GitHub", "Date of birth", "news.ee"):
         assert want in text
     # only what is correct
     say(full, everything, "not")
     say(full, ["account/https://gravatar.com/x"])
-    text = "\n".join(p.extract_text() for p in PdfReader(io.BytesIO(full.post("/api/incognito/report", json={}).content)).pages)
+    text = paper("details") + paper("todo")
     assert "Gravatar" in text and "GitHub" not in text and "shop.ee" not in text
 
 
 def test_a_long_report_and_an_empty_one(full):
-    raw = full.post("/api/incognito/report", json={}).content
+    raw = full.post("/api/incognito/report", json={"what": "details"}).content
     assert raw.startswith(b"%PDF")
     with files._lock:
         d = inc.load()
@@ -158,7 +176,7 @@ def test_a_long_report_and_an_empty_one(full):
         inc._save(d)
     g = full.get("/api/incognito").json()["dossier"]
     assert g["more"] == 0 and sum(1 for n in g["nodes"] if n["kind"] == "page") == 300  # the map draws every finding, nothing is capped
-    assert full.post("/api/incognito/report", json={}).content.startswith(b"%PDF")
+    assert full.post("/api/incognito/report", json={"what": "details"}).content.startswith(b"%PDF")
 
 
 def test_details(full, monkeypatch):
@@ -190,7 +208,7 @@ def test_details(full, monkeypatch):
     got = inc._look(["https://p.ee/1"], ["Kim Õun"], t, inc.load()["settings"]["pages"], tell=False)["https://p.ee/1"]
     assert got["shows"] == ["date of birth", "national ID number"] and got["also"] == ["kimo"]
     assert sent[0][0] == "/page" and "39005070000" in sent[0][1]["also"] and "39005070000" not in sent[0][1]["terms"]
-    assert full.post("/api/incognito/report", json={}).content.startswith(b"%PDF")  # with the photo
+    assert full.post("/api/incognito/report", json={"what": "details"}).content.startswith(b"%PDF")  # with the photo
 
 
 def test_each_person_has_their_own(full):
@@ -232,7 +250,7 @@ def test_removed(full):
     assert (r["summary"]["accounts"], r["summary"]["pages"]) == (before["summary"]["accounts"] - 1, before["summary"]["pages"] - 1)
     assert not {hub, page} & ({n["id"] for n in r["dossier"]["nodes"]} | {f["key"] for f in r["report"]["findings"]})
     assert [(x["title"], x["url"]) for x in r["report"]["removed"]] == [("GitHub", "https://github.com/kimo"), ("News", "https://news.ee/1")]
-    assert full.post("/api/incognito/report", json={}).content[:4] == b"%PDF"
+    assert full.post("/api/incognito/report", json={"what": "details"}).content[:4] == b"%PDF"
     site = {"items": [{"username": "kimo", "sites": [{"site": "GitHub", "url": "https://github.com/kimo", "found": True, "by": ["Sherlock"]}]}]}  # a real tool confirmed it, not just the built-in check
     read = lambda **k: {"items": [{"query": "x", "results": [{"url": "https://news.ee/1", "title": "News", "on": "yes", **k}]}]}  # noqa: E731
     now = time.time()

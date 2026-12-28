@@ -94,6 +94,20 @@ $("login-form").addEventListener("submit", async (ev) => {
     setToken(r.token); opened();
   } catch (e) { $("login-error").textContent = e.message; }
 });
+$("reset").onclick = () => openForm("Reset Incognito?", "Delete everything", (box) => {
+  box.append(el("p", "Everything Incognito saved on this computer is deleted for good: your details, your family, all results and marks, letters and removal requests, the password vault, settings and logs. Then you start over with a new password."),
+    el("p", "You only want a new password and to keep your data? That works too, but not from this page. See “Forgot your password” in Incognito's guide.", "hint"),
+    el("p", "A scan that is running is stopped. An AI assistant has to be connected again. Websites you wrote to may still answer you by mail.", "hint"));
+  const word = fields(box, [["sure", "Type RESET to confirm", { max: 10, required: true }]]).inputs.sure, read = newPassword(box, "New password for Incognito");
+  return () => { if (word.value.trim().toUpperCase() !== "RESET") throw new Error("Type RESET to confirm."); return read(); };
+}, async (read) => {
+  const password = read();
+  $("form-msg").className = ""; $("form-msg").textContent = "Deleting… This can take half a minute.";
+  let r;
+  try { r = await post("/api/reset", { sure: "RESET", password }); } catch (e) { $("form-msg").className = "error"; throw e; }
+  try { localStorage.clear(); sessionStorage.clear(); } catch { /* the tour may not show again */ }
+  setToken(r.token); location.replace("/");  // a fresh page: nothing on it still knows what was there
+}, true);
 $("lock").onclick = async () => { await post("/api/logout", {}).catch(() => {}); signedOut(); };
 
 $("power").onclick = async () => {

@@ -21,9 +21,13 @@ def _hash(pw, salt):
     return hashlib.scrypt(pw.encode(), salt=salt, n=2**14, r=8, p=1).hex()
 
 
-def set_password(pw):
+def strong(pw):
     if len(pw) < 10:
         raise ValueError("Use at least 10 characters.")
+
+
+def set_password(pw):
+    strong(pw)
     salt = os.urandom(16)
     data = {"salt": salt.hex(), "hash": _hash(pw, salt)}
     config.atomic_write(config.STATE / "auth.json", json.dumps(data))
@@ -58,6 +62,12 @@ def valid(token):
 
 def logout(token):
     _sessions.pop(token, None)
+
+
+def sign_out_all():
+    with _lock:
+        _sessions.clear()
+        _fails.clear()
 
 
 if __name__ == "__main__":

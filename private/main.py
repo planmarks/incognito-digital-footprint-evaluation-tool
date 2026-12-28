@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from app import auth
 
 from . import business as biz
-from . import assistant, claude, files, household, incognito, log, notify, scanlog, vault
+from . import assistant, claude, files, household, incognito, log, notify, reset, scanlog, vault
 from .incognito_api import api
 
 auth.AGE = 12 * 3600
@@ -64,7 +64,7 @@ async def guard(req: Request, call_next):
         elif path in ("/api/assistant", "/api/assistant/tools"):  # your AI assistant, with its own key, which opens nothing else
             if not assistant.allowed(req.headers.get("x-assistant-key", "")):
                 return JSONResponse({"detail": "Incognito does not accept this key. Make a new one in Settings, Assistant."}, 403)
-        elif path != "/api/login" and not auth.valid(token(req)):
+        elif path not in ("/api/login", "/api/reset") and not auth.valid(token(req)):
             return JSONResponse({"detail": "Please log in"}, 401)
         if req.method == "POST":
             size = req.headers.get("content-length", "")
@@ -113,6 +113,21 @@ def login(b: Login, req: Request):
     if not t:
         raise HTTPException(401, "Wrong password")
     return {"token": t}
+
+
+class StartOver(BaseModel):
+    sure: Literal["RESET"]  # what you typed
+    password: str = Field(max_length=500)
+
+
+@app.post("/api/reset")
+def start_over(b: StartOver, req: Request):
+    """From the sign-in page, so without a password: who sits at this computer may delete everything, but sees nothing of it."""
+    try:
+        reset.reset(b.password)
+    except ValueError as e:
+        raise files.Bad(str(e))
+    return {"token": auth.login(b.password, req.client.host)}
 
 
 @app.post("/api/logout")

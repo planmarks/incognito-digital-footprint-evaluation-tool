@@ -103,9 +103,9 @@ def make(d, t, g, r, s, total, given, brokers, asks):
     return out
 
 
-def of(d, t=None, g=None):
+def of(d, t=None):
     """All of it from what is saved, for the PDF: (report, groups, what to do)."""
     t = t or inc.targets()
     r, brokers, asks = dossier.report(d, t), letters.brokers(), letters.asks()
-    return (r, make(d, t, g or dossier.graph(d, t), r, score.score(d, t), inc.summary(d["results"], marks=d["marks"], state=d["state"]), inc.given(t), brokers, asks),
+    return (r, make(d, t, dossier.graph(d, t), r, score.score(d, t), inc.summary(d["results"], marks=d["marks"], state=d["state"]), inc.given(t), brokers, asks),
             todo.make(d, r["findings"], requests(brokers, asks)[0], newsletters.counts()))

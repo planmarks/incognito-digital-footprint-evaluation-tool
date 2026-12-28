@@ -214,7 +214,7 @@ def test_mails_are_kept_and_their_usernames_go_to_the_dossier(kim):
     assert {(e["a"], e["b"]) for e in s["dossier"]["edges"]} >= {("email:kim@x.ee", key), (key, "account/https://oldforum.ee"), (key, "account/https://game.example")}
     assert {"username", "account"} <= {f["kind"] for f in s["report"]["findings"]}
     assert "with Night_Owl77" in next(f for f in s["report"]["findings"] if f["key"] == "account/https://oldforum.ee")["sub"]
-    assert kim.post("/api/incognito/report", json={}).content.startswith(b"%PDF")
+    assert kim.post("/api/incognito/report", json={"what": "details"}).content.startswith(b"%PDF")
     many = [sender(f"a{i}.example", last="2010-01-01", first="2009-01-01") for i in range(200)]
     post(kim, "/mailbox", items=many, mails=9)
     assert {"account/https://game.example", key} <= {n["id"] for n in state(kim)["dossier"]["nodes"]}  # drawn before the other 200
@@ -270,7 +270,7 @@ def test_an_unknown_email_is_reported_and_marked(kim):
     s = state(kim)
     e = ties(s)
     assert {("user:kimo", key), (key, "account/https://game.example"), (key, "account/https://github.com/kimo")} <= set(e)
-    assert key in {f["key"] for f in s["report"]["findings"]} and kim.post("/api/incognito/report", json={}).content.startswith(b"%PDF")
+    assert key in {f["key"] for f in s["report"]["findings"]} and kim.post("/api/incognito/report", json={"what": "details"}).content.startswith(b"%PDF")
     say(kim, [key], "not")
     s = state(kim)
     assert key not in {n["id"] for n in s["dossier"]["nodes"]} and next(x for x in s["new"] if x["key"] == key)["mark"] == "not"

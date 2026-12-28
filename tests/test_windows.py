@@ -220,8 +220,8 @@ def test_no_rights_through_a_link(tmp_path):
 
 def test_nothing_starts_when_a_wall_is_missing(monkeypatch):
     did = []
-    for name in ("halt", "program", "services", "seal", "folder", "key", "details", "firewall", "rights", "at_sign_in", "menu"):
-        monkeypatch.setattr(windows, name, lambda *a, name=name: did.append(name))
+    for name in ("halt", "program", "listed", "services", "seal", "folder", "key", "details", "firewall", "rights", "tools", "at_sign_in", "menu"):
+        monkeypatch.setattr(windows, name, lambda *a, name=name, **k: did.append(name))
     monkeypatch.setattr(windows, "D", Path(os.devnull).parent / "x")
     monkeypatch.setattr(windows, "S", Path(os.devnull).parent / "x")
     monkeypatch.setattr(Path, "mkdir", lambda *a, **k: None)
@@ -229,11 +229,55 @@ def test_nothing_starts_when_a_wall_is_missing(monkeypatch):
     monkeypatch.setattr(windows, "service", lambda *a, **k: did.append(a))
     monkeypatch.setattr(windows, "run", lambda *a, **k: None)
     monkeypatch.setattr(windows, "walls", lambda: ["Incognito can reach the internet"])
-    with pytest.raises(windows.Stop, match="walls do not work"):
+    monkeypatch.setattr(windows, "other_firewall", lambda: "Some Antivirus")
+    with pytest.raises(windows.Stop, match=r"(?s)walls do not work.*firewall: Some Antivirus\. Turn off its firewall"):
+        windows.install("S-1-5-21-1-2-3-1001", {"copy": "x"})
+    assert "listed" in did and not {"details", "tools", "menu"} & {x for x in did if isinstance(x, str)}  # nothing of yours was copied, nothing big was downloaded, and it can be removed
+    monkeypatch.setattr(windows, "other_firewall", lambda: "")
+    with pytest.raises(windows.Stop, match="Is the Windows firewall switched off"):
         windows.install("S-1-5-21-1-2-3-1001", {})
     assert not any(isinstance(x, tuple) and x[1] == "start" for x in did) and ("Incognito", "config", "start=", "disabled") in did and "at_sign_in" not in did
     with pytest.raises(windows.Stop, match="normal account"):
         windows.install("S-1-5-18", {})
+
+
+def test_the_order_of_the_installation(monkeypatch, tmp_path, capsys):
+    """The steps the window shows are those that are printed, and the walls are checked before your details and the downloads."""
+    did = []
+    for name in ("halt", "program", "listed", "services", "seal", "folder", "key", "details", "firewall", "rights", "tools", "at_sign_in", "menu", "service", "run", "shell"):
+        monkeypatch.setattr(windows, name, lambda *a, name=name, **k: did.append(name))
+    monkeypatch.setattr(windows, "D", tmp_path / "D")
+    monkeypatch.setattr(windows, "S", tmp_path / "S")
+    monkeypatch.setattr(windows, "wait", lambda *a: True)
+    monkeypatch.setattr(windows, "walls", lambda: did.append("walls") or [])
+    windows.install("S-1-5-21-1-2-3-1001", {})
+    order = ["program", "listed", "services", "firewall", "walls", "details", "tools", "at_sign_in", "menu"]
+    assert [x for x in did if x in order] == order
+    steps = re.findall(r"^(\d)\. ", capsys.readouterr().out, re.M)
+    shown = re.search(r"\$STEPS = @\{ install = (.+)", Path(windows.__file__).with_name("setup.ps1").read_text(encoding="utf-8"))[1].count("', '") + 1
+    assert steps == ["2", "3", "4", "5", "6", "7"] and shown == 7
+
+
+@only
+def test_other_firewalls_and_the_list_of_programs(monkeypatch):
+    assert isinstance(windows.other_firewall(), str)
+    here = r"HKCU:\Software\IncognitoTest-" + str(os.getpid())
+    monkeypatch.setattr(windows, "LIST", here)
+
+    def values():
+        out = subprocess.run(["powershell", "-NoProfile", "-Command", "$k = Get-Item $env:X; $k.GetValueNames() | ForEach-Object { $_ + '=' + $k.GetValue($_) }"], env={**os.environ, "X": here}, capture_output=True, text=True).stdout
+        return dict(x.split("=", 1) for x in out.splitlines())
+    try:
+        windows.listed(half=True)
+        got = values()
+        assert got["Unfinished"] == "1" and "not finished" in got["DisplayName"] and got["UninstallString"].endswith('install-windows.cmd" uninstall')
+        windows.listed()
+        got = values()
+        assert got["DisplayName"] == "Incognito" and "Unfinished" not in got
+        windows.listed(half=True)  # an update that breaks off is still an installed program
+        assert values() == got
+    finally:
+        subprocess.run(["powershell", "-NoProfile", "-Command", "Remove-Item -Recurse $env:X"], env={**os.environ, "X": here}, capture_output=True)
 
 
 def test_what_you_answered_in_the_window(monkeypatch, tmp_path):
@@ -286,7 +330,7 @@ def test_the_setup_window(tmp_path):
       if ($What -eq 'uninstall') { '1. a'; '2. b'; '3. c'; exit 0 }
       '1. a'; '2. b'; '   Tool 7 of 7'; '   Note: GHunt could not be installed.'; '   because'
       if ($env:TRIAL_FAILS) { 'It did not work: No walls'; '   at all'; exit 1 }
-      '6. f'; exit 0""", encoding="ascii")
+      '7. f'; exit 0""", encoding="ascii")
     setup = Path(windows.__file__).with_name("setup.ps1")
     r = subprocess.run(["powershell", "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File", str(setup), "-Pretend", str(fake)], capture_output=True, timeout=120, env={**os.environ, "TRIAL_LOG": str(tmp_path / "log")})
     out = r.stdout.decode("utf-8", "replace")
@@ -298,6 +342,7 @@ def test_the_setup_window(tmp_path):
     assert at["remove"]["next"] == "Remove" and at["delete"]["next"] == "Remove and delete" and at["removed"]["done"] == "Incognito is removed"
     assert at["new"]["left"] == "Collapsed" and at["half"]["left"] == "Visible" and at["half"]["welcome"] == "Welcome"
     assert at["tried"]["passwords"] == "Collapsed" and at["new password"]["passwords"] == "Visible" and at["new password"]["copy"] == "Collapsed"
+    assert "Some Antivirus" in at["replaced"]["bad"] and at["anyway"]["page"] == "Choose" and at["new"]["bad"] == at["back"]["bad"] == ""  # a warning, not a stop
     said = [(x.split(" ", 1)[0], json.loads(x.split(" ", 1)[1])) for x in (tmp_path / "log").read_text(encoding="utf-8").splitlines()]
     assert said[0] == ("install", {"password": 'p\u00e4ris-pikk "1" & %PATH%'}) and said[1] == ("install", {}) and said[2] == ("uninstall", {"delete": True}) and set(said[3][1]) == {"copy"}
 

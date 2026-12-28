@@ -1,13 +1,14 @@
 # Drives system\setup.ps1 for the tests (test_windows.py) and for the pictures in docs. It is loaded inside that script, off the screen.
 # What is on this computer already does not matter here: each scene says what it should find.
 $win.WindowStartupLocation = 'Manual'; $win.Left = -4000; $win.Top = 0; $win.ShowActivated = $false; $win.ShowInTaskbar = $false
-$scene = @{ there = $false; kept = $false; forgot = $false; trial = ''; half = $false }
+$scene = @{ there = $false; kept = $false; forgot = $false; trial = ''; half = $false; replaced = '' }
 function There { $scene.there }
 function Half { $scene.half }
 function Kept { $scene.kept }
 function Forgot { $scene.forgot }
 function Trial($folder) { $scene.trial -and $folder -eq $scene.trial }
 function Busy { $false }
+function Replaced { $scene.replaced }
 
 function Settle { $win.Dispatcher.Invoke([Action]{}, 'ApplicationIdle') }
 function Press($b) { $ui[$b].RaiseEvent((New-Object Windows.RoutedEventArgs ([Windows.Controls.Primitives.ButtonBase]::ClickEvent))); Settle }
@@ -25,9 +26,9 @@ function Picture($name) {
   $f = [IO.File]::Create((Join-Path $Pictures "$name.png")); $e.Save($f); $f.Close()
 }
 function Tell($name) {  # one line for the test
-  $texts = foreach ($p in 'WelcomeHead', 'ChooseSays', 'RemoveSays', 'DoneHead', 'Notes') { $ui[$p].Text }
+  $texts = foreach ($p in 'WelcomeHead', 'ChooseSays', 'RemoveSays', 'DoneHead', 'Notes', 'WelcomeBad') { $ui[$p].Text }
   [Console]::Out.WriteLine((ConvertTo-Json -Compress @{ scene = $name; page = $now.page; next = "$($ui.Next.Content)"; can = $ui.Next.IsEnabled; left = "$($ui.Left.Visibility)"; bar = $ui.Bar.Value; step = $now.step; code = $now.code
-    copy = "$($ui.Copy.Visibility)"; passwords = "$($ui.Passwords.Visibility)"; guide = "$($ui.Guide.Visibility)"; welcome = $texts[0]; choose = $texts[1]; remove = $texts[2]; done = $texts[3]; notes = $texts[4] }))
+    copy = "$($ui.Copy.Visibility)"; passwords = "$($ui.Passwords.Visibility)"; guide = "$($ui.Guide.Visibility)"; welcome = $texts[0]; bad = $texts[5]; choose = $texts[1]; remove = $texts[2]; done = $texts[3]; notes = $texts[4] }))
 }
 
 $win.Add_ContentRendered({
@@ -50,6 +51,7 @@ $win.Add_ContentRendered({
       $scene.there = $scene.kept = $false; $scene.trial = $source; Again; Press 'Next'; Tell 'tried'; Picture 'tried'
       Press 'Next'; Wait-Done; Tell 'copied'
       $scene.trial = ''; $scene.half = $true; Again; Tell 'half'; $scene.half = $false
+      $scene.replaced = 'Some Antivirus'; Again; Tell 'replaced'; Picture 'replaced'; Press 'Next'; Tell 'anyway'; $scene.replaced = ''; Again; Tell 'back'
       $scene.trial = $source; $scene.there = $scene.forgot = $true; Again; Tell 'forgot'; Press 'Next'; Tell 'new password'
     }
   } catch { [Console]::Out.WriteLine("ERROR $_ $($_.InvocationInfo.PositionMessage)"); $now.code = 9 }

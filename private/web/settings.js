@@ -40,8 +40,8 @@ function fields(box, list, data = {}, onChange) {
 
 // a window with fields. save() may throw; the window then stays open
 let formDirty = false;
-function openForm(title, ok, build, save) {
-  $("form-title").textContent = title; $("form-ok").textContent = ok; $("form-msg").textContent = ""; $("form-body").textContent = "";
+function openForm(title, ok, build, save, danger) {
+  $("form-title").textContent = title; $("form-ok").textContent = ok; $("form-ok").className = danger ? "danger" : "main"; $("form-msg").textContent = ""; $("form-body").textContent = "";
   formDirty = false;
   const read = build($("form-body"), () => { formDirty = true; });
   return new Promise((done) => {
@@ -57,6 +57,15 @@ function openForm(title, ok, build, save) {
     $("form").onclose = () => { if ($("form").open) return; $("form-body").textContent = ""; done(result); };
     $("form").showModal();
   });
+}
+function newPassword(box, label) {  // two fields; returns a function that gives the password, or says what is wrong
+  const read = fields(box, [["a", label, { type: "password", max: 500, required: true, note: "At least 10 characters." }], ["b", "The same password again", { type: "password", max: 500, required: true }]]), { a, b } = read.inputs;
+  a.autocomplete = b.autocomplete = "new-password";
+  return () => {
+    if (a.value.length < 10) throw new Error("Use at least 10 characters.");
+    if (a.value !== b.value) throw new Error("The two passwords are not the same.");
+    return a.value;
+  };
 }
 async function closeForm() {
   if (formDirty && !(await question({ title: "Close without saving?", text: "What you typed will be lost.", ok: "Close", danger: true }))) return;
@@ -188,9 +197,15 @@ function vaultPanel() {
       say("Opening…");
       try { const r = await post(path, { password: a.value }); a.value = b.value = ""; say(""); open(r.entries); } catch (e) { say(e.message, true); }
     };
+    if (!twice) f.append(reset());
     body.replaceChildren(el("p", hint, "hint"), f);
     a.focus();
   };
+  const reset = () => btn("Reset vault", () => openForm("Reset the password vault?", "Delete and reset", (box) => {  // for a forgotten vault password
+    box.append(el("p", "All passwords in the vault are deleted for good. Nobody can bring them back, not even we. You start with an empty vault and a new vault password."),
+      el("p", "What the last check said about these passwords is deleted too. Your other results stay.", "hint"));
+    return newPassword(box, "New vault password");
+  }, async (read) => { const { entries } = await post("/api/vault/reset", { password: read() }); vaultDirty = false; say("The vault is empty and has a new password."); open(entries); }, true));
   const open = (entries) => {
     body.textContent = "";
     const list = el("div"), rows = [], total = el("p", undefined, "vault-total"), names = {};
@@ -235,7 +250,7 @@ function vaultPanel() {
         for (const i of Object.values(g.inputs)) i.autocomplete = "new-password";
         return g;
       }, async (get) => { const v = get(); if (v.new !== v.again) throw new Error("The two new passwords are not the same."); await post("/api/vault/password", { old: v.old, new: v.new }); });
-    }), btn("Lock", async () => {
+    }), reset(), btn("Lock", async () => {
       if (vaultDirty && !(await question({ title: "Lock without saving?", text: "Changes since the last save will be lost.", ok: "Lock", danger: true }))) return;
       try { await post("/api/vault/lock", {}); } catch { /* it locks by itself too */ }
       say("Locked."); show();

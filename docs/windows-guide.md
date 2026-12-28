@@ -106,14 +106,15 @@ Your details stay on the computer unless you tick the box. Deleting them cannot 
 | "Incognito is still inside the .zip file" | Unzip it first: [step 2](#2-unzip-it) |
 | The installer says something could not be downloaded | Check the internet connection and press **Try again** |
 | It says another version is still open | Close the black window of the version you tried before, then press the button again |
-| "The walls do not work on this computer" | Another program replaces the firewall of Windows, often an antivirus. Turn the Windows firewall on in that program's settings, or remove that program. Incognito stays off until your details are safe |
+| "The walls do not work on this computer" | Another program has taken the place of the Windows firewall, often an antivirus. The message names it. Turn off the firewall in that program (its virus protection can stay on), then press **Try again**. Incognito stays off until your details are safe |
+| Installed apps shows "Incognito (installation not finished)" | The installation stopped halfway. Start **install-windows** again to finish it, or uninstall it there |
 | The page does not open | Open **Incognito** in the Start menu instead of a bookmark: that turns it on if it is off. If that does not help, restart the computer |
 | "The helper for Claude is not running" | Choose **Shut down Incognito** in the Start menu, then open **Incognito** there again |
 | The installer says that a scan tool could not be installed | Start **install-windows** again and press **Update** |
-| You forgot your password | Right-click Start → *Terminal (Admin)*, run the line below, then start **install-windows** and choose a new one. Your results stay |
+| You forgot your password | Right-click Start → *Terminal (Admin)*, run the line below, then start **install-windows** and choose a new one. Your results stay. Or press **Reset Incognito** on the sign-in page: that deletes everything and sets a new password |
 
 ```powershell
 Remove-Item C:\ProgramData\Incognito\data\auth.json
 ```
 
-The password vault has its own password. If you forget that one, nobody can open the vault, not even we.
+The password vault has its own password. If you forget that one, nobody can open the vault, not even we. **Reset vault** in Settings deletes what is in it, so you can start again with a new vault password.

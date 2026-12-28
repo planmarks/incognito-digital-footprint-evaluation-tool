@@ -99,7 +99,9 @@ def make(d, good, waits, subs):
              + (f" The next answer is due on {dossier._day(min(due))}." if due else ""), n=len(waits))
 
     asked = {x.strip() for b in letters.asks() if b["status"] == "asked" and not b.get("engine") and not b.get("copy") and not b.get("leak") for x in (*b["found"].split("\n"), *b["about"].split("\n"))}
-    old = [f for f in good if f["kind"] == "account" and d["state"].get(f["key"]) == "old" and not {f["key"], f["url"]} & asked]
+    old = [f for f in good if f["kind"] in ("account", "page") and d["state"].get(f["key"]) == "old" and not {f["key"], f["url"]} & asked]
     if old:
-        step("old", f"Have {_n(len(old), 'old account', 'old accounts')} deleted", "You marked them Old. Your details stay there, and can leak, until the account is gone.", [("Old accounts", [f["title"] for f in old], "")], len(old))
+        accounts, pages = ([f["title"] for f in old if f["kind"] == k] for k in ("account", "page"))
+        what = " and ".join(_n(len(x), one, one + "s") for x, one in ((accounts, "old account"), (pages, "old page")) if x)
+        step("old", f"Have {what} deleted", "You marked them Old. Your details stay there, and can leak, until they are gone.", [(name, x, "") for name, x in (("Old accounts", accounts), ("Old pages", pages)) if x], len(old))
     return out

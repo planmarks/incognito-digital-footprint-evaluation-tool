@@ -158,8 +158,12 @@ def spiderfoot(d):
         return str(e)
 
 
+def readable(d):
+    run(SYS / "icacls.exe", str(d) + r"\*", "/reset", "/T", "/C", "/Q")  # everybody may read the program, only administrators change it
+
+
 def program(d, base):
-    """Everything under C:\\Program Files\\Incognito. base: the Python for it."""
+    """Incognito itself, under C:\\Program Files\\Incognito: enough to check the walls. base: the Python for it."""
     for name in ("app", "private", "system"):
         shutil.rmtree(d / name, ignore_errors=True)
         if (d / name).exists():
@@ -170,6 +174,12 @@ def program(d, base):
     if not python_of(d / "venv").is_file():
         uv("venv", "--clear", "--python", base, d / "venv")
     uv("pip", "install", "--python", python_of(d / "venv"), "-r", d / "requirements.txt")
+    run(python_of(d / "venv"), "-m", "compileall", "-q", d / "app", d / "private", fine=None)
+    readable(d)
+
+
+def tools(d, base):
+    """The scan programs and the list of makers: the long part."""
     names = [*TOOLS, "SpiderFoot"]
     with ThreadPoolExecutor(4) as pool:
         jobs = dict(zip([pool.submit(tool, d, n, base) for n in TOOLS] + [pool.submit(spiderfoot, d)], names))
@@ -192,8 +202,7 @@ def program(d, base):
     new.unlink(missing_ok=True)
     if not (d / "oui.txt").is_file():
         print("   Note: the list of makers could not be downloaded, so the home network check cannot name the makers of network cards.")
-    run(python_of(d / "venv"), "-m", "compileall", "-q", d / "app", d / "private", fine=None)
-    run(SYS / "icacls.exe", str(d) + r"\*", "/reset", "/T", "/C", "/Q")  # everybody may read the program, only administrators change it
+    readable(d)
 
 
 # ---------- services and walls
@@ -305,10 +314,21 @@ def menu(base):
       }""", links=LINKS, pythonw=Path(base).with_name("pythonw.exe"), program=D)
     (D / "ghunt-login.cmd").write_text('@echo off\nrem Signs GHunt in to Google. Start it in a terminal that was opened as administrator.\n'
                                        f'set "HOME={S}\\check"\nset "USERPROFILE={S}\\check"\nset PYTHONUTF8=1\n"{D}\\osint\\ghunt\\Scripts\\ghunt.exe" login\n', encoding="ascii", newline="\r\n")
-    shell("""$k = 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Incognito'
-      $null = New-Item -Force $k
+    listed()
+
+
+LIST = "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Incognito"
+
+
+def listed(half=False):
+    """In Windows' list of installed programs, so it can be removed there. half: the installation has only begun; one that was finished before stays as it is."""
+    shell("""$k = $env:LIST
+      if ($env:HALF) { if (Test-Path $k) { exit 0 } }
+      $null = New-Item -Force $k  # empties it too
       foreach ($x in @{ DisplayName = 'Incognito'; Publisher = 'Muru Global'; DisplayIcon = $env:PROGRAM + '\\system\\incognito.ico'; InstallLocation = $env:PROGRAM; UninstallString = '"' + $env:PROGRAM + '\\install-windows.cmd" uninstall' }.GetEnumerator()) { $null = New-ItemProperty -Force $k -Name $x.Key -Value $x.Value }
-      foreach ($x in 'NoModify', 'NoRepair') { $null = New-ItemProperty -Force $k -Name $x -Value 1 -PropertyType DWord }""", program=D)
+      foreach ($x in 'NoModify', 'NoRepair') { $null = New-ItemProperty -Force $k -Name $x -Value 1 -PropertyType DWord }
+      if ($env:HALF) { $null = New-ItemProperty -Force $k -Name DisplayName -Value 'Incognito (installation not finished)'; $null = New-ItemProperty -Force $k -Name Unfinished -Value 1 -PropertyType DWord }""",
+          program=D, list=LIST, half="1" if half else "")
 
 
 def walls():
@@ -339,6 +359,14 @@ def walls():
         if not got[mine] or got["keys"] != may[name]:
             bad.append(f"{TITLES[name][0]} has the wrong keys or cannot open its own folder")
     return bad
+
+
+def other_firewall():
+    """The programs that told Windows that they are its firewall now: then our rules are kept but not followed. Windows still says that its own is on."""
+    try:
+        return shell("(@((New-Object -ComObject HNetCfg.FwProducts) | Where-Object { $_.RuleCategories -contains 2 } | ForEach-Object { $_.DisplayName }) | Select-Object -Unique) -join ', '").stdout.strip()
+    except (Stop, OSError, subprocess.SubprocessError):
+        return ""
 
 
 def last_words(name):
@@ -400,14 +428,15 @@ def _install(person, said):
     if not re.fullmatch(r"S-1-5-21-[\d-]+|S-1-12-1-[\d-]+", person):
         raise Stop("Start the installer from your normal account.")
     base = sys.executable
-    print("2. Installing the program and the scan tools. This takes some minutes")
+    print("2. Installing the program")
     halt()
     D.mkdir(exist_ok=True)
     program(D, base)
+    listed(half=True)
     print("3. Creating the services")
     services(base)
     rights(person)
-    print("4. Your data and the password")
+    print("4. The folders for your details")
     if S.exists() and not ours(S):
         raise Stop(f"The folder {S} was not made by this installer. Look what is in it, move it away, and try again.")
     S.mkdir(exist_ok=True)
@@ -420,14 +449,19 @@ def _install(person, said):
     key("check.key", sid("Incognito"), sid("IncognitoCheck"))
     key("lan.key", sid("Incognito"), sid("IncognitoLan"))
     key("notify.key", sid("Incognito"), person)
-    details(said)
-    folder(S / "data", (sid("Incognito"), CHANGE))  # what was copied takes over the rules too
-    print("5. Closing off your details")
+    print("5. Closing off your details")  # before anything of yours is there, and before the long downloads
     firewall()
     if bad := walls():
-        raise Stop("The walls do not work on this computer, so Incognito stays off:\n   " + "\n   ".join(bad) + "\n   Is the Windows firewall switched off, or replaced by another program?")
+        other = other_firewall()
+        raise Stop("The walls do not work on this computer, so Incognito stays off:\n   " + "\n   ".join(bad) + "\n   " + (
+            f"Another program has taken over from the Windows firewall: {other}. Turn off its firewall (its virus protection can stay on), then try again." if other
+            else "Is the Windows firewall switched off, or replaced by another program?"))
     print("   Good: the page cannot reach the internet, and the helpers cannot see your details.")
-    print("6. Starting")
+    details(said)
+    folder(S / "data", (sid("Incognito"), CHANGE))  # what was copied takes over the rules too
+    print("6. Installing the scan tools. This takes some minutes")
+    tools(D, base)
+    print("7. Starting")
     for name in SERVICES:
         service(name, "config", "start=", "auto")
         service(name, "start")

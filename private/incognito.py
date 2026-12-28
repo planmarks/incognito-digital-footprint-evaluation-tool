@@ -103,7 +103,7 @@ def load():
     d["settings"]["scope"] = list(SCOPE) if sc is None else [k for k in SCOPE if k in sc or k in SCOPE_NEW and not d["settings"].get("scope_full")]
     d["settings"]["skip"] = {k: [str(x) for x in v] for k, v in (d["settings"].get("skip") or {}).items() if k in ("emails", "phones", "usernames") and isinstance(v, list)}
     d.setdefault("marks", {})  # page: "me", "not" or "gone" (it was about you and was taken down), as you said
-    d.setdefault("state", {})  # an account you marked correct: "active" or "old" (still reachable, or not), as you said
+    d.setdefault("state", {})  # an account or a page you marked correct: "active" or "old" (still reachable, or not), as you said
     d.setdefault("absent", {})  # {address at a big site you look at yourself: when you said that you are not there}
     d.setdefault("removed", {})  # {what is marked "gone": when, and what it was}
     d.setdefault("back", {})  # {what a scan found again although you marked it "gone": when}. Your mark stays; you decide
@@ -1138,6 +1138,17 @@ def _same(marks, users):
 def forget(d, k):
     for x in ("marks", "state", "removed", "back"):
         d[x].pop(k, None)
+    d["state"].pop("page/" + k, None)  # pages have their mark under the address alone
+
+
+def new_vault():
+    """The vault was reset: what the last check said about its passwords must not stick to new ones of the same name."""
+    with person(""), files._lock:
+        d = load()
+        d["results"].pop("passwords", None)
+        for k in {k for x in ("marks", "back", "state") for k in d[x] if k.startswith("password/")}:
+            forget(d, k)
+        _save(d)
 
 
 def others(d, k, users):

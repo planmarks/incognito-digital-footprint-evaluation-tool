@@ -1,7 +1,8 @@
-"""Lists from Incognito as .csv files, for a spreadsheet: what New Scan found, the platforms, the removal requests and the links."""
+"""Files from Incognito. Lists as .csv, for a spreadsheet: what New Scan found, the platforms, the removal requests and the links. And the whole report as one .zip."""
 import csv
 import io
 import re
+import zipfile
 from datetime import date
 
 from . import dossier, letters, summary
@@ -72,6 +73,10 @@ def links():
 NAMES = {"findings": ("Scan results", findings), "platforms": ("Platforms", platforms), "requests": ("Removal requests", requests), "links": ("Links to findings", links)}
 
 
+def _name(title, kind):
+    return re.sub(r'[\\/:*?"<>|\x00-\x1f]', "", f"{title} - {inc.targets()['name'] or 'me'} - {date.today().isoformat()}.{kind}")
+
+
 def make(what):
     """{name, text}. The mark at the start tells a spreadsheet that the letters are UTF-8."""
     title, get = NAMES[what]
@@ -80,5 +85,17 @@ def make(what):
     w = csv.writer(out, lineterminator="\r\n")
     w.writerow(head)
     w.writerows([cell(v) for v in row] for row in rows)
-    who = inc.targets()["name"] or "me"
-    return {"name": re.sub(r'[\\/:*?"<>|\x00-\x1f]', "", f"{title} - {who} - {date.today().isoformat()}.csv"), "text": "\ufeff" + out.getvalue(), "count": len(rows)}
+    return {"name": _name(title, "csv"), "text": "\ufeff" + out.getvalue(), "count": len(rows)}
+
+
+def everything(advice):
+    """All parts of the report, each in a file of its own, in one .zip."""
+    d, out = inc.load(), io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for title, what in (("Details", "details"), ("Removal requests", "requests"), ("To Do", "todo"), ("Recommendations", "advice"), ("Links to findings", "links")):
+            if what in NAMES:
+                x = make(what)
+                z.writestr(x["name"], x["text"])
+            else:
+                z.writestr(_name(title, "pdf"), dossier.make(d, what, advice if what == "advice" else ()))
+    return out.getvalue()

@@ -151,6 +151,19 @@ def change(old, new):
         _open.update(key=key, salt=salt, time=time.time())
 
 
+def reset(password):
+    """You forgot the vault password: an empty vault with a new one takes the place of the old vault."""
+    _strong(password)
+    salt = os.urandom(16)
+    key = _key(password, salt)
+    with _lock:
+        _write(key, salt, [])
+        _tries.update(n=0, until=0.0)
+        _open.clear()
+        _open.update(key=key, salt=salt, time=time.time())
+    return []
+
+
 def lock():
     with _lock:
         _open.clear()

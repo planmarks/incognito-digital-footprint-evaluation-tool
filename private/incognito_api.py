@@ -84,6 +84,13 @@ class Nothing(BaseModel):
     pass
 
 
+@api.post("/vault/reset")
+async def vault_reset(b: VaultPassword):
+    entries = await run_in_threadpool(vault.reset, b.password)
+    await run_in_threadpool(inc.new_vault)
+    return {"entries": entries}
+
+
 @api.post("/vault/lock")
 def vault_lock(_: Nothing):
     vault.lock()
@@ -304,7 +311,10 @@ class Paper(BaseModel):
 
 @api.post("/incognito/report")
 def incognito_report(b: Paper):
-    return Response(dossier.make(inc.load(), b.what, [x.model_dump() for x in b.advice]), media_type="application/pdf")
+    advice = [x.model_dump() for x in b.advice]
+    if b.what == "all":
+        return Response(export.everything(advice), media_type="application/zip")
+    return Response(dossier.make(inc.load(), b.what, advice), media_type="application/pdf")
 
 
 class Sheet(BaseModel):

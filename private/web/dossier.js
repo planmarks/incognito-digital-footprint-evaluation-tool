@@ -22,7 +22,7 @@ async function dosSay(keys, value) {
   document.querySelectorAll("#incognito .dos-say").forEach((x) => { if (keys.includes(x.dataset.for)) x.show(value); });
   dosSoon();
 }
-async function dosLifeSay(key, value) {  // an account marked correct: active (still reachable) or old (gone/locked)
+async function dosLifeSay(key, value) {  // an account or a page marked correct: active (still reachable) or old (gone, locked or out of date)
   await post(incUrl("/state"), { keys: [key], value });
   if (value) dos.d.state[key] = value; else delete dos.d.state[key];
   document.querySelectorAll("#incognito .dos-life").forEach((x) => { if (x.dataset.for === key && x.show) x.show(value); });
@@ -80,9 +80,10 @@ function dosButtons(key, opts = {}) {
   const yes = make("me", "Correct", "Correct: it is yours. Keep it in the dossier and on the map"), no = make("not", "False", "False: it is not yours. Hide it and leave it out");
   const at = key.replace(/^page\//, ""), back = dos.d.back[at] && incBadge("note", (key.startsWith("password/") ? "Confirmed in a leak " : "Found again ") + dosDay(dos.d.back[at]));
   const gone = /^(account|google|page)\//.test(key) && make("gone", "Removed", "Removed: it was yours and has been taken down. Keep it on record, off the active list");  // what leaked cannot be taken back
-  // active / old: once an account is marked correct, say whether you can still reach it (green) or it is gone or locked (orange)
+  // active / old: once an account or a page is marked correct, say whether it is still there (green) or gone, locked or out of date (orange)
+  const isPage = /^page\//.test(key);
   let life = null;
-  if (opts.life && /^account\//.test(key)) {
+  if (opts.life && /^(account|page)\//.test(key)) {
     life = el("span", undefined, "dos-life"); life.dataset.for = key;
     const lb = (value, sign, title) => {
       const b = btn(sign, async () => {
@@ -95,13 +96,14 @@ function dosButtons(key, opts = {}) {
       b.title = title; b.setAttribute("aria-label", title);
       return b;
     };
-    const act = lb("active", "Active", "Active: you can still reach this profile. Green on the map"), old = lb("old", "Old", "Old: this profile is gone or locked. Orange on the map");
+    const act = lb("active", "Active", isPage ? "Active: this page is still there and up to date. Green on the map" : "Active: you can still reach this profile. Green on the map");
+    const old = lb("old", "Old", isPage ? "Old: this page is out of date or gone. Orange on the map" : "Old: this profile is gone or locked. Orange on the map");
     life.show = (v) => { act.setAttribute("aria-pressed", String(v === "active")); old.setAttribute("aria-pressed", String(v === "old")); };
     life.append(act, old);
     life.show(dos.d.state[key] || "");
   }
   // request removal: a GDPR letter to the site. For a correct page, or a correct account that you marked Old (gone or locked)
-  const isPage = /^page\//.test(key), url = isPage ? at : (/^account\//.test(key) ? key.slice("account/".length) : "");
+  const url = isPage ? at : (/^account\//.test(key) ? key.slice("account/".length) : "");
   const removal = (isPage || (opts.life && /^account\//.test(key))) && url ? dosRemovalBtn(url, key, () => (dos.d.marks[at] || "") === "me" && (isPage || (dos.d.state[key] || "") === "old")) : null;
   const okRemoval = () => removal?.show();
   if (life) { const ls = life.show; life.show = (v) => { ls(v); okRemoval(); }; }
@@ -418,8 +420,8 @@ function dosPlatforms(type) {  // from the statistics, with one type open
 }
 const DOS_ONLY = {  // the filters of the platforms: name, which accounts, what it says when you point at it
   new: ["Not looked at", (f) => !f.mark, "Accounts you have not marked yet. What you mark stays in the list until you choose a filter again"],
-  active: ["Active", (f) => f.mark === "me" && dos.d.state[f.key] === "active", "Correct accounts you can still reach"],
-  old: ["Old", (f) => f.mark === "me" && dos.d.state[f.key] === "old", "Correct accounts that are gone or locked"],
+  active: ["Active", (f) => f.mark === "me" && dos.d.state[f.key] === "active", "Correct accounts and profile pages you marked Active"],
+  old: ["Old", (f) => f.mark === "me" && dos.d.state[f.key] === "old", "Correct accounts and profile pages you marked Old"],
   asked: ["Requested removal", (f) => !!ltrAsked(dos.d, f.page ? f.key.replace(/^page\//, "") : f.key.replace(/^account\//, "")), "Accounts you asked a website to delete, still waiting for an answer"],
 };
 function dosWhere(box, w) {
@@ -573,7 +575,7 @@ function dosArchive(name, about, rows) {  // what is hidden from the dossier, in
     return () => null;
   }, async () => true);
 }
-const DOS_FILES = [["all", "All"], ["details", "Details"], ["requests", "Removal requests (.csv)"], ["todo", "To Do"], ["advice", "Recommendations"], ["links", "Links to findings (.csv)"]];
+const DOS_FILES = [["all", "All (.zip)"], ["details", "Details"], ["requests", "Removal requests (.csv)"], ["todo", "To Do"], ["advice", "Recommendations"], ["links", "Links to findings (.csv)"]];
 let dosSaved = "all";  // what was exported last
 function dosExport(box, r) {
   const bar = el("div", undefined, "inc-bar rep-out"), msg = el("span", undefined, "hint"), hold = el("span", undefined, "rep-menu"), label = () => DOS_FILES.find(([k]) => k === dosSaved)[1];
@@ -584,7 +586,7 @@ function dosExport(box, r) {
       if (what === "requests" || what === "links") { msg.textContent = await incFile(what, open) ? "Saved to your downloads." : ""; return; }
       const advice = what === "all" || what === "advice" ? recPaper(dos.d) : [];
       const u = URL.createObjectURL(await (await call(incUrl("/report"), { method: "POST", body: JSON.stringify({ what, advice }), headers: { "Content-Type": "application/json" } })).blob()), a = el("a");
-      a.href = u; a.download = `${what === "all" ? "Digital footprint" : name} - ${(r.name || "me").replace(/[\\/:*?"<>|]/g, "")} - ${new Date().toLocaleDateString("en-CA")}.pdf`;
+      a.href = u; a.download = `${what === "all" ? "Digital footprint" : name} - ${(r.name || "me").replace(/[\\/:*?"<>|]/g, "")} - ${new Date().toLocaleDateString("en-CA")}.${what === "all" ? "zip" : "pdf"}`;
       a.click(); setTimeout(() => URL.revokeObjectURL(u), 120000);
       msg.textContent = "Saved to your downloads.";
     } catch (e) { msg.className = "error"; msg.textContent = e.message; } finally { open.disabled = false; }
@@ -592,7 +594,7 @@ function dosExport(box, r) {
   const open = btn("", () => dosMenu(hold, open, save), "pill"); open.append(el("i", "▼"), el("span", label())); open.id = "dos-export"; open.setAttribute("aria-pressed", "true");
   open.setAttribute("aria-haspopup", "true"); open.setAttribute("aria-expanded", "false"); open.setAttribute("aria-label", "Export: choose what");
   hold.append(open); bar.append(el("span", "Export:"), hold, msg);
-  const x = el("section", undefined, "rep last"); x.append(bar, el("p", "You can export: " + DOS_FILES.map(([, name]) => name).join("; ") + ". The others are PDF files (A4), ready to print.", "hint")); box.append(x);
+  const x = el("section", undefined, "rep last"); x.append(bar, el("p", "You can export: " + DOS_FILES.map(([, name]) => name).join("; ") + ". All puts the other five into one .zip, each as a file of its own. Details, To Do and Recommendations are PDF files (A4), ready to print.", "hint")); box.append(x);
 }
 function dosMenu(hold, open, pick) {
   const was = hold.querySelector(".menu");
@@ -631,7 +633,7 @@ const DOS_DO = {  // the buttons of each step
   brokers: () => [incSmall(incYou("Start removal requests"), () => ltrAll(dos.d.brokers.filter((b) => b.status === "found"))), incSmall("See data brokers", () => vwTo("tools", "inc-brokers"))],
   newsletters: () => [incSmall("Open Newsletters", () => vwTo("scan", "inc-subs"))],
   requests: () => [incSmall("Open Removal requests", () => vwTo("dashboard", "inc-removals"))],
-  old: () => [incSmall("See old accounts", dosOld), ...(incPerson ? [] : [incSmall("Use your assistant (MCP)", dosAssist)])],
+  old: (x) => [...(x.rows.some(([name]) => name === "Old accounts") ? [incSmall("See old accounts", dosOld)] : []), ...(x.rows.some(([name]) => name === "Old pages") ? [incSmall("See the pages", () => incOpen("mentions"))] : []), ...(incPerson ? [] : [incSmall("Use your assistant (MCP)", dosAssist)])],
 };
 function dosTodo(d) {
   const open = d.todo.filter((x) => !x.done), did = d.todo.filter((x) => x.done), out = [];

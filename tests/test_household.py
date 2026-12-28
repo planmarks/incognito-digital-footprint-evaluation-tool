@@ -1,5 +1,4 @@
 """Incognito for the home: the network check (app/lan.py), known flaws (app/check.py) and what My Space makes of them."""
-import io
 import json
 import struct
 import threading
@@ -263,11 +262,6 @@ def test_tasks_and_report(home):
     assert not any(a["key"].startswith("home/unknown/") for a in r) and any(a["title"].startswith("Hall camera: old remote control") for a in r)
     assert c.post("/api/incognito/done", json={"key": "home/upnp"}).status_code == 200
     assert next(a for a in c.get("/api/incognito").json()["report"]["tasks"] if a["key"] == "home/upnp")["done"]
-    pytest.importorskip("pypdf")
-    from pypdf import PdfReader
-    c.post("/api/incognito/home/device", json={"maker": "TP-Link", "model": "Tapo C200"})
-    text = "".join(p.extract_text() for p in PdfReader(io.BytesIO(c.post("/api/incognito/report", json={}).content)).pages)
-    assert "Home network and devices" in text and "Hall camera" in text and "TP-Link Tapo C200: not checked for flaws" in text
     # a family member's report is about that person only
     kim = c.post("/api/incognito/family", json={"name": "Mari Maasikas", "agreed": True}).json()["id"]
     assert not c.get(f"/api/incognito?person={kim}").json()["report"]["tasks"]

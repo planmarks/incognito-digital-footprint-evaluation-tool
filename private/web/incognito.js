@@ -734,7 +734,7 @@ function incPages(p, r, d) {
     if (y.why && y.on === "unknown") t.append(el("small", y.why));
     t.append(el("small", /^(Added by you|Found earlier)$/.test(y.by[0]) ? y.by[0] : "Found with " + y.by.slice(0, 4).join(", "), "inc-by"));
     const acts = el("span", undefined, "inc-acts");
-    acts.append(dosButtons("page/" + y.url));
+    acts.append(dosButtons("page/" + y.url, { life: true }));
     acts.append(dlsAsk(y.url, () => dos.d.marks[y.url] === "me"), incLink("Open", y.url));
     x.append(t, acts);
     return dosRow(x, "page/" + y.url);
