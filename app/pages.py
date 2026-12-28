@@ -99,7 +99,7 @@ def _passage(text, m):
 
 
 def look(raw, url, names, terms=(), also=()):
-    """{on: yes | no | unknown, title, date, quote, where, terms, also}. on is about names or terms; also is only noted."""
+    """{on: yes | no | unknown, title, date, quote, where, names, also}. on is about names or terms; names (which of them) and also are only noted."""
     title, about, date, main, whole, code = _pdf(raw) if raw[:5] == b"%PDF-" else _html(raw)
     title, about, main, whole, code = (unicodedata.normalize("NFC", x) for x in (title, about, main, whole, code))
     places = [("text", main), ("text", whole), ("title", title), ("title", about), ("code", code)]
@@ -114,16 +114,17 @@ def look(raw, url, names, terms=(), also=()):
                 break
         if found:
             break
+    said = [n for n in names if (p := _name(n)) and any(p.search(f) for _, _, f in folded)]
     if not found:  # example.com/janetamm: the name written together in the address
         slug = re.sub(r"[^\w]", "", fold(unquote(urlsplit(url).path)))
         for n in names:
             w = re.sub(r"[^\w]", "", fold(n))
             if len(n.split()) > 1 and len(w) > 7 and w in slug:
-                found = ("address", "")
+                found, said = ("address", ""), [n]
                 break
     text = " ".join(f for _, _, f in folded)
     # a page with hardly any words shows its text only in a browser: that is not a no
     on = "yes" if found else "no" if len(whole.strip()) > 400 else "unknown"
     return {"on": on, "title": re.sub(r"\s+", " ", title)[:200], "date": m[0] if (m := re.match(r"\d{4}-\d\d-\d\d", date)) else "",
-            "quote": found[1][:400] if found else "", "where": found[0] if found else "",
+            "quote": found[1][:400] if found else "", "where": found[0] if found else "", "names": said,
             "also": [a for a in also if a.strip() and _term(a.strip()).search(text)][:10]}

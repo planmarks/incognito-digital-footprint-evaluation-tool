@@ -1,7 +1,7 @@
 """Removal requests that your assistant writes in your own mailbox, over MCP (assistant.py has the tools): to websites with pages about you, platforms
 with an old account of yours, data brokers, and the Internet Archive.
 
-You decide what is about you: only pages you marked Correct count, and accounts you marked Correct and Old. The assistant finds the privacy address on
+You decide what is about you and has to go: only pages you marked Correct and Unwanted count, and accounts you marked Correct and Old. The assistant finds the privacy address on
 the website itself; one that does not belong to the website is only for a draft, which you check. It says what it did with each letter: a mail that was
 sent starts the month to answer, a draft waits until you say that you sent it. Kept in Incognito's file:
     given   {target: the letter as it was handed out}, until the assistant says what became of it
@@ -51,13 +51,13 @@ def taken(d):
 
 
 def _found(d):
-    """What you marked as yours: {address: (key, title, what it shows)}. Accounts only if they are Old, because the others you still use."""
+    """What you want gone: {address: (key, title, what it shows)}. Pages you marked Unwanted, and accounts that are Old, because the others you still use."""
     pages, out, seen = {y["url"]: y for y in inc._rows(d["results"].get("mentions"))}, {}, taken(d)
     for k, value in d["marks"].items():
         account = k.startswith("account/")
         url = k.removeprefix("account/")
         y = {} if account else pages.get(url)
-        if value != "me" or y is None or y.get("gone") or not lines(url) or (account and d["state"].get(k) != "old") or inc.spelling(url) in seen:
+        if value != "me" or y is None or y.get("gone") or not lines(url) or (d["state"].get(k) != "old" if account else d["wish"].get("page/" + url) != "unwanted") or inc.spelling(url) in seen:
             continue
         seen.add(inc.spelling(url))
         out[url] = (k if account else "page/" + url, y.get("page_title") or y.get("title") or "", y.get("shows") or [])
@@ -84,7 +84,7 @@ def targets(d, box):
         if b.get("engine") or b.get("draft") or (b.get("nomail") and b.get("tried")):  # tried: no address was found on their website either
             continue
         kind = firms.step(b) if not b.get("own") else "remind" if b["status"] == "asked" and b["late"] and b["next"] == "remind" else ""
-        if not kind and not b["status"] and there.get(b["id"]):  # you marked a page of theirs as correct, so they have you
+        if not kind and not b["status"] and there.get(b["id"]):  # you want a page of theirs gone, so they have you
             kind = "object" if b.get("register") else "erase"
         if not kind:
             continue

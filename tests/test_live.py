@@ -64,6 +64,7 @@ def test_bell_starts_anew_after_ok(c, on, later):  # noqa: F811
 def test_letters_and_newsletters(c, on, later):  # noqa: F811
     i = ids(on)
     c.post("/api/incognito/mark", json={"keys": ["page/" + P["a"]], "value": "me"})
+    c.post("/api/incognito/wish", json={"keys": ["page/" + P["a"]], "value": "unwanted"})
     for kind in ("erase", "access"):  # written again: one letter
         on("prepare_letter", target="page:" + i[P["a"]], kind=kind, language="en", why="It shows your email")
     assert live(c)["letters"] and len(c.get("/api/incognito/assistant").json()["drafts"]) == 1

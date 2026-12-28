@@ -105,6 +105,7 @@ def load():
     d["settings"]["skip"] = {k: [str(x) for x in v] for k, v in (d["settings"].get("skip") or {}).items() if k in ("emails", "phones", "usernames") and isinstance(v, list)}
     d.setdefault("marks", {})  # page: "me", "not" or "gone" (it was about you and was taken down), as you said
     d.setdefault("state", {})  # an account or a page you marked correct: "active" or "old" (still reachable, or not), as you said
+    d.setdefault("wish", {})  # a page you marked correct: "ok" (it may stay) or "unwanted" (it has to go), as you said. {page/address: that}
     d.setdefault("absent", {})  # {address at a big site you look at yourself: when you said that you are not there}
     d.setdefault("removed", {})  # {what is marked "gone": when, and what it was}
     d.setdefault("back", {})  # {what a scan found again although you marked it "gone": when}. Your mark stays; you decide
@@ -1139,7 +1140,8 @@ def _same(marks, users):
 def forget(d, k):
     for x in ("marks", "state", "removed", "back"):
         d[x].pop(k, None)
-    d["state"].pop("page/" + k, None)  # pages have their mark under the address alone
+    for x in ("state", "wish"):
+        d[x].pop("page/" + k, None)  # pages have their mark under the address alone
 
 
 def new_vault():
@@ -1395,7 +1397,7 @@ def _look(urls, who, t, s, known=None, tell=True, had=(), most=None):
     for u in urls:
         k = (known or {}).get(u)
         if k and k.get("sig") == sig and time.time() - k["read"] < 30 * 86400:
-            out[u] = {f: k[f] for f in ("on", "quote", "where", "also", "shows", "date", "gone", "why", "read", "sig", "page_title") if f in k}
+            out[u] = {f: k[f] for f in ("on", "quote", "where", "names", "also", "shows", "date", "gone", "why", "read", "sig", "page_title") if f in k}
         else:
             todo.append(u)
     todo = todo[:most]
@@ -1449,7 +1451,7 @@ def _check(rows, urls, d, t, who, earlier):
         was = before.get(r["url"])
         r.update(read.get(r["url"], {}))
         if was and r.get("on", "unknown") == "unknown" and not r.get("gone"):  # closed today, but it named you before
-            r.update({k: was[k] for k in ("on", "quote", "where", "also", "date") if k in was})
+            r.update({k: was[k] for k in ("on", "quote", "where", "names", "also", "date") if k in was})
         elif r.get("on", "unknown") == "unknown" and not r.get("gone") and named(f"{r['title']}\n{r['text']}", who, terms):
             r.update(on="yes", where="search", quote=r["text"])  # the site lets no program in, but the search result names you
     fine = {r["url"]: r for r in rows if r.get("on") == "yes" and not r.get("gone") and d["marks"].get(r["url"]) not in ("not", "gone")}
@@ -1617,7 +1619,7 @@ def _mentions(jobs):
                 add("Podcasts", [], str(e))
     # what you added, and pages that named you before: a search engine does not show the same pages every time
     now = {r["url"] for x in items.values() for r in x["results"]}
-    keep = ("url", "title", "text", "on", "where", "quote", "also", "date")
+    keep = ("url", "title", "text", "on", "where", "quote", "names", "also", "date")
     add("Added by you", [{k: a[k] for k in keep if k in a} for a in d["added"]])
     add("Found earlier", [{k: r[k] for k in keep if k in r} for r in earlier
                           if r["url"] not in now and r["url"] not in {a["url"] for a in d["added"]}

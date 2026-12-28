@@ -268,6 +268,7 @@ details { margin:8px 0; }
 [data-mark=me] { --say:var(--good-fill); } [data-mark=not] { --say:var(--bar-hot); } [data-mark=gone] { --say:var(--bar); } .hh-new { --say:#e89a2b; }
 [data-mark=not] > :first-child { opacity:.6; text-decoration:line-through; } [data-mark=gone] > :first-child { opacity:.45; }
 .inc-page { align-items:flex-start; } .inc-page .inc-acts { flex:0 1 auto; justify-content:flex-end; max-width:560px; } .inc-page .dos-say { justify-content:flex-end; }
+.dos-page { align-items:flex-start; } .dos-page > .dos-say { flex:0 1 auto; max-width:325px; justify-content:flex-end; }
 .inc-quote { margin:5px 0; padding-left:10px; border-left:2px solid var(--bar); color:var(--ink) !important; } .inc-also { color:var(--good) !important; }
 .inc-src { font-size:14px; margin:4px 0 10px; }
 .inc-src:has(+ .item) { margin-bottom:12px; }
@@ -481,7 +482,7 @@ ol.steps { margin:12px 0; padding-left:22px; display:grid; gap:10px; } ol.steps 
   .panel, .dos > .panel, #settings .panel { padding:18px 16px 20px; } .fold-btn::before { margin-left:0; } .fold details > :not(summary), .fold details > .item { margin-left:0; } .fold summary { padding-left:0; } .fold summary::before { margin-left:0; }
   .inc-removal { grid-template-columns:minmax(0,1fr) auto; padding:13px 18px; } .inc-removal .inc-bar { grid-column:1/-1; flex-wrap:wrap; }
   .inc-live { padding:18px 16px !important; } .inc-live-grid, .dos-grid { grid-template-columns:minmax(0,1fr); } .inc-radar svg { width:220px; } .inc-hit { padding:14px 18px; }
-  .item { flex-wrap:wrap; } .inc-row > :first-child { flex-basis:100%; } .hh-line > .inc-badge { order:-4; } .inc-page .inc-acts, .inc-page .dos-say { justify-content:flex-start; } .dos-map, .sk-map { height:400px; } .dos-task > :not(summary) { margin-left:0; }
+  .item { flex-wrap:wrap; } .inc-row > :first-child { flex-basis:100%; } .hh-line > .inc-badge { order:-4; } .inc-page .inc-acts, .inc-page .dos-say, .dos-page > .dos-say { justify-content:flex-start; } .dos-map, .sk-map { height:400px; } .dos-task > :not(summary) { margin-left:0; }
 }
 @media (max-width:560px) { .inc-removal { grid-template-columns:minmax(0,1fr); } .inc-removal-info { grid-template-columns:minmax(0,1fr); gap:2px; } .inc-removal-info dd { margin-bottom:9px; } .inc-tiles, .inc-charts, .sk-tiles { grid-template-columns:minmax(0,1fr); } .inc-tile { min-height:190px; } .bell-panel { position:fixed; top:80px; left:12px; right:12px; width:auto; } }
 @media (prefers-reduced-motion:reduce) { *, *::before, *::after { transition:none !important; animation:none !important; } }

@@ -106,10 +106,11 @@ def incognito():
     t = inc.targets()
     graph, report, points, total, given = dossier.graph(d, t), dossier.report(d, t), score.score(d, t), inc.summary(d["results"], d["marks"], d["state"]), inc.given(t)
     brokers, asks, subs = letters.brokers(), letters.asks(), newsletters.counts()
-    return JSONResponse({"targets": t, "queries": inc.queries(t), "parts": inc.parts(), "details": dossier.details(), "dossier": graph, "overview": summary.make(d, t, graph, report, points, total, given, brokers, asks), "new": dossier.new(d, t), "subs": subs, "platforms": dossier.on_platforms(dossier.findings(d, t)), "report": report, "todo": todo.make(d, report["findings"], summary.requests(brokers, asks)[0], subs), "person": inc._person.get(), "family": inc.family(), "social_names": biz.SOCIAL, "results": d["results"], "progress": inc.progress(),
+    fs = dossier.findings(d, t)
+    return JSONResponse({"targets": t, "queries": inc.queries(t), "parts": inc.parts(), "details": dossier.details(), "dossier": graph, "overview": summary.make(d, t, graph, report, points, total, given, brokers, asks), "new": dossier.new(d, t), "subs": subs, "platforms": dossier.on_platforms(fs), "pages": dossier.on_pages(d, fs, t), "report": report, "todo": todo.make(d, report["findings"], summary.requests(brokers, asks)[0], subs), "person": inc._person.get(), "family": inc.family(), "social_names": biz.SOCIAL, "results": d["results"], "progress": inc.progress(),
             "settings": {"auto": bool(d["settings"].get("auto")), "hibp": bool(d["settings"].get("hibp_key")), "tools": d["settings"]["tools"],
                          "pages": d["settings"]["pages"], "search_keys": {e: bool((d["settings"].get("search_keys") or {}).get(e)) for e in inc.PAID}, "scope": d["settings"]["scope"], "skip": d["settings"]["skip"]},
-            "marks": d["marks"], "state": d["state"], "cleared": d["cleared"], "absent": list(d["absent"]), "copies": [x["url"] for x in inc.old_copies(d)], "back": {k: x["time"] for k, x in d["back"].items()}, "plan": len(inc.searches({**t, **inc._searched(t, d["settings"])}, d["settings"]["pages"], d)),
+            "marks": d["marks"], "state": d["state"], "wish": d["wish"], "cleared": d["cleared"], "absent": list(d["absent"]), "copies": [x["url"] for x in inc.old_copies(d)], "back": {k: x["time"] for k, x in d["back"].items()}, "plan": len(inc.searches({**t, **inc._searched(t, d["settings"])}, d["settings"]["pages"], d)),
             "browser": list(dict.fromkeys(q for q, _ in inc.searches(t, d["settings"]["pages"], d))),
             "installed": inc.installed(), "summary": total, "leaked": leaks.leaked(d["results"], d["marks"], t), "unchecked": leaks.unchecked(d["results"], t), "score": points, "history": d["history"][-12:],
             "brokers": brokers, "asks": asks, "advice": d["advice"], "drafts": assistant.drafts(d), "assistant": live, "claude": claude.state(), "delist": {"names": delist.names(), "reasons": {k: v[0] for k, v in delist.REASONS.items()}}, "statuses": inc.STATUS, "vault": vault.state(), "given": given, "given_all": inc.given_all()})  # plain data already: FastAPI need not walk through all of it once more
@@ -293,6 +294,17 @@ def incognito_state(b: Life):
     return {"ok": True}
 
 
+class Wish(BaseModel):
+    keys: list[Annotated[str, Field(max_length=600)]] = Field(min_length=1, max_length=2000)  # page finding keys
+    value: Literal["", "ok", "unwanted"] = ""
+
+
+@api.post("/incognito/wish")
+def incognito_wish(b: Wish):
+    dossier.wish(b.keys, b.value)
+    return {"ok": True}
+
+
 class Absent(BaseModel):
     urls: list[Annotated[str, Field(max_length=600)]] = Field(min_length=1, max_length=100)  # of big sites you look at yourself
     absent: bool = True
@@ -342,7 +354,7 @@ def incognito_report(b: Paper):
 
 
 class Sheet(BaseModel):
-    what: Literal["findings", "platforms", "requests", "links"]
+    what: Literal["findings", "platforms", "pages", "requests", "links"]
 
 
 @api.post("/incognito/export")

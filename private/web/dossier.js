@@ -1,7 +1,10 @@
 "use strict";
 // Incognito's dossier: a map of how a person's details, accounts, leaks and pages hang together, the report of what to do,
 // and the buttons that say if a finding is correct. Loaded after incognito.js and uses its helpers. Names start with dos.
-const dos = { view: "map", sure: false, off: new Set(), pick: "", at: new Map(), who: null, d: null, box: null, types: new Set(), sites: new Set(), only: new Set(), by: { users: "", emails: "" }, find: "", map: null, list: null, saved: 0, n: 0, turn: 0, shown: 0, held: false };
+const dos = { view: "map", sure: false, off: new Set(), pick: "", at: new Map(), who: null, d: null, box: null, types: new Set(), sites: new Set(), only: new Set(), by: { users: "", emails: "" }, find: "", pages: null, map: null, list: null, saved: 0, n: 0, turn: 0, shown: 0, held: false };
+const dosClean = () => ({ sure: false, only: new Set(), by: { kind: "", piece: "" }, find: "", types: new Set(), sites: new Set() });  // what is chosen in Pages. For Platforms it is in dos itself
+dos.pages = dosClean();
+const dosNow = () => (dos.view === "pages" ? dos.pages : dos);
 addEventListener("pointerdown", () => { dos.held = true; }, true);  // nothing is drawn anew under a click that is on its way
 for (const k of ["pointerup", "pointercancel", "blur"]) addEventListener(k, (ev) => { if (k !== "blur" || ev.target === window) setTimeout(() => { dos.held = false; }, 0); }, true);
 const DOS_KINDS = { name: "Names", email: "Emails", user: "Usernames", phone: "Phones", domain: "Domains", plate: "Number plates", stealer: "Infected computers", password: "Leaked passwords", google: "Google", leak: "Leaks", username: "Usernames found", address: "Emails found", account: "Accounts", sender: "Mail senders", page: "Pages", home: "Home network", device: "Device", broker: "Data broker" };
@@ -17,15 +20,15 @@ DOS_ICON.broker = "M5 21V4h9v17M14 21V9h5v12M3 21h18M8 7h2M8 11h2M8 15h2M17 13h0
 const dosWord = (v) => (v === "me" ? "Correct" : v === "not" ? "False" : v === "gone" ? "Removed" : "");
 async function dosSay(keys, value) {
   await post(incUrl("/mark"), { keys, value });
-  for (const k of keys) { const at = k.replace(/^page\//, ""); if (value) dos.d.marks[at] = value; else delete dos.d.marks[at]; if (value !== "me") delete dos.d.state[k]; }
+  for (const k of keys) { const at = k.replace(/^page\//, ""); if (value) dos.d.marks[at] = value; else delete dos.d.marks[at]; if (value !== "me") { delete dos.d.state[k]; delete dos.d.wish[k]; } }
   document.querySelectorAll("#incognito [data-key]").forEach((x) => { if (keys.includes(x.dataset.key)) x.dataset.mark = value; });
   document.querySelectorAll("#incognito .dos-say").forEach((x) => { if (keys.includes(x.dataset.for)) x.show(value); });
   dosSoon();
 }
-async function dosLifeSay(key, value) {  // an account or a page marked correct: active (still reachable) or old (gone, locked or out of date)
-  await post(incUrl("/state"), { keys: [key], value });
-  if (value) dos.d.state[key] = value; else delete dos.d.state[key];
-  document.querySelectorAll("#incognito .dos-life").forEach((x) => { if (x.dataset.for === key && x.show) x.show(value); });
+async function dosMore(what, key, value) {  // more about what is marked correct. state: active (still reachable) or old (gone, locked or out of date). wish, for a page: ok (it may stay) or unwanted
+  await post(incUrl("/" + what), { keys: [key], value });
+  if (value) dos.d[what][key] = value; else delete dos.d[what][key];
+  document.querySelectorAll("#incognito .dos-life." + what).forEach((x) => { if (x.dataset.for === key && x.show) x.show(value); });
   dosSoon();
 }
 const dosWait = (ms) => new Promise((r) => { setTimeout(r, ms); });
@@ -80,36 +83,36 @@ function dosButtons(key, opts = {}) {
   const yes = make("me", "Correct", "Correct: it is yours. Keep it in the dossier and on the map"), no = make("not", "False", "False: it is not yours. Hide it and leave it out");
   const at = key.replace(/^page\//, ""), back = dos.d.back[at] && incBadge("note", (key.startsWith("password/") ? "Confirmed in a leak " : "Found again ") + dosDay(dos.d.back[at]));
   const gone = /^(account|google|page)\//.test(key) && make("gone", "Removed", "Removed: it was yours and has been taken down. Keep it on record, off the active list");  // what leaked cannot be taken back
-  // active / old: once an account or a page is marked correct, say whether it is still there (green) or gone, locked or out of date (orange)
-  const isPage = /^page\//.test(key);
-  let life = null;
-  if (opts.life && /^(account|page)\//.test(key)) {
-    life = el("span", undefined, "dos-life"); life.dataset.for = key;
-    const lb = (value, sign, title) => {
+  // two more that belong together, once it is marked correct. The first is green on the map, the second orange
+  const isPage = /^page\//.test(key), extra = [];
+  const pair = (what, ...both) => {
+    const x = el("span", undefined, "dos-life " + what); x.dataset.for = key;
+    const buttons = both.map(([value, sign, title], i) => {
       const b = btn(sign, async () => {
         const next = b.getAttribute("aria-pressed") === "true" ? "" : value;
-        life.querySelectorAll("button").forEach((x) => { x.disabled = true; });
-        try { await dosLifeSay(key, next); }
+        buttons.forEach((y) => { y.disabled = true; });
+        try { await dosMore(what, key, next); }
         catch (e) { await question({ title: "Not saved", text: e.message, ok: "OK" }); }
-        life.querySelectorAll("button").forEach((x) => { x.disabled = false; });
-      }, "small " + { active: "live", old: "old" }[value]);
+        buttons.forEach((y) => { y.disabled = false; });
+      }, "small " + ["live", "old"][i]);
       b.title = title; b.setAttribute("aria-label", title);
       return b;
-    };
-    const act = lb("active", "Active", isPage ? "Active: this page is still there and up to date. Green on the map" : "Active: you can still reach this profile. Green on the map");
-    const old = lb("old", "Old", isPage ? "Old: this page is out of date or gone. Orange on the map" : "Old: this profile is gone or locked. Orange on the map");
-    life.show = (v) => { act.setAttribute("aria-pressed", String(v === "active")); old.setAttribute("aria-pressed", String(v === "old")); };
-    life.append(act, old);
-    life.show(dos.d.state[key] || "");
-  }
-  // request removal: a GDPR letter to the site. For a correct page, or a correct account that you marked Old (gone or locked)
+    });
+    x.show = (v) => { buttons.forEach((b, i) => b.setAttribute("aria-pressed", String(v === both[i][0]))); okRemoval(); };
+    x.append(...buttons); extra.push(x);
+  };
+  if (opts.life && isPage) {
+    pair("wish", ["ok", "Acceptable", "Acceptable: this page may stay. Green on the map"], ["unwanted", "Unwanted", "Unwanted: this page has to go. Your assistant can ask the website to remove it. Orange on the map"]);
+    pair("state", ["active", "Active", "Active: this page is still there and up to date. Green on the map"], ["old", "Old", "Old: this page is out of date or gone. Orange on the map"]);
+  } else if (opts.life && /^account\//.test(key)) pair("state", ["active", "Active", "Active: you can still reach this profile. Green on the map"], ["old", "Old", "Old: this profile is gone or locked. Orange on the map"]);
+  // request removal: a GDPR letter to the site. For a correct page unless it is acceptable, or a correct account that you marked Old (gone or locked)
   const url = isPage ? at : (/^account\//.test(key) ? key.slice("account/".length) : "");
-  const removal = (isPage || (opts.life && /^account\//.test(key))) && url ? dosRemovalBtn(url, key, () => (dos.d.marks[at] || "") === "me" && (isPage || (dos.d.state[key] || "") === "old")) : null;
-  const okRemoval = () => removal?.show();
-  if (life) { const ls = life.show; life.show = (v) => { ls(v); okRemoval(); }; }
-  box.show = (v) => { for (const [b, w] of [[yes, "me"], [no, "not"], [gone, "gone"]]) if (b) b.setAttribute("aria-pressed", String(v === w)); if (life) life.hidden = v !== "me"; okRemoval(); };
+  const removal = (isPage || (opts.life && /^account\//.test(key))) && url ? dosRemovalBtn(url, key, () => (dos.d.marks[at] || "") === "me" && (isPage ? dos.d.wish[key] !== "ok" : dos.d.state[key] === "old")) : null;
+  function okRemoval() { removal?.show(); }
+  for (const x of extra) x.show(dos.d[x.classList[1]][key] || "");
+  box.show = (v) => { for (const [b, w] of [[yes, "me"], [no, "not"], [gone, "gone"]]) if (b) b.setAttribute("aria-pressed", String(v === w)); for (const x of extra) { x.hidden = v !== "me"; if (v !== "me") x.show(""); } okRemoval(); };
   if (back) box.append(back);
-  box.append(yes, no, ...(gone ? [gone] : []), ...(life ? [life] : []), ...(removal ? [removal] : []));
+  box.append(yes, no, ...(gone ? [gone] : []), ...extra, ...(removal ? [removal] : []));
   box.show(dos.d.marks[at] || "");
   return box;
 }
@@ -133,7 +136,7 @@ function dosAll(keys) {  // for a whole username or email at once
 // ---------- the panel
 function dosPanel(d) {
   dos.d = d;
-  if (dos.who !== incPerson) { dos.who = incPerson; dos.pick = ""; dos.at.clear(); dos.map = null; dos.by = { users: "", emails: "" }; dos.find = ""; }
+  if (dos.who !== incPerson) { dos.who = incPerson; dos.pick = ""; dos.at.clear(); dos.map = null; dos.by = { users: "", emails: "" }; dos.find = ""; dos.pages = dosClean(); }
   dos.box = el("section", undefined, "dos");
   dos.box.id = "inc-dossier";
   dosDraw();
@@ -141,11 +144,11 @@ function dosPanel(d) {
 }
 const dosKeys = (w) => w.types.flatMap((k) => k.platforms.flatMap((x) => x.finds.map((f) => f.key)));
 function dosStays(d) {  // you are going through what you have not looked at: the list stays, so that no row moves under your mouse. -> its new filters, or nothing if it has to be drawn anew
-  const l = dos.list;
-  if (dos.view !== "platforms" || !dos.only.has("new") || !l?.box.isConnected || dosKeys(d.platforms).some((k) => !l.keys.has(k))) return null;
-  const x = document.createDocumentFragment(), was = JSON.stringify(dos.by);
-  dosWhere(x, d.platforms);
-  return JSON.stringify(dos.by) === was && [...x.children].filter((y) => y.matches(".dos-chips, .dos-by"));
+  const l = dos.list, now = dosNow();
+  if (!DOS_LISTS[dos.view] || l?.view !== dos.view || !now.only.has("new") || !l.box.isConnected || dosKeys(d[dos.view]).some((k) => !l.keys.has(k))) return null;
+  const x = document.createDocumentFragment(), was = JSON.stringify(now.by);
+  dosWhere(x, d[dos.view]);
+  return JSON.stringify(now.by) === was && [...x.children].filter((y) => y.matches(".dos-chips, .dos-by"));
 }
 function dosDraw(fresh) {
   const i = document.activeElement, at = i?.id === "dos-find" && [i.selectionStart, i.selectionEnd];
@@ -156,7 +159,7 @@ function dosDrawn(fresh) {  // fresh: only the numbers changed, you did not choo
   const d = dos.d, box = el("div", undefined, "panel"), tabs = [];
   const n = d.dossier.nodes.filter((x) => x.id !== "me" && !(x.kind in { name: 1, email: 1, user: 1, phone: 1, domain: 1, plate: 1 })), sure = d.report.findings.length;
   const about = (n.length || sure ? `${sure} correct, ${d.report.unmarked} not looked at, ${d.report.false} false${d.report.removed.length ? `, ${d.report.removed.length} removed` : ""}` : "Run a scan first. What it finds is drawn here.");
-  for (const [k, name] of [["map", "Map"], ["platforms", "Platforms"], ["report", "Report"], ["advice", "Recommendations"]]) {
+  for (const [k, name] of [["map", "Map"], ["platforms", "Platforms"], ["pages", "Pages"], ["report", "Report"], ["advice", "Recommendations"]]) {
     const b = btn(name, () => { dos.view = k; dosDraw(); }, "pill"); b.setAttribute("aria-pressed", String(dos.view === k)); tabs.push(b);
   }
   const head = vwTitle(incPerson ? "Dossier of " + incFirst() : "Dossier", about, ...tabs), there = dos.view === "map" && dos.map?.el.parentNode;
@@ -175,7 +178,7 @@ function dosDrawn(fresh) {  // fresh: only the numbers changed, you did not choo
   dos.box.replaceChildren(head, box);
   if (dos.view === "advice") { recDraw(box, d); return; }
   if (dos.view !== "report") dosNew(box, d.new);
-  if (n.length || sure || d.todo.length) { if (dos.view === "map") dosMap(box); else if (dos.view === "platforms") { dosWhere(box, d.platforms); dos.list = { box, keys: new Set(dosKeys(d.platforms)) }; } else dosReport(box, d); }
+  if (n.length || sure || d.todo.length) { if (dos.view === "map") dosMap(box); else if (DOS_LISTS[dos.view]) { dosWhere(box, d[dos.view]); dos.list = { box, view: dos.view, keys: new Set(dosKeys(d[dos.view])) }; } else dosReport(box, d); }
   if (!box.childNodes.length) box.append(el("p", "Nothing here yet.", "hint"));
 }
 
@@ -413,45 +416,90 @@ function dosSide(side, x, near, names, pick, g) {
 const dosName = (x) => x.title + ({ leak: " (leak)", account: " (account)", sender: " (mail sender)", google: " (Google)", stealer: " (infected computer)", password: " (password)" }[x.kind] || "");
 const INC_FOUND = { password: 1, username: 1, address: 1, stealer: 1, google: 1, leak: 1, account: 1, sender: 1, page: 1 };  // the kinds that are findings, not your own details
 
-// ---------- the platforms: where the accounts are, by type
+// ---------- the platforms: where the accounts are, by type. And in the same way the pages that mention you, by the type of website
 function dosPlatforms(type) {  // from the statistics, with one type open
   if (type) { dos.types.add(type); dos.sure = false; dos.only.clear(); dos.by = { users: "", emails: "" }; dos.find = ""; }
   dos.view = "platforms"; dosDraw(); go("dossier");
 }
-const DOS_ONLY = {  // the filters of the platforms: name, which accounts, what it says when you point at it
+const DOS_ONLY = {  // the filters: name, which accounts, what it says when you point at it
   new: ["Not looked at", (f) => !f.mark, "Accounts you have not marked yet. What you mark stays in the list until you choose a filter again"],
   active: ["Active", (f) => f.mark === "me" && dos.d.state[f.key] === "active", "Correct accounts and profile pages you marked Active"],
   old: ["Old", (f) => f.mark === "me" && dos.d.state[f.key] === "old", "Correct accounts and profile pages you marked Old"],
   asked: ["Requested removal", (f) => !!ltrAsked(dos.d, f.page ? f.key.replace(/^page\//, "") : f.key.replace(/^account\//, "")), "Accounts you asked a website to delete, still waiting for an answer"],
 };
-function dosWhere(box, w) {
-  const bar = el("div", undefined, "chips dos-chips"), only = btn("Only correct", () => { dos.sure = !dos.sure; if (dos.sure) dos.only.delete("new"); dosDraw(); }, "chip"), all = w.types.flatMap((k) => k.platforms.flatMap((x) => x.finds));
-  only.setAttribute("aria-pressed", String(dos.sure)); only.title = "Only accounts you marked Correct"; bar.append(only);
-  for (const [k, [name, is, tip]] of Object.entries(DOS_ONLY)) {  // more than one: accounts that fit any of them
-    const n = all.filter(is).length, b = btn(name + (n ? " " + incNum(n) : ""), () => { if (!dos.only.delete(k)) { dos.only.add(k); if (k === "new") dos.sure = false; } dosDraw(); }, "chip");
-    b.setAttribute("aria-pressed", String(dos.only.has(k))); b.title = tip; bar.append(b);
+const DOS_PAGES = {
+  new: ["Not looked at", (f) => !f.mark, "Pages you have not marked yet. What you mark stays in the list until you choose a filter again"],
+  ok: ["Acceptable", (f) => f.mark === "me" && dos.d.wish[f.key] === "ok", "Correct pages you marked Acceptable"],
+  unwanted: ["Unwanted", (f) => f.mark === "me" && dos.d.wish[f.key] === "unwanted", "Correct pages you marked Unwanted. Your assistant can ask the websites to remove them"],
+  asked: ["Requested removal", (f) => !!ltrAsked(dos.d, f.key.replace(/^page\//, "")), "Pages you asked a website to remove, still waiting for an answer"],
+};
+const dosPiece = ([kind, value]) => kind + "\n" + value;  // one detail on a page, in the menu
+const DOS_LISTS = {
+  platforms: { only: DOS_ONLY, one: "platform", many: "platforms", thing: "account", things: "accounts", hint: "Search by platform, address, username or email",
+    none: "No accounts were found yet. Run the checks of usernames and emails, or upload a mailbox under New Scan, Advanced.",
+    say: (n) => `Accounts on ${incNum(n)} ${n === 1 ? "platform" : "platforms"}. Profiles that turned up as pages are here too, posts and articles are not. False and removed ones are left out.`,
+    text: (f) => [f.url, ...f.users, ...f.emails, ...f.with], picks: dosPickOwn, of: (by) => [by.users, by.emails].filter(Boolean).join(" or "),
+    fits: (f, by) => !(by.users || by.emails) || f.users.includes(by.users) || f.emails.includes(by.emails) },  // both chosen: accounts of either
+  pages: { only: DOS_PAGES, one: "website", many: "websites", thing: "page", things: "pages", hint: "Search by website, title, address, text or detail",
+    none: "No pages were found yet. Run the check Pages about you under New Scan.",
+    say: (n, all) => incYou(`${incNum(all)} ${all === 1 ? "page that mentions" : "pages that mention"} you, on ${incNum(n)} ${n === 1 ? "website" : "websites"}. `) + "Under each one is what was found on it. False and removed ones are left out.",
+    text: (f) => [f.url, f.title, f.sub, ...f.with, ...f.holds.flat()], picks: dosPickHolds, of: (by) => (by.piece ? by.piece.split("\n")[1] : by.kind),
+    fits: (f, by) => (!by.kind || f.holds.some(([k]) => k === by.kind)) && (!by.piece || f.holds.some((x) => dosPiece(x) === by.piece)) },
+};
+function dosPick(k, name, every, groups) {  // a menu that filters the list. groups: [[title, [[value, text, how many]]]]
+  const s = el("select"), by = dosNow().by; s.id = "dos-by-" + k; s.setAttribute("aria-label", name); s.append(Object.assign(el("option", every), { value: "" }));
+  for (const [title, rows] of groups) {
+    const into = title ? Object.assign(el("optgroup"), { label: title }) : s; if (title) s.append(into);
+    for (const [value, text, n] of rows) into.append(Object.assign(el("option", `${text} (${incNum(n)})`), { value }));
   }
-  const pickers = el("div", undefined, "inc-bar dos-by"), order = { users: dos.d.targets.usernames, emails: dos.d.targets.emails };
-  for (const [k, every, name] of [["users", "All usernames", "Username"], ["emails", "All emails", "Email"]]) {  // only those that have accounts, in the order of the settings
+  s.value = by[k]; s.classList.toggle("on", !!by[k]);
+  s.onchange = () => { by[k] = s.value; dosDraw(); $(s.id)?.focus(); };
+  return s;
+}
+function dosPickOwn(all) {  // by username and by email: only those that have accounts, in the order of the settings
+  const order = { users: dos.d.targets.usernames, emails: dos.d.targets.emails }, out = [];
+  for (const [k, every, name] of [["users", "All usernames", "Username"], ["emails", "All emails", "Email"]]) {
     const n = new Map(), at = (v) => { const i = order[k].indexOf(v); return i < 0 ? 999 : i; };
     for (const f of all) for (const v of f[k]) n.set(v, (n.get(v) || 0) + 1);
     if (!n.has(dos.by[k])) dos.by[k] = "";
-    if (!n.size) continue;
-    const s = el("select"); s.id = "dos-by-" + k; s.setAttribute("aria-label", name); s.append(Object.assign(el("option", every), { value: "" }));
-    for (const v of [...n.keys()].sort((a, b) => at(a) - at(b) || a.localeCompare(b))) s.append(Object.assign(el("option", `${v} (${incNum(n.get(v))})`), { value: v }));
-    s.value = dos.by[k]; s.classList.toggle("on", !!dos.by[k]);
-    s.onchange = () => { dos.by[k] = s.value; dosDraw(); $(s.id)?.focus(); };
-    pickers.append(s);
+    if (n.size) out.push(dosPick(k, name, every, [["", [...n.keys()].sort((a, b) => at(a) - at(b) || a.localeCompare(b)).map((v) => [v, v, n.get(v)])]]));
   }
+  return out;
+}
+function dosPickHolds(all) {  // by what is on the page: the kind of detail, and one of them, such as one phone number
+  const by = dos.pages.by, kinds = new Map(), pieces = new Map(), out = [];
+  for (const f of all) {
+    for (const k of new Set(f.holds.map(([k]) => k))) kinds.set(k, (kinds.get(k) || 0) + 1);
+    for (const x of f.holds) if (x[1]) { const p = dosPiece(x), was = pieces.get(p); if (was) was[2]++; else pieces.set(p, [p, x[1], 1, x[0]]); }
+  }
+  if (!kinds.has(by.kind)) by.kind = "";
+  if (!pieces.has(by.piece) || by.kind && pieces.get(by.piece)[3] !== by.kind) by.piece = "";
+  const order = Object.keys(DOS_HOLDS), names = [...kinds.keys()].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  const groups = names.filter((k) => !by.kind || k === by.kind).map((k) => [by.kind ? "" : DOS_HOLDS[k], [...pieces.values()].filter((x) => x[3] === k).sort((a, b) => b[2] - a[2] || a[1].localeCompare(b[1]))]).filter(([, rows]) => rows.length);
+  if (names.length) out.push(dosPick("kind", "Data found on the page", "Any data", [["", names.map((k) => [k, DOS_HOLDS[k], kinds.get(k)])]]));
+  if (groups.length) out.push(dosPick("piece", "One detail found on the page", by.kind ? `Any ${by.kind === "Other words" ? "word" : by.kind.toLowerCase()}` : "Any detail", groups));
+  return out;
+}
+const DOS_HOLDS = { Name: "Names", "Date of birth": "Date of birth", "Home address": "Home address", "Phone number": "Phone numbers", Email: "Emails", Username: "Usernames", Website: "Websites", "Number plate": "Number plates",
+  "National ID number": "National ID number", "Device address (MAC)": "Device addresses (MAC)", "Other words": "Other words" };  // as in dossier.HOLDS
+function dosWhere(box, w) {
+  const l = DOS_LISTS[dos.view], now = dosNow(), what = dos.view;
+  const bar = el("div", undefined, "chips dos-chips"), only = btn("Only correct", () => { now.sure = !now.sure; if (now.sure) now.only.delete("new"); dosDraw(); }, "chip"), all = w.types.flatMap((k) => k.platforms.flatMap((x) => x.finds));
+  only.setAttribute("aria-pressed", String(now.sure)); only.title = `Only ${l.things} you marked Correct`; bar.append(only);
+  for (const [k, [name, is, tip]] of Object.entries(l.only)) {  // more than one: those that fit any of them
+    const n = all.filter(is).length, b = btn(name + (n ? " " + incNum(n) : ""), () => { if (!now.only.delete(k)) { now.only.add(k); if (k === "new") now.sure = false; } dosDraw(); }, "chip");
+    b.setAttribute("aria-pressed", String(now.only.has(k))); b.title = tip; bar.append(b);
+  }
+  const pickers = el("div", undefined, "inc-bar dos-by"); pickers.append(...l.picks(all));
   const find = el("input", undefined, "nws-find"), fold = incSmall("Collapse all", () => {
     const rows = [...dos.box.querySelectorAll(".dos-type")], open = !rows.some((x) => x.open);
     for (const x of rows) { if (!open) x.querySelectorAll(".dos-site[open]").forEach((y) => { y.open = false; }); x.open = open; }
-  }), save = incSmall("Export", async () => { if (await incFile("platforms", save)) { save.textContent = "Saved to your downloads"; setTimeout(() => { save.textContent = "Export"; }, 3000); } });
-  find.type = "search"; find.id = "dos-find"; find.maxLength = 200; find.autocomplete = "off"; find.placeholder = "Search the platforms"; find.value = dos.find;
-  find.setAttribute("aria-label", "Search by platform, address, username or email");
+  }), save = incSmall("Export", async () => { if (await incFile(what, save)) { save.textContent = "Saved to your downloads"; setTimeout(() => { save.textContent = "Export"; }, 3000); } });
+  find.type = "search"; find.id = "dos-find"; find.maxLength = 200; find.autocomplete = "off"; find.placeholder = "Search the " + what; find.value = now.find;
+  find.setAttribute("aria-label", l.hint); find.title = l.hint;
   let wait = 0; fold.id = "dos-fold";
-  find.oninput = () => { dos.find = find.value; clearTimeout(wait); wait = setTimeout(() => { if (list.isConnected) draw(); else dosDraw(); }, 150); };
-  save.title = "Save all platforms as a .csv file for a spreadsheet, whatever the filters show";
+  find.oninput = () => { now.find = find.value; clearTimeout(wait); wait = setTimeout(() => { if (list.isConnected) draw(); else dosDraw(); }, 150); };
+  save.title = `Save all ${what} as a .csv file for a spreadsheet, whatever the filters show`;
   const list = el("div", undefined, "dos-list"), draw = () => { list.replaceChildren(); dosList(list, w); dosFold(); };
   list.addEventListener("toggle", dosFold, true);
   pickers.prepend(find); pickers.append(fold, save);
@@ -462,14 +510,14 @@ function dosFold() {  // what the button that folds the types would do now
   const b = $("dos-fold"), rows = [...dos.box.querySelectorAll(".dos-type")];
   if (b) { b.hidden = !rows.length; b.textContent = rows.some((x) => x.open) ? "Collapse all" : "Expand all"; }
 }
-function dosList(box, w) {  // the platforms that fit the filters and the search
-  const by = dos.by, any = by.users || by.emails, words = dos.find.toLowerCase().split(/\s+/).filter(Boolean);  // both chosen: accounts of either
-  const said = (f, text) => { const t = [text, f.url, ...f.users, ...f.emails, ...f.with].join("\n").toLowerCase(); return words.every((x) => t.includes(x)); };
-  const fits = (f) => (!dos.sure || f.mark === "me") && (!any || f.users.includes(by.users) || f.emails.includes(by.emails)) && (!dos.only.size || [...dos.only].some((k) => DOS_ONLY[k][1](f)));
+function dosList(box, w) {  // the platforms or websites that fit the filters and the search
+  const l = DOS_LISTS[dos.view], now = dosNow(), by = now.by, any = l.of(by), words = now.find.toLowerCase().split(/\s+/).filter(Boolean);
+  const said = (f, text) => { const t = [text, ...l.text(f)].join("\n").toLowerCase(); return words.every((x) => t.includes(x)); };
+  const fits = (f) => (!now.sure || f.mark === "me") && l.fits(f, by) && (!now.only.size || [...now.only].some((k) => l.only[k][1](f)));
   const types = w.types.map((k) => ({ name: k.name, rows: k.platforms.map((x) => ({ name: x.name, finds: x.finds.filter((f) => fits(f) && (!words.length || said(f, k.name + "\n" + x.name))) })).filter((x) => x.finds.length) })).filter((k) => k.rows.length);
   const n = types.reduce((s, k) => s + k.rows.length, 0), max = Math.max(1, ...types.map((k) => k.rows.length));
-  if (!n) { box.append(el("p", w.count ? (words.length ? `Nothing fits “${dos.find.trim()}”${any || dos.sure || dos.only.size ? " with these filters" : ""}.` : any ? `No account of ${[by.users, by.emails].filter(Boolean).join(" or ")} fits these filters.` : dos.only.size === 1 && dos.only.has("new") ? "You have looked at every account." : dos.only.size ? `No account fits this: ${[...dos.only].map((k) => DOS_ONLY[k][0]).join(" or ")}.` : "No account is marked correct yet.") : "No accounts were found yet. Run the checks of usernames and emails, or upload a mailbox under New Scan, Advanced.")); return; }
-  box.append(el("p", `Accounts on ${incNum(n)} ${n === 1 ? "platform" : "platforms"}. Profiles that turned up as pages are here too, posts and articles are not. False and removed ones are left out.`, "hint inc-src"));
+  if (!n) { box.append(el("p", w.count ? (words.length ? `Nothing fits “${now.find.trim()}”${any || now.sure || now.only.size ? " with these filters" : ""}.` : any ? `No ${l.thing} with ${any} fits these filters.` : now.only.size === 1 && now.only.has("new") ? `You have looked at every ${l.thing}.` : now.only.size ? `No ${l.thing} fits this: ${[...now.only].map((k) => l.only[k][0]).join(" or ")}.` : `No ${l.thing} is marked correct yet.`) : l.none)); return; }
+  box.append(el("p", l.say(n, types.reduce((s, k) => s + k.rows.reduce((m, x) => m + x.finds.length, 0), 0)), "hint inc-src"));
   for (const k of types) {
     const x = el("details", undefined, "dos-type"), s = el("summary"), track = el("span", undefined, "track"), fill = el("span", undefined, "fill"), names = k.rows.map((y) => y.name);
     fill.style.width = (k.rows.length / max) * 100 + "%"; track.append(fill);
@@ -477,21 +525,21 @@ function dosList(box, w) {  // the platforms that fit the filters and the search
     x.append(s);
     let drawn = false;
     const draw = () => { if (drawn) return; drawn = true; x.append(...k.rows.map(dosSite)); };
-    x.open = words.length && n <= 100 || dos.types.has(k.name); if (x.open) draw();  // a search opens what it found, unless that is a lot
-    x.ontoggle = () => { if (x.open) draw(); if (words.length) return; if (x.open) dos.types.add(k.name); else dos.types.delete(k.name); };
+    x.open = words.length && n <= 100 || now.types.has(k.name); if (x.open) draw();  // a search opens what it found, unless that is a lot
+    x.ontoggle = () => { if (x.open) draw(); if (words.length) return; if (x.open) now.types.add(k.name); else now.types.delete(k.name); };
     box.append(x);
   }
 }
-function dosSite(x) {  // one row for each platform. With several accounts it opens to show them
-  const real = (f) => f.profile || dosHasPath(f.url), profiles = x.finds.filter(real), traces = x.finds.filter((f) => !real(f));  // an account of its own, or only a sign that your email is known there
-  const alone = x.finds.length === 1, rows = [...profiles.map((f) => dosFind(x, f, alone)), ...traces.map((f) => dosTrace(x, f, alone))];
+function dosSite(x) {  // one row for each platform or website. With several accounts or pages it opens to show them
+  const now = dosNow(), pages = dos.view === "pages", real = (f) => f.profile || dosHasPath(f.url), profiles = x.finds.filter(real), traces = x.finds.filter((f) => !real(f));  // an account of its own, or only a sign that your email is known there
+  const alone = x.finds.length === 1, rows = pages ? x.finds.map((f) => dosPage(x, f)) : [...profiles.map((f) => dosFind(x, f, alone)), ...traces.map((f) => dosTrace(x, f, alone))];
   if (alone) return rows[0];
   const box = el("details", undefined, "dos-site"), s = el("summary", undefined, "item inc-row"), t = el("span", x.name), sure = x.finds.filter((f) => f.mark === "me").length;
   const many = (n, one, more) => n && `${n} ${n === 1 ? one : more}`;
-  t.append(el("small", [many(profiles.length, "account", "accounts"), many(traces.length, "email trace", "email traces"), sure && `${sure} correct`].filter(Boolean).join(" · ")));
+  t.append(el("small", [...pages ? [many(x.finds.length, "page", "pages")] : [], !pages && many(profiles.length, "account", "accounts"), !pages && many(traces.length, "email trace", "email traces"), sure && `${sure} correct`].filter(Boolean).join(" · ")));
   s.append(t); box.append(s, ...rows);
-  box.open = dos.sites.has(x.name);
-  box.ontoggle = () => { if (box.open) dos.sites.add(x.name); else dos.sites.delete(x.name); };
+  box.open = now.sites.has(x.name);
+  box.ontoggle = () => { if (box.open) now.sites.add(x.name); else now.sites.delete(x.name); };
   return box;
 }
 function dosHasPath(url) { try { return new URL(url).pathname.replace(/\/+$/, "").length > 0; } catch { return /^https?:\/\/[^/]+\/[^/]/.test(url); } }
@@ -499,6 +547,15 @@ function dosFind(x, f, named) {  // a real profile: shown by its own address. na
   const at = f.url.replace(/^https?:\/\/(www\.)?/, "").slice(0, 80), row = el("div", undefined, "item inc-row"), t = el("span", named || !at ? x.name : at);
   if (named || f.page) t.append(el("small", [named && at, f.page && (incPerson ? "found as a page that mentions them" : "found as a page that mentions you")].filter(Boolean).join(" · ")));
   row.append(t, dosButtons(f.key, { life: true })); if (f.url) row.append(incLink("Open", f.url));
+  return dosRow(row, f.key);
+}
+function dosPage(x, f) {  // a page that mentions you, with what was found on it
+  const row = el("div", undefined, "item inc-row dos-page"), t = el("span", f.title), at = f.url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/+$/, "").slice(0, 80), on = {};
+  for (const [k, v] of f.holds) (on[k] ||= []).push(v);
+  t.append(el("small", [at, incDate(f.date)].filter(Boolean).join(" · ")));
+  if (f.sub) t.append(el("small", f.sub, "inc-quote"));
+  if (f.holds.length) t.append(el("small", "On the page: " + Object.entries(on).map(([k, v]) => (v.join("") ? `${k.toLowerCase()} ${v.join(", ")}` : k.replace(/^\w/, (c) => c.toLowerCase()))).join(" · "), "inc-also"));
+  row.append(t, dosButtons(f.key, { life: true }), incLink("Open", f.url));
   return dosRow(row, f.key);
 }
 function dosTrace(x, f, named) {  // an email trace: the platform merely showed your email, with a dropdown of exactly which addresses
@@ -633,7 +690,8 @@ const DOS_DO = {  // the buttons of each step
   brokers: () => [incSmall(incYou("Start removal requests"), () => ltrAll(dos.d.brokers.filter((b) => b.status === "found"))), incSmall("See data brokers", () => vwTo("tools", "inc-brokers"))],
   newsletters: () => [incSmall("Open Newsletters", () => vwTo("scan", "inc-subs"))],
   requests: () => [incSmall("Open Removal requests", () => vwTo("dashboard", "inc-removals"))],
-  old: (x) => [...(x.rows.some(([name]) => name === "Old accounts") ? [incSmall("See old accounts", dosOld)] : []), ...(x.rows.some(([name]) => name === "Old pages") ? [incSmall("See the pages", () => incOpen("mentions"))] : []), ...(incPerson ? [] : [incSmall("Use your assistant (MCP)", dosAssist)])],
+  old: (x) => [...(x.rows.some(([name]) => name === "Old accounts") ? [incSmall("See old accounts", dosOld)] : []), ...(x.rows.some(([name]) => name === "Unwanted pages") ? [incSmall("See unwanted pages", dosUnwanted)] : []), ...(x.rows.some(([name]) => name === "Old pages") ? [incSmall("See the pages", () => incOpen("mentions"))] : []),
+    ...(incPerson || x.rows.every(([name]) => name === "Old pages") ? [] : [incSmall("Use your assistant (MCP)", dosAssist)])],
 };
 function dosTodo(d) {
   const open = d.todo.filter((x) => !x.done), did = d.todo.filter((x) => x.done), out = [];
@@ -674,6 +732,10 @@ function dosAskLeaks() {  // the companies that lost the emails, each with its l
 function dosOld() {  // the platforms, with only the old accounts, all in sight
   dosPlatforms(); dos.sure = false; dos.only = new Set(["old"]); dos.by = { users: "", emails: "" }; dos.find = "";
   dos.d.platforms.types.forEach((k) => dos.types.add(k.name)); dosDraw(); scrollTo(0, 0);
+}
+function dosUnwanted() {  // the pages, with only the unwanted ones, all in sight
+  dos.view = "pages"; Object.assign(dos.pages, dosClean(), { only: new Set(["unwanted"]), types: new Set(dos.d.pages.types.map((k) => k.name)) });
+  dosDraw(); go("dossier"); scrollTo(0, 0);
 }
 async function dosAssist() {  // where it says what to tell an assistant, and where your own Claude can start
   await vwTo("tools", "inc-letters");

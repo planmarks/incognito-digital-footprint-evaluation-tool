@@ -191,7 +191,7 @@ function ltrPanel(d) {
     x.append(t, acts, ...ltrSaid(b)); return x;
   };
   p.append(cldBar("letters"), ...astDrafts(d));
-  if (!incPerson) p.append(ltrHelp("Removal mails", "It writes about pages you marked Correct and accounts you marked Old, and looks up the privacy address of each website.", LTR_ASK));
+  if (!incPerson) p.append(ltrHelp("Removal mails", "It writes about pages you marked Unwanted and accounts you marked Old, and looks up the privacy address of each website.", LTR_ASK));
   p.append(...open.sort((a, b) => b.late - a.late || (a.due || 9e12) - (b.due || 9e12)).map(line));
   if (done.length) { const x = el("details"); x.append(el("summary", `Closed (${done.length})`), ...done.map(line)); p.append(x); }
   return vwFold(p, open.length > 0 || !!d.drafts?.length);

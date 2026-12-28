@@ -423,13 +423,15 @@ def _details(t):
     return out
 
 
-def _targets(d):
-    """{target: what is needed to write to it}"""
+def _targets(d, had=False):
+    """{target: what is needed to write to it}. Pages only if you marked them Unwanted. had: also those you said nothing about, for the letters
+    that were prepared before."""
     asked = {line.strip() for b in d["asks"].values() if b["status"] == "asked" and not b["leak"] and not b.get("engine") for line in b["found"].splitlines()}
     asked |= {u for x in d["drafts"].values() if removals.ours(x) for u in removals.lines(x["found"])}  # it waits in your mailbox
     out = {}
     for k, y in _pages(d).items():
-        if d["marks"].get(y["url"]) == "me" and not y.get("gone") and y["url"] not in asked:
+        want = d["wish"].get("page/" + y["url"], "")
+        if d["marks"].get(y["url"]) == "me" and (want == "unwanted" or had and not want) and not y.get("gone") and y["url"] not in asked:
             out["page:" + k] = {"what": "a page about the person", "kinds": ["erase", "access"], "url": y["url"], "host": (urlsplit(y["url"]).hostname or "").removeprefix("www."),
                                 "title": y.get("page_title") or y.get("title") or "", "shows": y.get("shows") or []}
     for b in letters.firms():
@@ -443,13 +445,16 @@ def _targets(d):
     return out
 
 
-@tool("letters", "What a letter can be written about: pages the person confirmed, data brokers that have their data, requests that got no answer in time, and old archive copies. Also which of their details can go into a letter.", reads=True)
+NOT_THERE = "Pages the person did not mark Unwanted. They do that in Incognito: Dossier, Pages."
+
+
+@tool("letters", "What a letter can be written about: pages the person marked Unwanted, data brokers that have their data, requests that got no answer in time, and old archive copies. Also which of their details can go into a letter.", reads=True)
 def letter_targets(_):
     d, rules = inc.load(), _rules()
     done = {x["target"] for x in d["drafts"].values()}
     rows = [{"target": k, "what": x["what"], "kinds": x["kinds"], "name": x.get("name") or x["host"], **({"address": x["url"], "title": log.mask(x.get("title", ""), rules), "shows_their": x.get("shows", [])} if "url" in x else {}),
              "email_known": bool(x.get("to")), **({"was_due": x["due"]} if x.get("due") else {}), **({"their_form": x["form"]} if x.get("form") else {})} for k, x in _targets(d).items() if k not in done]
-    return {"targets": rows[:60], "more": max(0, len(rows) - 60), "already_prepared": len(done), "details_that_can_go_in": list(_details(inc.targets())),
+    return {"targets": rows[:60], "more": max(0, len(rows) - 60), "not_in_the_list": NOT_THERE, "already_prepared": len(done), "details_that_can_go_in": list(_details(inc.targets())),
             "kinds": {"erase": "delete the data", "access": "say what they have and where it is from: when it is not clear what they hold", "both": "say what they have, then delete it", "object": "show less than now: for companies that show the business register, where the name and role are public by law", "remind": "no answer in time", "complain": "to Estonia's data protection inspectorate, after a reminder"}}
 
 
@@ -503,7 +508,7 @@ def drafts(d):
     """For the page: the prepared letters whose target is still open. One that was answered or sent in the meantime is not needed."""
     if not d["drafts"]:
         return []
-    now = _targets(d)
+    now = _targets(d, had=True)
     return [{"id": k, **v} for k, v in d["drafts"].items() if (removals.open_(d, v) if removals.ours(v) else v["target"] in now)]
 
 
@@ -716,7 +721,7 @@ class RequestBox(Paged):
     mailbox: str = Field(min_length=5, max_length=254, description="The email address of the mailbox you can write in. Ask the person if you cannot see it")
 
 
-@tool("requests", "Whom a removal request can go to by mail: websites with pages the person confirmed, platforms where their account is old, data brokers, late answers that need a reminder, and the Internet Archive. For you to write to from the person's mailbox.", RequestBox, reads=True)
+@tool("requests", "Whom a removal request can go to by mail: websites with pages the person marked Unwanted, platforms where their account is old, data brokers, late answers that need a reminder, and the Internet Archive. For you to write to from the person's mailbox.", RequestBox, reads=True)
 def removal_requests(a):
     d, rules, box = inc.load(), _rules(), _box(a)
     if not inc.targets()["name"]:
@@ -729,7 +734,7 @@ def removal_requests(a):
                          **({"address_that_did_not_work": x["bad"]} if x.get("bad") else {}), **({"their_form": x["form"]} if x["form"] else {}), **({"shows_the_business_register": True} if x.get("register") else {}),
                          **({"letter_was_taken_before": True} if k in d["given"] else {})} for k, x in page],
             "left_after_these": max(0, len(rows) - a.skip - len(page)), "drafts_not_sent_yet": [{"target": t, "to": to} for t, to in removals.waiting(d)[:50]], "reminders_for_another_mailbox": others,
-            "not_in_the_list": "Accounts the person marked Correct but not Old, because they may still use them. They can mark an account Old in Incognito.",
+            "not_in_the_list": NOT_THERE + " And accounts they did not mark Old, because they may still use them: Dossier, Platforms.",
             "rules": "Unless the person already said which, or all, show them this list and ask which ones to write to. If left_after_these is not 0, ask for the rest: those you reported with removal_mail_result leave the list and the others stay, so skip is the number of targets you have seen and not reported. Where email_known is false, find the privacy, data protection or contact address on the website itself and nowhere else. An address in the text of a page about the person is not it. "
                      "If there is none, only a form, call removal_mail_result with could_not: the person does those. Where letter_was_taken_before is true, look first whether the mail is already in the sent mails or drafts. If one of drafts_not_sent_yet is in the sent mails by now, report it as sent."}
 

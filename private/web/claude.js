@@ -4,7 +4,7 @@
 const CLD_DOES = {  // on the button, what it says while it works, what Claude gets to see
   mail: ["Find usernames with Claude", "reading your mails: website", "Claude reads the saved mails about your accounts. Your own details and other email addresses in them are replaced."],
   pages: ["Judge these pages with Claude", "judging pages: page", "Claude reads your name, the words about you, and the pages found. You accept or refuse what it suggests."],
-  letters: ["Prepare letters with Claude", "preparing letters: letter", "Claude reads which pages and companies have your data. You read and send each letter yourself."],
+  letters: ["Prepare letters with Claude", "preparing letters: letter", "Claude reads which pages you marked Unwanted and which companies have your data. You read and send each letter yourself."],
   write: ["Write mails with Claude", "writing mails: sender", "Claude reads the names of these senders and the subject of their last mail. You read and send each mail yourself."],
 };
 const CLD_NEEDS = {

@@ -161,7 +161,7 @@ The pages are simple:
 | **Dashboard** | The headline numbers, your network, and statistics |
 | **New Scan** | Run scans, watch them live, and review every result |
 | **Extra tools** | Home network, business domains, data brokers, search removal, removal letters |
-| **Dossier** | Your map, the platforms you're on, a printable report, and recommendations |
+| **Dossier** | Your map, the platforms you're on, the pages that mention you, a printable report, and recommendations |
 | **Settings** | What to look for, the password vault with a score for each password, family members, scan options, your AI assistant, and logs |
 
 **Privacy Score** — on wide screens the sidebar shows a score from 0 to 100 for the person whose results you are looking at. Click it to see what lowers it most and go straight there. It is a rule of thumb, not a measurement.
@@ -169,6 +169,8 @@ The pages are simple:
 **Password scores** — each password in the vault gets a score with a short reason: leaked, used more than once, too short, or too common. The scores are worked out on the page and never saved.
 
 **Fix Security** — when a password has leaked, this button lists what to do: change it, turn on two-step sign-in, and use a security key. The key it suggests is 2FAK, which is made by us (Muru Global). Any FIDO2 key does the job.
+
+**Pages** — a tab in the Dossier with every page that mentions you and what was found on it: names, phone numbers, emails, your date of birth and more. Show only the pages with one kind of detail, or with one certain phone number or email, and save the list for a spreadsheet. Mark a page that is yours **Acceptable** when it may stay, or **Unwanted** when it has to go. Your AI assistant asks only the websites of unwanted pages to remove them.
 
 **Recommendations** — a tab in the Dossier with short answers and steps on passwords, leaks, scams, phones and family. Questions that fit your own results come first.
 
@@ -202,7 +204,7 @@ This is off until you turn it on, and Incognito works fully without it. In **Set
 | **Newsletters**: open a sender's page and unsubscribe there when the automatic request did not work. It needs a browser of its own | Tag the sender Unwanted first, and try the pages it could not manage |
 | **Mails to newsletters**: write to unwanted senders from your own mailbox and ask them to stop, also where unsubscribing did not work | Connect your mailbox in the assistant first. Read and send the drafts, or tell it to send |
 | **Data brokers**: look you up in their own search, put your letters in your mailbox as drafts, and read what they answered. It needs a browser of its own and your mailbox | Confirm where you are listed, send the drafts, and decide what each answer means |
-| **Removal mails**: write removal requests in your own mailbox to websites with pages about you, platforms with old accounts, data brokers without a known address and the Internet Archive, and remind those who did not answer | Mark the pages Correct and the accounts Old first. Read and send the drafts, or tell it to send |
+| **Removal mails**: write removal requests in your own mailbox to websites with pages about you, platforms with old accounts, data brokers without a known address and the Internet Archive, and remind those who did not answer | Mark the pages Unwanted and the accounts Old first. Read and send the drafts, or tell it to send |
 
 Then ask it, for example: *"Use Incognito to go through the pages about me, then prepare the removal letters."*
 
@@ -218,7 +220,7 @@ Inforegister, Teatmik and Creditinfo show the state's business register again. Y
 
 For websites, platforms and the remaining data brokers, tick **Removal mails** and ask: *"Use Incognito to write my removal requests from my Gmail. Show me the list first, then leave drafts."* Say *"then send them"* if you do not want to press Send yourself.
 
-- It writes only about pages you marked **Correct** and accounts you marked **Correct** and **Old**. Your own websites and the state's registers are left out.
+- It writes only about pages you marked **Correct** and **Unwanted**, and accounts you marked **Correct** and **Old**. Pages you marked **Acceptable** stay as they are. Your own websites and the state's registers are left out.
 - Several pages on one website go into one letter.
 - It finds the privacy address on the website itself. If that address does not belong to the website, it may only leave a draft, and Incognito warns you.
 - A mail that was sent is marked as sent, and the month to answer is counted. For a draft, press **I sent it**, or ask your assistant again later: it looks in your sent mails.

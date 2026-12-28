@@ -99,9 +99,14 @@ def make(d, good, waits, subs):
              + (f" The next answer is due on {dossier._day(min(due))}." if due else ""), n=len(waits))
 
     asked = {x.strip() for b in letters.asks() if b["status"] == "asked" and not b.get("engine") and not b.get("copy") and not b.get("leak") for x in (*b["found"].split("\n"), *b["about"].split("\n"))}
-    old = [f for f in good if f["kind"] in ("account", "page") and d["state"].get(f["key"]) == "old" and not {f["key"], f["url"]} & asked]
-    if old:
-        accounts, pages = ([f["title"] for f in old if f["kind"] == k] for k in ("account", "page"))
-        what = " and ".join(_n(len(x), one, one + "s") for x, one in ((accounts, "old account"), (pages, "old page")) if x)
-        step("old", f"Have {what} deleted", "You marked them Old. Your details stay there, and can leak, until they are gone.", [(name, x, "") for name, x in (("Old accounts", accounts), ("Old pages", pages)) if x], len(old))
+    go = {"Old accounts": [], "Unwanted pages": [], "Old pages": []}
+    for f in good:
+        old, want = d["state"].get(f["key"]) == "old", d["wish"].get(f["key"])
+        if (old and want != "ok" or want == "unwanted") and not {f["key"], f["url"]} & asked:
+            go["Old accounts" if f["kind"] == "account" else "Unwanted pages" if want else "Old pages"].append(f["title"])
+    go = {k: x for k, x in go.items() if x}
+    if go:
+        what = [_n(len(x), k.lower()[:-1], k.lower()) for k, x in go.items()]
+        said = " or ".join(w for w in ("Old", "Unwanted") if any(k.startswith(w) for k in go))
+        step("old", f"Have {', '.join(what[:-1])}{' and ' if what[1:] else ''}{what[-1]} deleted", f"You marked them {said}. Your details stay there, and can leak, until they are gone.", [(k, x, "") for k, x in go.items()], sum(map(len, go.values())))
     return out

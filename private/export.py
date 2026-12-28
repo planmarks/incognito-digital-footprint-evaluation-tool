@@ -9,6 +9,7 @@ from . import dossier, letters, summary
 from . import incognito as inc
 
 MARKS = {"me": "Correct", "not": "False", "gone": "Removed", "": "Not looked at"}
+LIFE, WISH = {"active": "Active", "old": "Old"}, {"ok": "Acceptable", "unwanted": "Unwanted"}
 KINDS = {**dossier.ONE, "google": "public Google account"}
 FORMULA = re.compile(r"^\s*[=+\-@\t\r]")  # a spreadsheet would run it, and these texts come from other people's websites
 
@@ -38,20 +39,32 @@ def findings():
         what = [f["sub"]] if f["sub"] else []
         if f.get("shows"):
             what.append("Shows your " + ", ".join(f["shows"]))
-        rows.append([KINDS[f["kind"]], f["title"], MARKS[f["mark"]], {"active": "Active", "old": "Old"}.get(d["state"].get(f["key"]), ""), _with(f), what, f.get("date", "") or f.get("last", ""), f.get("url", "")])
-    rows += [[KINDS.get(x["kind"], x["kind"]), x["title"], MARKS["gone"], "", _with({"by": x.get("by") or []}), ["Not found by the last scan"], "", x["url"]] for x in d["removed"].values() if x["key"] not in there]
-    rows += [["old copy", x["title"], "", "", [], [f"The Internet Archive has copies from {x['first'][:4]} to {x['last'][:4]}"], x["last"], x["link"]] for x in inc.old_copies(d)]
-    return ["Kind", "Name", "Your mark", "Active or old", "Found with", "Details", "Date", "Link"], rows
+        rows.append([KINDS[f["kind"]], f["title"], MARKS[f["mark"]], LIFE.get(d["state"].get(f["key"]), ""), WISH.get(d["wish"].get(f["key"]), ""), _with(f), what, f.get("date", "") or f.get("last", ""), f.get("url", "")])
+    rows += [[KINDS.get(x["kind"], x["kind"]), x["title"], MARKS["gone"], "", "", _with({"by": x.get("by") or []}), ["Not found by the last scan"], "", x["url"]] for x in d["removed"].values() if x["key"] not in there]
+    rows += [["old copy", x["title"], "", "", "", [], [f"The Internet Archive has copies from {x['first'][:4]} to {x['last'][:4]}"], x["last"], x["link"]] for x in inc.old_copies(d)]
+    return ["Kind", "Name", "Your mark", "Active or old", "Acceptable or unwanted", "Found with", "Details", "Date", "Link"], rows
+
+
+def _asked():
+    """What you asked a website to remove, and wait for."""
+    return {u.strip() for b in letters.asks() if b["status"] == "asked" and not b.get("engine") and not b.get("copy") and not b.get("leak") for u in [*b["found"].split("\n"), *(re.sub(r"^(page|account)/", "", x) for x in b["about"].split("\n"))]}
 
 
 def platforms():
     """The Platforms of the dossier, a line for each account. False and removed ones are not among them."""
-    d, t = inc.load(), inc.targets()
-    asked = {u.strip() for b in letters.asks() if b["status"] == "asked" and not b.get("engine") and not b.get("copy") and not b.get("leak") for u in [*b["found"].split("\n"), *(re.sub(r"^(page|account)/", "", x) for x in b["about"].split("\n"))]}
+    d, t, asked = inc.load(), inc.targets(), _asked()
     own = lambda f: f["profile"] or re.fullmatch(r"https?://[^/]+/+[^/].*", f["url"])  # noqa: E731
     return (["Type", "Platform", "Your mark", "Active or old", "What it is", "Usernames", "Emails", "Removal requested", "Link"],
-            [[k["name"], x["name"], MARKS[f["mark"]], {"active": "Active", "old": "Old"}.get(d["state"].get(f["key"]), ""), "page that mentions you" if f["page"] else "account" if own(f) else "email trace", f["users"], f["emails"], "Yes" if f["url"] in asked else "", f["url"]]
+            [[k["name"], x["name"], MARKS[f["mark"]], LIFE.get(d["state"].get(f["key"]), ""), "page that mentions you" if f["page"] else "account" if own(f) else "email trace", f["users"], f["emails"], "Yes" if f["url"] in asked else "", f["url"]]
              for k in dossier.on_platforms(dossier.findings(d, t))["types"] for x in k["platforms"] for f in x["finds"]])
+
+
+def pages():
+    """The Pages of the dossier, a line for each. False and removed ones are not among them."""
+    d, t, asked = inc.load(), inc.targets(), _asked()
+    return (["Type", "Website", "Page", "Your mark", "Acceptable or unwanted", "Active or old", "Data found on it", "The details", "Text", "Date", "Found with", "Removal requested", "Link"],
+            [[k["name"], x["name"], f["title"], MARKS[f["mark"]], WISH.get(d["wish"].get(f["key"]), ""), LIFE.get(d["state"].get(f["key"]), ""), list(dict.fromkeys(kind for kind, _ in f["holds"])), [v for _, v in f["holds"] if v], f["sub"], f["date"], f["with"], "Yes" if f["url"] in asked else "", f["url"]]
+             for k in dossier.on_pages(d, dossier.findings(d, t), t)["types"] for x in k["platforms"] for f in x["finds"]])
 
 
 def requests():
@@ -70,7 +83,7 @@ def links():
     return ["Kind", "Name", "Link"], [[KINDS[f["kind"]], f["title"], f["url"]] for f in dossier.report(d)["findings"] if f["url"]]
 
 
-NAMES = {"findings": ("Scan results", findings), "platforms": ("Platforms", platforms), "requests": ("Removal requests", requests), "links": ("Links to findings", links)}
+NAMES = {"findings": ("Scan results", findings), "platforms": ("Platforms", platforms), "pages": ("Pages", pages), "requests": ("Removal requests", requests), "links": ("Links to findings", links)}
 
 
 def _name(title, kind):

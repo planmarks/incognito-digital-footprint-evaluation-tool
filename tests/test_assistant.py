@@ -121,6 +121,8 @@ def test_letters(on, c):  # noqa: F811
     assert on("letter_targets")["targets"] == []  # nothing is confirmed yet
     on("prepare_letter", 400, target="page:" + i[P["a"]], kind="erase", language="en", why="It shows your email")
     c.post("/api/incognito/mark", json={"keys": ["page/" + P["a"]], "value": "me"})
+    on("prepare_letter", 400, target="page:" + i[P["a"]], kind="erase", language="en", why="It shows your email")  # yours, but you did not say that it has to go
+    c.post("/api/incognito/wish", json={"keys": ["page/" + P["a"]], "value": "unwanted"})
     c.post("/api/incognito/broker", json={"id": "spokeo", "status": "found"})
     t = on("letter_targets")
     assert {x["target"] for x in t["targets"]} == {"page:" + i[P["a"]], "company:spokeo"} and t["details_that_can_go_in"] == ["name", "email 1", "phone 1", "username 1", "username 2", "address"]

@@ -23,6 +23,7 @@ def go(on, c, monkeypatch):  # noqa: F811
     d["results"]["mentions"]["items"] = [{"query": "q", "results": [{"url": u, "title": "About Kim", "text": "", "on": "yes", "shows": ["phone"] if u == PAGES[1] else []} for u in (*PAGES, "https://other.example/x")]}]
     d["marks"] = {**dict.fromkeys(PAGES, "me"), "https://other.example/x": "not", "account/https://old.example/kimo_77": "me", "account/https://used.example/kimo_77": "me", "account/https://unsure.example/kim": "me"}
     d["state"] = {"account/https://old.example/kimo_77": "old", "account/https://used.example/kimo_77": "active"}
+    d["wish"] = {"page/" + u: "unwanted" for u in (*PAGES, "https://other.example/x")}
     d["results"]["mailbox"] = {"time": 1, "items": [{"host": "old.example", "name": "Old", "emails": ["kim@work.example"], "n": 3, "first": "2015-01-01", "last": "2016-01-01", "why": ["welcome"], "sure": True, "users": []}]}
     inc._save(d)
 
@@ -67,6 +68,7 @@ def test_more_than_fit_in_one_answer(go):
     many = [f"https://site{n:02}.example/kim" for n in range(40)]
     d["results"]["mentions"]["items"][0]["results"] += [{"url": u, "title": "", "text": "", "on": "yes"} for u in many]
     d["marks"].update(dict.fromkeys(many, "me"))
+    d["wish"].update({"page/" + u: "unwanted" for u in many})
     inc._save(d)
     seen, skip = [], 0
     while True:  # you want none of them, so all stay in the list
@@ -197,6 +199,7 @@ def test_a_letter_does_not_get_too_long(go):
     many = [f"https://many.example/{'x' * 200}/{i}" for i in range(20)]
     d["results"]["mentions"]["items"][0]["results"] += [{"url": u, "title": "", "text": "", "on": "yes"} for u in many]
     d["marks"].update(dict.fromkeys(many, "me"))
+    d["wish"].update({"page/" + u: "unwanted" for u in many})
     inc._save(d)
     t = listed(go)["many.example"]["target"]
     go("removal_mail", target=t, to="a@many.example")

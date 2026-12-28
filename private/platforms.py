@@ -116,6 +116,11 @@ def breakdown(finds, site_of):
                            "users": [b[5:] for b in f["by"] if b.startswith("user:")], "emails": [b[6:] for b in f["by"] if b.startswith("email:")],
                            "page": f["kind"] == "page",
                            "profile": f["kind"] == "page" or any(b.startswith("user:") for b in f["by"]) and not f.get("mail")})  # found by its username, so also kim.example.com is one
+    return by_type(at)
+
+
+def by_type(at):
+    """at: {website: {name, type, finds}}"""
     types = {}
     for x in at.values():
         types.setdefault(x.pop("type"), []).append(x)

@@ -220,12 +220,12 @@ def findings(d, t):
             url = key.split("/", 1)[1]
             add("account", url, [] if inc.spelling(key) in seen else list(kept), title=_host(url) or url, url=url, host=_host(url), info={})
             seen.add(inc.spelling(key))
-    return _once(out, marks, d.get("state") or {})
+    return _once(out, marks, {**d.get("state", {}), **d.get("wish", {})})
 
 
-def _once(out, marks, state):
+def _once(out, marks, told):
     """An account or page that was found under several spellings of its address counts once. It goes by the spelling that you marked, and
-    keeps the others in "also"."""
+    keeps the others in "also". told: the keys you said more about, such as Old or Unwanted."""
     groups, order, now = {}, {k: i for i, k in enumerate(marks)}, {}
     for f in out.values():
         groups.setdefault(inc.spelling(f["key"]) if f["kind"] in ("account", "page") else f["key"], []).append(f)
@@ -235,7 +235,7 @@ def _once(out, marks, state):
         if len(fs) > 1:
             at = lambda f: order.get(f["key"].removeprefix("page/"), -1)  # noqa: E731
             say = max(fs, key=at)["mark"]  # your newest word counts
-            pick = min((f for f in fs if f["mark"] == say), key=lambda f: (f["key"] not in state, at(f)))
+            pick = min((f for f in fs if f["mark"] == say), key=lambda f: (f["key"] not in told, at(f)))
             x = {**x, "key": pick["key"], "url": pick["url"], "mark": say, "also": [f["key"] for f in fs if f is not pick]}
             for f in fs:
                 now[f["key"]] = pick["key"]
@@ -268,6 +268,55 @@ def on_platforms(fs):
         by = [b for f in found for b in f["by"]]
         rows.append({**found[0], "by": list(dict.fromkeys(by))})
     return platforms.breakdown([f for f in rows if f["mark"] not in ("not", "gone")], _site)
+
+
+# what a page can show about you, in the order of the menu. private: how incognito._look calls it, as that says only which kind it was
+HOLDS = {"Name": "", "Date of birth": "date of birth", "Home address": "home address", "Phone number": "phone number", "Email": "email", "Username": "", "Website": "", "Number plate": "",
+         "National ID number": "national ID number", "Device address (MAC)": "device address (MAC)", "Other words": ""}
+
+
+@lru_cache(20_000)
+def _named(text, words):
+    """Which of these names or details are in a short text."""
+    from app.pages import named
+    return [w for w in words if named(text, [w])]
+
+
+def _holds(rows, t, s, born):
+    """Which of your details are on a page: [[what it is, the detail itself]]. rows: what the checks noted about it. The detail is "" where only
+    the kind is known."""
+    names, at = tuple(inc.names(t, s)), {w.lower(): ("Other words", w) for w in inc.words(t, s)}
+    at.update({x.lower(): (kind, x) for kind, xs in (("Website", t.get("domains", [])), ("Username", t["usernames"]), ("Email", t["emails"]), ("Phone number", t["phones"])) for x in xs})
+    at.update({w.lower(): ("Number plate", p) for p in t.get("plates", []) for w in inc.plate_forms(p)})
+    own, out = {"date of birth": born, "home address": t["address"]}, []
+    for y in rows:
+        text = "\n".join(y.get(k) or "" for k in ("title", "page_title", "quote"))
+        out += [("Name", n) for n in (y["names"] if "names" in y else _named(text, names)) if n in names]
+        out += [at[a.lower()] for a in y.get("also") or [] if a.lower() in at]
+        out += [at[w] for w in _named(text.lower(), tuple(w for w, (kind, _) in at.items() if kind != "Other words"))]
+        out += [(kind, own.get(said, "")) for kind, said in HOLDS.items() if said in (y.get("shows") or []) and said not in ("", "email", "phone number")]  # those two are in "also", with the detail
+    if t["name"] and any(y.get("on") == "yes" for y in rows) and not any(kind in ("Name", "Email", "Phone number", "Username", "Website", "Number plate") for kind, _ in out):
+        out.append(("Name", t["name"]))  # it names you, in a part of the page that was not kept
+    order = list(HOLDS)
+    return [list(x) for x in sorted(dict.fromkeys(out), key=lambda x: (order.index(x[0]), names.index(x[1]) if x[0] == "Name" and x[1] in names else 0))]
+
+
+def on_pages(d, fs, t):
+    """The pages that mention you, by the type of website, in the form of on_platforms. False and removed ones do not count."""
+    rows, at, s, born = {}, {}, d["settings"]["pages"], "/".join(reversed(((d.get("details") or {}).get("born") or "").split("-")))
+    for y in inc._rows(d["results"].get("mentions")):
+        rows.setdefault(y["url"], []).append(y)
+    registers = {_site(_host(b["site"])) for b in letters.brokers()} | {"rik.ee"}
+    for f in fs:
+        if f["kind"] != "page" or f["mark"] in ("not", "gone"):
+            continue
+        site, mine = _site(f["host"]) or f["url"], [y for k in (f["key"], *f.get("also", [])) for y in rows.get(k.removeprefix("page/"), [])]
+        name, kind = platforms.which(site, site)
+        if kind == platforms.OTHER:
+            kind = "Registers and data brokers" if site in registers else "Podcasts" if any(y.get("where") == "podcast" for y in mine) else kind
+        at.setdefault(name, {"name": name, "type": kind, "finds": []})["finds"].append(
+            {**{k: f[k] for k in ("key", "url", "mark", "title", "sub", "date")}, "with": [b.split(":", 1)[1] for b in f["by"]], "page": True, "holds": _holds(mine, t, s, born)})
+    return platforms.by_type(at)
 
 
 def _ids(t):
@@ -324,7 +373,8 @@ def mark(keys, value):
             d["marks"].pop(k, None)
             d["back"].pop(k, None)
             if value != "me":
-                d["state"].pop(key, None)  # active/old only makes sense while it is marked correct
+                d["state"].pop(key, None)  # these only make sense while it is marked correct
+                d["wish"].pop(key, None)
             was = d["removed"].pop(k, None)
             letters.marked(d, key, (what.get(key) or was or {}).get("url") or (k if key != k else ""), value == "gone")
             if value:
@@ -351,6 +401,22 @@ def life(keys, value):
                 d["state"][key] = value
             else:
                 d["state"].pop(key, None)
+        inc._save(d)
+
+
+def wish(keys, value):
+    """A page you marked correct: whether it may stay ("ok"), has to go ("unwanted") or neither (""). Your assistant writes only about unwanted ones."""
+    if value not in ("", "ok", "unwanted"):
+        raise files.Bad("Choose acceptable or unwanted.")
+    if any(not k.startswith("page/") for k in keys):
+        raise files.Bad("Only a page can be acceptable or unwanted.")
+    with files._lock:
+        d = inc.load()
+        for key in keys:
+            if value and d["marks"].get(key.removeprefix("page/")) == "me":  # only what you said is correct
+                d["wish"][key] = value
+            else:
+                d["wish"].pop(key, None)
         inc._save(d)
 
 
@@ -470,7 +536,7 @@ def graph(d, t=None):
                 link(f["key"], g["key"], f"the profile at {f['title']} links to it")
     dev_nodes = _devices(d, link)  # the home network and the MAC addresses in your details
     broker_nodes = _brokers(link)  # data brokers that have your data or that you are waiting on
-    st, bad = d.get("state", {}), {f["key"] for f in rows if f["kind"] == "password"}
+    st, bad = {**d.get("state", {}), **{k: {"ok": "active", "unwanted": "old"}[v] for k, v in d.get("wish", {}).items()}}, {f["key"] for f in rows if f["kind"] == "password"}
     hot = {x for e in edges for x in e if bad & set(e)} - bad
     nodes = [{"id": "me", "kind": "me", "title": t["name"] or "You", "mark": "me"}, *({**i, "mark": "me", "hot": i["id"] in hot} for i in ids.values()),
              *({"id": f["key"], "kind": "sender" if f.get("mail") else f["kind"], "state": st.get(f["key"], ""), **{k: f.get(k, "") for k in ("title", "sub", "url", "mark", "date", "host")}, "shows": f.get("shows", []), "hot": f["key"] in hot} for f in rows),
