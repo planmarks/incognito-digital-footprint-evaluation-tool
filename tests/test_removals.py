@@ -107,6 +107,43 @@ def test_a_sent_mail_is_marked_as_sent(go, c):  # noqa: F811
     assert put(PAGES[1], "me") == 200 and state() == "asked"
 
 
+def fill(n):
+    """n closed letters in the list."""
+    d = inc.load()
+    d["asks"] = {f"w{i}": {"name": f"s{i}.example", "host": f"s{i}.example", "status": "done", "time": 1, "closed": 2, "letters": [{"kind": "erase", "time": 1, "to": ""}], "found": f"https://s{i}.example/kim", "leak": "", "copy": "", "lang": "", "show": None, "about": ""} for i in range(n)}
+    inc._save(d)
+
+
+def test_a_full_list_is_noticed_before_a_mail_goes_out(go, c):  # noqa: F811
+    assert letters.MOST == 1000
+    fill(letters.MOST - 1)
+    by = listed(go)
+    a, b = by["news.example"]["target"], by["run.example"]["target"]
+    go("removal_mail", target=a, to="privacy@news.example")
+    go("removal_mail", target=a, to="privacy@news.example")  # the same one again takes no more room
+    assert "is full: it holds 1000" in go("removal_mail", 400, target=b, to="info@run.example")  # the first one has the last place
+    assert go("removal_mail", target=by["Lusha"]["target"])["to"]  # data brokers have their own list
+    say(go, a, "sent")
+    assert len(view(c)["asks"]) == 1000
+    r = c.post("/api/incognito/letter/sent", json={"kind": "erase", "name": "more.example", "found": "x"})
+    assert r.status_code == 400 and "Delete closed ones first" in r.text
+    assert c.post("/api/incognito/letter/settle", json={"id": "w0", "what": "delete"}).status_code == 200
+    go("removal_mail", target=b, to="info@run.example")
+
+
+def test_letters_that_were_sent_are_not_forgotten_when_the_list_is_full(go, c):  # noqa: F811
+    by = listed(go)
+    a, b = by["news.example"]["target"], by["run.example"]["target"]
+    go("removal_mail", target=a, to="privacy@news.example")
+    go("removal_mail", target=b, to="info@run.example")
+    fill(letters.MOST - 1)  # you wrote others yourself in the meantime
+    both = [{"target": a, "result": "sent"}, {"target": b, "result": "sent"}]
+    assert "is full" in go("removal_mail_result", 400, letters=both) and len(view(c)["asks"]) == 999
+    c.post("/api/incognito/letter/settle", json={"id": "w0", "what": "delete"})
+    go("removal_mail_result", letters=both)
+    assert {"news.example", "run.example"} <= {x["host"] for x in view(c)["asks"] if x["status"] == "asked"}
+
+
 def test_a_draft_waits_for_you(go, c):  # noqa: F811
     t = listed(go)["old.example"]["target"]
     x = go("removal_mail", target=t, to="dpo@old.example")

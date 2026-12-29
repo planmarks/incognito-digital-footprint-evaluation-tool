@@ -118,6 +118,8 @@ def give(target, box, to="", lang="", said="", every=False, harm="", only=()):
         x = targets(d, box)[0].get(target)
         if not x:
             raise files.Bad("That target is not open. Ask for the list again.")
+        if not x["bid"]:
+            letters.room(d, 1 + sum(not v["bid"] for k, v in d["given"].items() if k != target and v["time"] > time.time() - KEEP))  # before the mail goes out: all that were taken must fit in the list
         rows = [r for r in x["rows"] if not only or r[0] in only]
         if only and len(rows) != len(set(only)):
             raise files.Bad("Not all of these addresses belong to this target.")
@@ -172,6 +174,9 @@ def record(rows, box):
                 if what != "could_not" or t not in there:
                     raise files.Bad(f"{t}: ask for its letter first.")
                 d["given"][t] = _write(d, t, there[t], there[t]["rows"], box)[1]  # they have only a form, so there was no address to write to
+        new = [t for t, (what, _) in rows.items() if what == "sent" and (t in d["given"] or t in mine) and not (d["given"].get(t) or mine[t][1])["bid"]]
+        if new:
+            letters.room(d, len(new))  # all or nothing: a letter that was sent is not forgotten halfway
         inc._save(d)
         for t, (what, why) in rows.items():
             d = inc.load()

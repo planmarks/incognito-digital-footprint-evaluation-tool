@@ -23,6 +23,7 @@ KINDS = {"erase": "Removal letter", "access": "Ask what they have", "both": "Ask
 ARCHIVE = {"name": "Internet Archive", "site": "archive.org", "to": "info@archive.org"}  # from its help page, read on 23/12/2026
 FIRST = ("erase", "access", "both", "object")  # letters that ask for something; the others are about one of these
 NO_OBJECTION = "The objection is for companies that show the business register. For this one, use another letter."
+MOST = 1000  # removal requests in the list: letters to websites and requests to search engines, with the closed ones
 PATIENCE = 14  # days after the reminder; our own choice, no law sets it
 DOMAIN = re.compile(r"([a-z0-9-]+\.)+[a-z][a-z0-9-]+", re.I)
 ADDRESS = re.compile(r"[^@\s<>,;?&]+@[^@\s<>,;?&]+\.[A-Za-z]{2,}")
@@ -81,6 +82,12 @@ def begin(b):
     return "both" if w == "write" else "access" if w == "ask" and b["status"] != "found" else "object" if b.get("register") else "erase"
 
 
+def room(d, n=1):
+    """Refuses if n more do not fit in the list."""
+    if len(d["asks"]) + n > MOST:
+        raise files.Bad(f"The list of removal requests is full: it holds {MOST}. Delete closed ones first.")
+
+
 def brokers():
     return [{**b, "way": way(b), "first": begin(b), "letters": b.get("letters", []), "more": bool(b.get("more")), "to": b.get("to") or MAIL.get(b["id"], ""), **stage(b)} for b in inc.brokers()]
 
@@ -135,8 +142,7 @@ def sent(bid, kind, to="", now=None, name="", found="", leak="", lang="", show=N
             # the same request once more is not a second one
             bid = next((i for i, b in d["asks"].items() if b["status"] == "asked" and (b["name"], b["found"], b["leak"]) == (title, about, leak)), "")
             if not bid:
-                if len(d["asks"]) >= 300:
-                    raise files.Bad("There are 300 letters in the list. Delete old ones first.")
+                room(d)
                 bid = "w" + secrets.token_hex(5)
                 d["asks"][bid] = {"name": title, "host": host, "status": "", "time": now, "letters": [], "found": about, "leak": leak, "copy": copy,
                                   "lang": lang if lang in LABELS else "", "show": show, "about": about_key[:6000]}

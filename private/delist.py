@@ -101,8 +101,7 @@ def sent(engine, text, who, reasons=(), note="", lang="en", now=None):
         d = inc.load()
         if any(b.get("engine") == engine and b["status"] == "asked" and b["found"] == found for b in d["asks"].values()):
             raise files.Bad("This request is in the list already.")
-        if len(d["asks"]) >= 300:
-            raise files.Bad("There are 300 letters in the list. Delete old ones first.")
+        letters.room(d)
         bid, e = "s" + secrets.token_hex(5), ENGINES[engine]
         d["asks"][bid] = {"name": e["name"], "host": e["host"], "engine": engine, "status": "asked", "time": now, "letters": [{"kind": "erase", "time": now, "to": ""}], "found": found,
                           "leak": "", "copy": "", "lang": lang, "show": None, "names": who, "reasons": reasons, "note": note}
