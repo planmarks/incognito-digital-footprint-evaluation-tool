@@ -1,0 +1,212 @@
+<!doctype html>
+<!-- The window of the macOS installer. tools/mac.swift shows it and does what the buttons ask; the words are those of the Windows installer
+     (system/setup.ps1). It asks everything first and then follows what system/macos.py writes. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<title>Incognito</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  [hidden] { display: none !important; }
+  body { font: 15px/22px -apple-system, "Segoe UI", sans-serif; background: #111; color: #f2f2f2; height: 100vh; padding: 28px 38px 24px; display: flex; flex-direction: column; overflow: hidden; cursor: default; user-select: none; -webkit-user-select: none; }
+  header { display: flex; align-items: center; gap: 13px; font-size: 20px; font-weight: 600; margin-bottom: 22px; }
+  header svg { width: 38px; height: 38px; border-radius: 9px; }
+  main { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -6px; padding: 0 6px; }
+  h1 { font-size: 25px; line-height: 32px; font-weight: 600; margin-bottom: 12px; }
+  p + p, ol + p { margin-top: 16px; }
+  ol { list-style: none; padding: 0; margin-top: 18px; }
+  li { display: flex; gap: 14px; margin-bottom: 9px; }
+  li b { color: #7ea2f5; }
+  .soft { color: #b0b0b0; font-size: 14px; line-height: 21px; }
+  .bad { color: #ff8a80; margin-top: 16px; }
+  label { display: block; margin-top: 14px; }
+  label.box { display: flex; gap: 10px; align-items: flex-start; margin-top: 18px; }
+  label.box input { margin-top: 4px; }
+  input[type=password] { display: block; width: 100%; margin-top: 5px; padding: 8px 10px; font: inherit; color: inherit; background: #1c1c1c; border: 1px solid #5a5a5a; border-radius: 6px; }
+  input:focus-visible, button:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+  button { font: inherit; color: #f2f2f2; background: #262626; border: 1px solid #4a4a4a; border-radius: 18px; padding: 7px 22px; }
+  button:hover { border-color: #9a9a9a; }
+  button:disabled { opacity: .4; }
+  button.main { background: #3565d4; border-color: #5b86e8; font-weight: 600; }
+  button.link { background: none; border: 0; padding: 0; color: #8fb0ff; text-decoration: underline; font-size: 14px; margin-top: 12px; }
+  footer { display: flex; gap: 10px; margin-top: 16px; min-height: 38px; }
+  footer i { flex: 1; }
+  #bar { height: 8px; background: #2a2a2a; border-radius: 4px; margin: 18px 0 16px; overflow: hidden; }
+  #bar div { height: 100%; width: 0; background: #4a7bea; transition: width .4s; }
+  #steps div { margin-bottom: 9px; color: #8a8a8a; }
+  #steps .did { color: #8fd19e; } #steps .now { color: #fff; }
+  #guide p { margin: 0 0 10px; } #guide { margin-top: 16px; }
+  #notes { width: 100%; height: 170px; margin-top: 14px; resize: none; font: 13px/19px ui-monospace, Consolas, monospace; background: #1c1c1c; color: #d8d8d8; border: 1px solid #4a4a4a; border-radius: 6px; padding: 10px; user-select: text; -webkit-user-select: text; }
+</style>
+</head>
+<body>
+<header><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="128 125 700 700"><rect x="128" y="125" width="700" height="700" rx="150" fill="#191919"/><path fill="#fff" fill-rule="evenodd" d="M382.9 194.4C380.6 194.8 367.4 196.6 353.7 198.5C313.4 204.1 295.6 209.2 278.8 220C252.4 236.8 237.7 258.1 224.9 298.1C215.7 327.1 214.2 343.4 214.1 420.9C214.1 459.1 214.5 491.1 215 492C215.6 492.9 216.8 519 217.8 550C220.2 628.9 227.7 699.7 235.2 715.1C244.8 735 259.9 742.6 308.1 751.9C325 755.1 334.7 755.6 401.6 756.3C561.5 758 688.8 747.5 724.5 729.7C732.3 725.8 740.5 717.3 741.7 711.8C746.4 690.8 709.7 660.9 632.3 622.8C597.3 605.5 568.1 593.9 536.5 584.9C499.6 574.3 497.1 572.6 499 559.7C500.4 550.4 507.1 533.4 532.6 475C588.7 346 595.6 324.1 594.3 276.9C593.7 255.8 593.3 253.6 588.8 245.4C578.8 227.3 557.1 210.6 533.7 202.7C510.8 195 492.1 193.2 437.1 193.5C409.7 193.6 385.3 194 382.9 194.4ZM416 330.7C404 332.5 389.6 339.7 383.1 347.1C375.4 355.8 370.2 374.3 371.3 389.2C373 412.6 385.4 429.1 407.2 436.6C434.7 446.2 453.1 443.1 468.7 426C481.6 411.9 487.9 398.1 487.9 384C487.9 359 480.3 347 457.8 336.5C444.4 330.3 430.8 328.4 416 330.7ZM265.8 344.3C258.4 348.3 249.4 357.2 245.6 364.2C241.7 371.4 242.1 386 246.7 400.7C249.9 411.1 251.5 413.8 256.9 417.4C264.4 422.5 273.1 423 286.3 419.1C311.1 411.7 323 383.2 311.1 359.8C305.2 348.3 296.2 342.7 281.8 341.6C274.3 341.1 270.5 341.7 265.8 344.3Z"/></svg><span>Incognito</span></header>
+<main>
+  <section id="Welcome" hidden>
+    <h1 id="w-head"></h1><p id="w-text"></p>
+    <ol id="w-steps"><li><b>1</b>You choose a password</li><li><b>2</b>Incognito installs itself. It takes about 5 minutes and needs the internet</li><li><b>3</b>Incognito opens in your browser</li></ol>
+    <p id="w-soft" class="soft"></p><p id="w-bad" class="bad" role="alert"></p>
+  </section>
+  <section id="Choose" hidden>
+    <h1>Your password</h1><p id="c-text">You type it each time you open Incognito, so nobody else at this computer can see your results. Keep it somewhere safe.</p>
+    <label class="box" id="c-copy" hidden><input type="checkbox" id="copy"><span id="c-from"></span></label>
+    <div id="c-pass"><label>Password, 10 or more characters<input type="password" id="first" autocomplete="off"></label><label>The same password again<input type="password" id="second" autocomplete="off"></label></div>
+    <p id="c-says" class="soft" role="status"></p>
+    <button type="button" class="link" id="other">I tried Incognito before, in another folder</button>
+  </section>
+  <section id="Remove" hidden>
+    <h1>Remove Incognito?</h1><p>The program, its services and its walls are removed from this Mac.</p>
+    <label class="box"><input type="checkbox" id="delete"><span>Also delete my details, results and password vault</span></label>
+    <p id="r-says" class="soft" style="margin: 6px 0 0 26px" role="status"></p>
+    <p id="r-bad" class="bad" role="alert"></p>
+  </section>
+  <section id="Work" hidden><h1 id="k-head"></h1><p id="k-text" class="soft" role="status"></p><div id="bar"><div></div></div><div id="steps"></div></section>
+  <section id="Done" hidden>
+    <h1 id="d-head"></h1><p id="d-text"></p>
+    <div id="guide">
+      <p><b>Open it:</b> Incognito is in your Applications folder.</p>
+      <p><b>First time:</b> write your name and email in Settings, then open Scan and press Quick Scan.</p>
+      <p><b>Shut it down:</b> press the power button at the top of Incognito.</p>
+      <p><b>Update or remove it:</b> open Incognito Setup in Applications, Utilities.</p>
+    </div>
+    <textarea id="notes" readonly hidden aria-label="Details"></textarea>
+  </section>
+</main>
+<footer><button type="button" id="left"></button><i></i><button type="button" id="cancel">Cancel</button><button type="button" id="next" class="main">Next</button></footer>
+<script>
+const $ = (id) => document.getElementById(id);
+const ask = (what, more = {}) => window.webkit?.messageHandlers?.setup?.postMessage({ do: what, ...more });
+const STEPS = { install: ["Getting ready", "Installing the program", "Creating the services", "Making the folders for your details", "Checking the walls around your details", "Installing the scan tools", "Starting Incognito"],
+  uninstall: ["Turning Incognito off", "Removing the program", "Deleting your details"] };
+const SHARE = { install: [0, 10, 22, 26, 30, 38, 92], uninstall: [0, 25, 85] };  // where on the bar each step begins
+let mac = {}, at = "", what = "install", from = "", forgot = false, step = 0, far = 0, names = [], why = "", notes = [], code = 0;
+
+function show(page) {
+  at = page;
+  for (const p of ["Welcome", "Choose", "Remove", "Work", "Done"]) $(p).hidden = p !== page;
+  for (const b of ["left", "cancel", "next"]) $(b).hidden = false;
+  $("next").disabled = false; $("cancel").textContent = "Cancel"; $("left").textContent = "Back";
+  if (page === "Welcome") {
+    $("w-bad").textContent = mac.old ? "Incognito needs macOS 13 or newer." : mac.busy ? "The version you tried without installing is still open, or another program uses its place. Close its window, then press the button again." : "";
+    $("w-steps").hidden = mac.there || mac.kept;
+    if (mac.there) {
+      $("w-head").textContent = "Update Incognito"; $("w-text").textContent = `Incognito is already on this Mac. Update brings it to version ${mac.version}. Your password, details and results stay.`;
+      $("w-soft").textContent = "It takes a few minutes and needs the internet. A scan that is running is cut off.";
+      $("next").textContent = "Update";
+    } else {
+      $("w-head").textContent = "Welcome"; $("w-text").textContent = "Incognito finds what the internet knows about you and helps you take it down. Everything it finds stays on this computer.";
+      $("w-soft").textContent = mac.kept ? "Your details from an earlier installation are still here. Incognito uses them again, with the password you had." : "It starts together with your Mac and runs quietly in the background. You can shut it down or remove it at any time.";
+      $("next").textContent = mac.kept ? "Install" : "Next";
+    }
+    $("left").hidden = !(mac.there || mac.half); $("left").textContent = "Remove…";
+    $("next").hidden = !!mac.old; $("next").focus();
+  }
+  if (page === "Choose") {
+    $("c-text").textContent = forgot ? "Your details are still here, but there is no password. Choose a new one." : "You type it each time you open Incognito, so nobody else at this computer can see your results. Keep it somewhere safe.";
+    $("other").hidden = forgot; $("next").textContent = "Install"; check(); if (!$("copy").checked) $("first").focus();
+  }
+  if (page === "Remove") { $("r-bad").textContent = ""; check(); }
+  if (page === "Work") {
+    for (const b of ["left", "cancel", "next"]) $(b).hidden = true;
+    $("k-head").textContent = what === "install" ? "Installing Incognito" : "Removing Incognito";
+    $("k-text").textContent = what === "install" ? "You can do other things meanwhile. Leave this window open and the computer on." : "This takes a moment.";
+    names = what === "uninstall" && !$("delete").checked ? STEPS.uninstall.slice(0, 2) : STEPS[what];
+    far = 0; why = ""; notes = []; mark(1);
+  }
+}
+
+function bar(to) { far = Math.max(far, Math.min(to, 100)); $("bar").firstChild.style.width = far + "%"; }
+function mark(n, more = "") {  // which step it is at: done ones get a tick
+  step = n;
+  $("steps").replaceChildren(...names.map((t, i) => {
+    const d = document.createElement("div"); d.className = i + 1 < n ? "did" : i + 1 === n ? "now" : "";
+    d.textContent = `${i + 1 < n ? "✓" : i + 1 === n ? "●" : "○"}\u2002 ${t}${i + 1 === n ? more : ""}`; return d;
+  }));
+  if (n <= SHARE[what].length) bar(SHARE[what][n - 1] + 2);
+}
+
+function check() {  // may the button be pressed, and if not, why
+  if (at === "Remove") {
+    const all = $("delete").checked;
+    $("r-says").textContent = all ? "This cannot be undone. Nobody can bring them back, not even we." : "They stay on this computer, for when you install Incognito again.";
+    $("next").textContent = all ? "Remove and delete" : "Remove"; return;
+  }
+  if (at !== "Choose") return;
+  const use = !!from && $("copy").checked, a = $("first").value, b = $("second").value;
+  $("c-copy").hidden = !from; $("c-from").textContent = "Take over my details and password from the version I tried before, in " + from;
+  $("c-pass").hidden = use;
+  $("c-says").textContent = use ? "Then you use the password you had there." : !a.length ? "A short sentence is easy to remember and hard to guess." : a.length < 10 ? `${10 - a.length} more ${a.length === 9 ? "character is" : "characters are"} needed.`
+    : !b.length ? "Now type it once more." : a !== b ? "The two are not the same yet." : "Good.";
+  $("next").disabled = !use && !(a.length >= 10 && a === b);
+}
+
+function heard(x) {
+  let m;
+  if ((m = x.match(/^(\d)\. /))) mark(+m[1]);
+  else if ((m = x.match(/^\s+Tool (\d+) of (\d+)/))) { mark(step, `: ${m[1]} of ${m[2]}`); bar(38 + 50 * m[1] / m[2]); }
+  else if ((m = x.match(/^It did not work: (.*)/))) why = m[1];
+  else if (why) why += "\n" + x.trim();
+  else if ((m = x.match(/^\s+Note: (.*)/))) notes.push(m[1]);
+  else if (notes.length && /^ {3}\S/.test(x)) notes[notes.length - 1] += "\n" + x.trim();
+}
+
+function finish(c) {
+  code = c;
+  if (c === 3) { forgot = true; from = ""; $("copy").checked = false; show("Choose"); return; }
+  show("Done");
+  $("left").hidden = true; $("cancel").textContent = "Close"; $("guide").hidden = $("notes").hidden = true;
+  const box = (t) => { $("notes").value = t; $("notes").hidden = false; };
+  if (c) {
+    $("d-head").textContent = what === "install" ? "Incognito was not installed" : "Incognito was not removed";
+    $("d-text").textContent = "You can try again. If it happens again, add this text when you ask for help:";
+    box([why || `It ended with the number ${c}.`, ...notes].join("\n\n"));
+    $("left").textContent = "Copy the text"; $("left").hidden = false; $("next").textContent = "Try again"; return;
+  }
+  if (what === "install") {
+    $("d-head").textContent = "Incognito is ready"; $("d-text").textContent = "It runs now, and starts together with your Mac from here on.";
+    $("guide").hidden = false; $("next").textContent = "Open Incognito";
+  } else {
+    $("d-head").textContent = "Incognito is removed"; $("d-text").textContent = $("delete").checked ? "Your details are deleted too." : "Your details are still on this Mac, for when you install Incognito again.";
+    $("next").hidden = true;
+  }
+  if (notes.length) box("Good to know:\n" + notes.join("\n\n"));
+}
+
+function said(kind, x) {  // from tools/mac.swift
+  if (kind === "begin") { mac = x; show("Welcome"); }
+  if (kind === "chosen") { if (x) { from = x; $("copy").checked = true; check(); } else $("c-says").textContent = "There are no details of Incognito in that folder."; }
+  if (kind === "started") { $("first").value = $("second").value = ""; show("Work"); }
+  if (kind === "no") {  // you pressed Cancel in the window of macOS, or it said no
+    const t = x || "Nothing was changed. Incognito needs the password of an administrator once, to set up its services and the walls around your details.";
+    if (at === "Choose") $("c-says").textContent = t; else $(at === "Remove" ? "r-bad" : "w-bad").textContent = t;
+    $("next").disabled = false;
+  }
+  if (kind === "line") heard(x);
+  if (kind === "ended") finish(x);
+  if (kind === "wait") $("k-text").textContent = "Please wait until it is done. Stopping now would leave Incognito half installed.";
+}
+
+function work(w) {
+  what = w; $("next").disabled = true;
+  ask(w, w === "uninstall" ? { delete: $("delete").checked } : from && $("copy").checked ? { copy: true } : { password: $("first").value });
+}
+function next() {
+  if ($("next").hidden || $("next").disabled) return;
+  if (at === "Welcome") {
+    if (mac.busy) return ask("again");
+    if (mac.there || mac.kept) work("install"); else show("Choose");
+  } else if (at === "Choose") work("install");
+  else if (at === "Remove") work("uninstall");
+  else if (at === "Done") { if (!code) ask("open"); else if (what === "install") ask("again"); else show("Remove"); }
+}
+$("next").onclick = next;
+$("cancel").onclick = () => ask("close");
+$("left").onclick = () => { if (at === "Welcome") show("Remove"); else if (at === "Done") { ask("copy", { text: $("notes").value }); $("left").textContent = "Copied"; } else { forgot = false; show("Welcome"); } };
+$("other").onclick = () => ask("choose");
+for (const i of ["first", "second"]) { $(i).oninput = check; $(i).onkeydown = (e) => { if (e.key === "Enter") next(); }; }
+for (const i of ["copy", "delete"]) $(i).onchange = check;
+addEventListener("contextmenu", (e) => e.preventDefault());
+</script>
+</body>
+</html>

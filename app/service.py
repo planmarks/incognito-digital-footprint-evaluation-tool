@@ -1,4 +1,4 @@
-"""Runs Incognito's three programs as Windows services, as systemd does on Ubuntu. Started by Windows:  python -I service.py Incognito
+"""Runs Incognito's three programs as services of Windows or macOS, as systemd does on Ubuntu. Started by the system:  python -I service.py Incognito
 
 Each has an account of its own that Windows makes for it (NT SERVICE\\Incognito and so on), without a password and without rights. What each
 may open is set by system/windows.py: the page may open your details and reach only this computer, the online helper may reach the internet
@@ -6,6 +6,8 @@ but not your details, and the home network check neither.
 
 Started with the word "test", a service only tries what it must not be able to do, writes down how that went, and ends. The page also tries
 the internet every hour while it runs: another program may take the place of the Windows firewall long after the installation.
+
+On a Mac each has a user of its own, and system/macos.py builds the walls: the sandbox of macOS and its packet filter.
 """
 import ctypes
 import json
@@ -17,7 +19,9 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[1]  # C:\Program Files\Incognito
-STATE = Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "Incognito"
+MAC = sys.platform == "darwin"
+STATE = Path("/Library/Application Support/Incognito") if MAC else Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "Incognito"
+WALL = Path("/var/run/incognito-wall")  # there once the packet filter of this Mac has our rules; gone after a restart
 SERVICES = {  # its program, port, folder, and the keys it may read
     "Incognito": ("private.main:app", 8091, "data", {"check.key": "INCOGNITO_CHECK_KEY", "lan.key": "INCOGNITO_LAN_KEY", "notify.key": "INCOGNITO_NOTIFY_KEY"}),
     "IncognitoCheck": ("app.check:app", 8092, "check", {"check.key": "INCOGNITO_CHECK_KEY"}),
@@ -40,15 +44,17 @@ def prepare(name):
     temp = mine / "temp"
     temp.mkdir(exist_ok=True)
     sys.dont_write_bytecode = True
-    os.environ.update(TEMP=str(temp), TMP=str(temp), PYTHONDONTWRITEBYTECODE="1", INCOGNITO_OUI=str(HERE / "oui.txt"), INCOGNITO_OSINT=str(HERE / "osint"))
+    os.environ.update(TEMP=str(temp), TMP=str(temp), TMPDIR=str(temp), PYTHONDONTWRITEBYTECODE="1", INCOGNITO_OUI=str(HERE / "oui.txt"), INCOGNITO_OSINT=str(HERE / "osint"))
     if name == "Incognito":
         os.environ.update(INCOGNITO_DATA=str(mine), INCOGNITO_SERVICE="1")  # the second: the page can turn everything off
     else:
         os.environ.update(HOME=str(mine), USERPROFILE=str(mine), STATE_DIRECTORY=str(mine))
     for file, env in keys.items():
         os.environ[env] = (STATE / "keys" / file).read_text().strip()
+    if MAC and Path("/etc/ssl/cert.pem").is_file():
+        os.environ["SSL_CERT_FILE"] = "/etc/ssl/cert.pem"  # the certificates that macOS keeps for programs like these
     import site
-    site.addsitedir(str(HERE / "venv" / "Lib" / "site-packages"))
+    site.addsitedir(str(next((HERE / "venv/lib").glob("python3.*/site-packages")) if MAC else HERE / "venv" / "Lib" / "site-packages"))
     sys.path.insert(0, str(HERE))
     os.chdir(mine)
 
@@ -59,6 +65,19 @@ def reaches(ip, port=80):
         return True
     except OSError:
         return False
+
+
+def finds(name="example.com"):
+    """Can it look up a name? Another program does that on a Mac, so it would be a way around the packet filter."""
+    try:
+        return bool(socket.getaddrinfo(name, 80))
+    except OSError:
+        return False
+
+
+def outside():
+    """Does it reach the internet?"""
+    return any(reaches(ip) for ip in OUTSIDE) or (MAC and finds())
 
 
 def opens(p):
@@ -77,7 +96,7 @@ def opens(p):
 
 def test(name):
     """{what: was it possible}"""
-    out = {"internet": any(reaches(ip) for ip in OUTSIDE)}
+    out = {"internet": outside()}
     out.update({folder: opens(STATE / folder) for _, _, folder, _ in SERVICES.values()}, keys=[f for f in ("check.key", "lan.key", "notify.key") if opens(STATE / "keys" / f)])
     (STATE / SERVICES[name][2] / "test.json").write_text(json.dumps(out), encoding="utf-8")
 
@@ -85,12 +104,12 @@ def test(name):
 def look(before):
     """Does the wall around the page still stand? You are told once a day while it does not. -> is it open"""
     from private import log, notify
-    is_open = any(reaches(ip) for ip in OUTSIDE)
+    is_open, wall = outside(), "protection of macOS" if MAC else "Windows firewall"
     if is_open:
-        notify.record("wall:" + time.strftime("%Y-%m-%d"), "⚠️ The Windows firewall no longer keeps Incognito off the internet",
-                      "Your details are still only on this computer, but this protection is gone. Did another program replace the firewall? Run the installer again: it checks everything.")
+        notify.record("wall:" + time.strftime("%Y-%m-%d"), f"⚠️ The {wall} no longer keeps Incognito off the internet",
+                      "Your details are still only on this computer, but this protection is gone. " + ("" if MAC else "Did another program replace the firewall? ") + "Run the installer again: it checks everything.")
     if is_open != before:
-        log.add("problem" if is_open else "start", "The page can reach the internet: the Windows firewall does not block it" if is_open else "The page cannot reach the internet, as it should be", is_open)
+        log.add("problem" if is_open else "start", f"The page can reach the internet: the {wall} does not block it" if is_open else "The page cannot reach the internet, as it should be", is_open)
     return is_open
 
 
@@ -118,6 +137,36 @@ def server(name):
     import uvicorn
     program, port, _, _ = SERVICES[name]
     return uvicorn.Server(uvicorn.Config(program, host="127.0.0.1", port=port, server_header=False, access_log=False, log_level="warning", timeout_graceful_shutdown=5))
+
+
+# ---------- on a Mac, where launchd needs no more than a program that runs
+
+def closed(every=60):
+    """Waits until the packet filter keeps the home network check at home. After a start of the computer that takes a moment."""
+    while not WALL.exists() or outside():
+        time.sleep(1 if not WALL.exists() else every)
+
+
+def serve_mac(name, what=""):
+    prepare(name)
+    if what == "test":
+        return test(name)
+    if name == "IncognitoLan":
+        closed()
+    s = server(name)
+
+    def then():
+        while not s.started:
+            time.sleep(0.1)
+        if name == "Incognito":
+            watch()
+        while name == "IncognitoLan":  # it has nobody to tell, so it goes: it is started again, and waits above
+            time.sleep(3600)
+            if outside():
+                print("The home network check can reach the internet, so it ends")
+                os._exit(1)
+    threading.Thread(target=then, daemon=True).start()
+    s.run()
 
 
 # ---------- how a service talks to Windows
@@ -188,8 +237,10 @@ def serve(name):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2 or sys.argv[1] not in SERVICES:
-        sys.exit(f"Windows starts this by itself, with one of these names: {', '.join(SERVICES)}")
+    if len(sys.argv) != 2 and not (MAC and sys.argv[2:] == ["test"]) or sys.argv[1] not in SERVICES:
+        sys.exit(f"The system starts this by itself, with one of these names: {', '.join(SERVICES)}")
+    if MAC:
+        sys.exit(serve_mac(*sys.argv[1:]))
     try:
         serve(sys.argv[1])
     except OSError as e:

@@ -12,6 +12,7 @@ import hmac
 import json
 import os
 import re
+import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -24,7 +25,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from . import maigretlog, watch, win
+from . import mac, maigretlog, watch, win
 from .netguard import FetchError, fetch
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -407,7 +408,7 @@ def page_text(b: Read):
 # given to them, after "--", so nothing can look like an option.
 
 OSINT = Path(os.environ.get("INCOGNITO_OSINT", "/opt/incognito/osint"))
-WIN = os.name == "nt"  # installed by install-windows.cmd
+WIN, MAC = os.name == "nt", sys.platform == "darwin"
 SAFE_NAME = r"^[A-Za-z0-9_][A-Za-z0-9._-]{1,59}$"
 
 
@@ -427,7 +428,7 @@ def _python(exe):
 
 
 def _env(home, **more):
-    base = win.surroundings(home) if WIN else {"HOME": str(home), "PATH": "/usr/bin:/bin"}
+    base = win.surroundings(home) if WIN else mac.surroundings(home) if MAC else {"HOME": str(home), "PATH": "/usr/bin:/bin"}
     return {**base, "LANG": "C.UTF-8", "PYTHONIOENCODING": "utf-8", "TERM": "dumb", **more}
 
 

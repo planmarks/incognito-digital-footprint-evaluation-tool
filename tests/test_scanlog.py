@@ -251,6 +251,7 @@ def test_ubuntu_is_kept_awake_through_a_file(clean, monkeypatch, tmp_path):  # n
     assert f.read_text() != "old"  # kept fresh
     monkeypatch.setattr(awake, "HELD", tmp_path / "on")
     monkeypatch.setattr(scanlog, "os", NS(name="posix"))
+    monkeypatch.setattr(scanlog, "sys", NS(platform="linux"))
     assert "run the installer again" in scanlog.awake(a)
     (tmp_path / "on").touch()
     assert scanlog.awake(a) == ""

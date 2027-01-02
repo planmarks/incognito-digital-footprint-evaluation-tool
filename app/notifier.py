@@ -1,6 +1,6 @@
-"""The desktop notifier: shows normal Ubuntu or Windows notifications for Incognito, also when the browser is closed.
+"""The desktop notifier: shows normal notifications of Ubuntu, Windows or macOS for Incognito, also when the browser is closed.
 
-It runs in your own desktop session (system/incognito-notify.service, on Windows a task at sign-in) and needs only Python itself. It only
+It runs in your own desktop session (system/incognito-notify.service, on Windows a task at sign-in, on a Mac a launch agent) and needs only Python itself. It only
 asks this computer's Incognito, with a key that only you and Incognito can read, and learns titles, never what is in them."""
 import html
 import json
@@ -12,12 +12,12 @@ import time
 import urllib.request
 from pathlib import Path
 
-WIN = os.name == "nt"
+WIN, MAC = os.name == "nt", sys.platform == "darwin"
 if WIN:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from app import win
-KEY = Path(os.environ.get("INCOGNITO_NOTIFY_KEY_FILE") or (Path(os.environ.get("ProgramData", "C:/ProgramData"), "Incognito/keys/notify.key") if WIN else "/etc/incognito-notify/incognito.key"))
-STATE = Path(os.environ.get("STATE_DIRECTORY") or (Path(os.environ.get("LOCALAPPDATA", Path.home()), "Incognito") if WIN else Path.home() / ".local" / "state" / "incognito-notify"))
+KEY = Path(os.environ.get("INCOGNITO_NOTIFY_KEY_FILE") or (Path(os.environ.get("ProgramData", "C:/ProgramData"), "Incognito/keys/notify.key") if WIN else "/Library/Application Support/Incognito/keys/notify.key" if MAC else "/etc/incognito-notify/incognito.key"))
+STATE = Path(os.environ.get("STATE_DIRECTORY") or (Path(os.environ.get("LOCALAPPDATA", Path.home()), "Incognito") if WIN else Path.home() / "Library/Application Support/Incognito" if MAC else Path.home() / ".local" / "state" / "incognito-notify"))
 PAGE = os.environ.get("INCOGNITO_PAGE", "http://127.0.0.1:8091")
 EVERY = 30  # seconds
 MANY = 3  # more at once become one notification
@@ -54,8 +54,31 @@ def toast(title, text, url, name="Incognito"):
         return False
 
 
+APP = Path("/Applications/Incognito.app/Contents/MacOS/Incognito")
+PLAIN = ["-e", "on run a", "-e", "display notification (item 2 of a) with title (item 1 of a)", "-e", "end run"]
+
+
+def banner(title, text):
+    """The same on a Mac, from the app Incognito (tools/mac.swift): a click opens the app, and with it the page. -> how it ended: 3 is that you do
+    not want notifications. Without the app, or if macOS does not take them from it, a plain one."""
+    words = [str(title)[:200], str(text)[:300]]
+    try:
+        code = subprocess.run([str(APP), "notify", *words], capture_output=True, timeout=600).returncode if APP.is_file() else 4  # the first time macOS asks you
+    except (OSError, subprocess.SubprocessError):
+        code = 4
+    if code not in (0, 3):
+        try:
+            subprocess.run(["/usr/bin/osascript", *PLAIN, *words], capture_output=True, timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return code
+
+
 def show(title, text, url):
     """One notification. A click opens the page."""
+    if MAC:
+        threading.Thread(target=banner, args=(title, text), daemon=True).start()
+        return
     if WIN:
         toast(title, text, url)
         return

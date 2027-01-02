@@ -85,7 +85,7 @@ def connect():
         _save({**_load(), "key": hashlib.sha256(key.encode()).hexdigest(), "made": time.time(), "used": 0})
     _used["time"] = 0.0
     log.add("assistant", "A key for your assistant was made")
-    python = "/usr/bin/python3" if link.is_relative_to("/opt/incognito") else sys.executable  # installed: the venv is not needed
+    python = "/usr/bin/python3" if link.is_relative_to("/opt/incognito") and sys.platform != "darwin" else sys.executable  # installed: the venv is not needed
     return {**settings(), "config": json.dumps({"mcpServers": {"incognito": {"command": python, "args": ["-I", str(link)], "env": {"INCOGNITO_KEY": key}}}}, indent=2)}
 
 

@@ -24,6 +24,7 @@ import os
 import queue
 import secrets
 import socket
+import sys
 import threading
 import time
 from collections import Counter
@@ -184,7 +185,7 @@ def _memory():
     """The most this program has used until now, in MB; 0 where it is not known."""
     try:
         import resource
-        return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024
+        return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // (1 << 20 if sys.platform == "darwin" else 1024)  # macOS counts bytes
     except ImportError:  # Windows
         return 0
 

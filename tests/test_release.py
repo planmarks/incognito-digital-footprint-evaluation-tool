@@ -41,6 +41,7 @@ def test_what_is_in_the_downloads():
 
 def test_all_that_the_installers_need_is_in_it():
     need = {n for n in ("LICENSE", "uninstall.sh", "requirements.txt", "app", "private", "system", "install.sh", "install-windows.cmd")}
+    assert {"install-mac.sh", "macos.py", "setup.html", "scantools.py", "incognito.icns"} <= {p.name for p in (HERE / "system").iterdir()}
     assert need <= set(release.PARTS) and all((HERE / p).exists() for p in release.PARTS)
     assert not {"data", "tests", "marketing"} & set(release.PARTS)
 
@@ -67,13 +68,29 @@ def test_linux_removes_what_it_installs():
     assert gone.count(line) == 2
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="needs a Mac")
+def test_the_one_file_for_macs(tmp_path):
+    dmg, disk = tmp_path / "Incognito-Setup.dmg", tmp_path / "disk"
+    release.setup_mac({**GOT, "system/setup.html": (HERE / "system/setup.html").read_bytes()}, dmg)
+    subprocess.run(["hdiutil", "attach", "-nobrowse", "-readonly", "-mountpoint", disk, dmg], check=True, capture_output=True)
+    try:
+        app = disk / "Incognito Setup.app"
+        assert (app / "Contents/Resources/incognito/install.sh").read_bytes() == GOT["install.sh"]
+        for a in (app, app / "Contents/Resources/Incognito.app"):
+            subprocess.run(["codesign", "--verify", "--strict", a], check=True)
+            kinds = subprocess.run(["lipo", "-archs", a / "Contents/MacOS" / a.stem], check=True, capture_output=True, text=True).stdout
+            assert set(kinds.split()) == {"arm64", "x86_64"}
+    finally:
+        subprocess.run(["hdiutil", "detach", "-force", disk], capture_output=True)
+
+
 def test_everybody_gives_the_same_line_for_linux():
     line = re.search(r"^#   (sudo apt .+)$", text("get.sh"), re.M)[1]
     assert line in text("README.md") and line in text("docs/release-notes.md")
     for f in ("get.sh", "uninstall.sh"):  # half a download does nothing, and the script may delete itself
         assert re.search(r'^main\(\) \{\n(?s:.+)^\}\nmain "\$@"', text(f), re.M)
     assert release.LINUX in text("get.sh") and release.SUMS in text("get.sh")
-    assert all(n in text("docs/release-notes.md") for n in (release.SETUP, release.SUMS))
+    assert all(n in text("docs/release-notes.md") for n in (release.SETUP, release.MAC, release.SUMS))
 
 
 def test_github_runs_only_exact_versions():

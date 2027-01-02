@@ -144,10 +144,10 @@ def test_the_blocked_addresses():
 
 def test_the_same_versions_as_on_ubuntu():
     sh = (windows.SOURCE / "install.sh").read_text(encoding="utf-8")
-    for parts in windows.TOOLS.values():
+    for parts in windows.scantools.TOOLS.values():
         for x in (p for row in parts for p in row if "==" in p or p.startswith("https:")):
             assert x in sh, x
-    assert windows.SPIDERFOOT in sh and "uv==0.14.0" in sh and "download/0.14.0/" in (windows.SOURCE / "system/install.ps1").read_text(encoding="utf-8")
+    assert windows.scantools.SPIDERFOOT in sh and "uv==0.14.0" in sh and "download/0.14.0/" in (windows.SOURCE / "system/install.ps1").read_text(encoding="utf-8")
 
 
 @only
@@ -417,9 +417,9 @@ def test_a_crash_is_not_a_shutdown(monkeypatch):
 @only
 def test_the_page_turns_it_off(fake, c, monkeypatch):  # noqa: F811
     is_on, no = fake
-    assert c.get("/api/power").json() == {"can": False} and c.post("/api/power/off", json={}).status_code == 404  # tried without installing, or on Linux
+    assert c.get("/api/power").json()["can"] is False and c.post("/api/power/off", json={}).status_code == 404  # tried without installing, or on Linux
     monkeypatch.setenv("INCOGNITO_SERVICE", "1")
-    assert c.get("/api/power").json() == {"can": True} and c.post("/api/power/off", json={}, headers={"Authorization": ""}).status_code == 401
+    assert c.get("/api/power").json() == {"can": True, "where": "the Start menu"} and c.post("/api/power/off", json={}, headers={"Authorization": ""}).status_code == 401
     no["IncognitoLan"] = 5
     assert c.post("/api/power/off", json={}).status_code == 400 and is_on["Incognito"][0] == 4
     no.clear()

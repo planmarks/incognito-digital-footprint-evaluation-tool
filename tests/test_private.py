@@ -131,6 +131,7 @@ def test_the_command_and_the_click(monkeypatch):
         return SimpleNamespace(stdout="default\n")
     monkeypatch.setattr(notifier.subprocess, "run", run)
     monkeypatch.setattr(notifier, "WIN", False)
+    monkeypatch.setattr(notifier, "MAC", False)
     notifier.show("--help me", "<b>a & b</b>", "http://localhost:8091/")
     end = time.time() + 5
     while len(ran) < 2 and time.time() < end:

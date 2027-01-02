@@ -9,6 +9,7 @@ import json
 import os
 import re
 import secrets
+import sys
 import threading
 import time
 from contextlib import contextmanager
@@ -626,6 +627,10 @@ def _hold_awake():
     if p is not None and p.poll() is None:
         return
     try:
+        if sys.platform == "darwin":
+            from app import mac
+            _awake["proc"] = mac.awake()
+            return
         if os.name == "nt":
             from app import win as how
         else:

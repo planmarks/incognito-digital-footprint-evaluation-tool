@@ -14,6 +14,7 @@ import re
 import socket
 import struct
 import subprocess
+import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from html import unescape
@@ -24,7 +25,9 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-WIN = os.name == "nt"
+from . import mac
+
+WIN, MAC = os.name == "nt", sys.platform == "darwin"
 if WIN:
     from . import win
 
@@ -70,8 +73,8 @@ def _hex(h):  # /proc/net/route writes addresses backwards
 
 def network():
     """{card, ip, gateway, range}: the home network of this computer's main connection. A VPN on top is looked past."""
-    if WIN:
-        for card, ip, gate, n in win.networks():
+    if WIN or MAC:
+        for card, ip, gate, n in (win if WIN else mac).networks():
             if n.prefixlen < 31 and any(n.subnet_of(h) for h in HOME):
                 return {"card": card, "ip": ip, "gateway": gate, "range": n if n.num_addresses <= MOST else ipaddress.ip_network(f"{ip}/24", strict=False)}
         raise HTTPException(409, "This computer is not on a home network now.")
@@ -98,8 +101,8 @@ def _own(gate):
 
 def neighbours(card):
     """{ip: hardware address} of the devices that answered lately."""
-    if WIN:
-        return win.neighbours(card)
+    if WIN or MAC:
+        return (win if WIN else mac).neighbours(card)
     out = {}
     for r in (x.split() for x in _read(NET / "arp").splitlines()[1:]):
         if len(r) >= 6 and r[5] == card and int(r[2], 16) & 2 and r[3] != "00:00:00:00:00:00":
@@ -130,13 +133,13 @@ def gateway_mac(n):
 
 
 def own_mac(card):
-    return win.mac(card) if WIN else _read(SYS / card / "address").strip().lower()
+    return (win if WIN else mac).mac(card) if WIN or MAC else _read(SYS / card / "address").strip().lower()
 
 
 def wifi():
-    """{name, security, twins} from Ubuntu's NetworkManager or from Windows; empty on a cable or when it is not there."""
-    if WIN:
-        return win.wifi()
+    """{name, security, twins} from Ubuntu's NetworkManager, Windows or macOS; empty on a cable or when it is not there."""
+    if WIN or MAC:
+        return (win if WIN else mac).wifi()
     try:
         out = subprocess.run(["nmcli", "-t", "-f", "ACTIVE,SSID,SECURITY,BSSID", "device", "wifi", "list", "--rescan", "no"],
                              capture_output=True, text=True, timeout=10, env={"PATH": "/usr/bin:/bin", "LC_ALL": "C.UTF-8"}).stdout

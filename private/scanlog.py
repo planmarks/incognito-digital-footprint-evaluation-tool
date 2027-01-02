@@ -6,6 +6,7 @@ While a scan runs, a small file says so. If it is still there when Incognito sta
 import json
 import os
 import re
+import sys
 import threading
 import time
 from datetime import datetime
@@ -13,7 +14,7 @@ from pathlib import Path
 
 import httpx
 
-from app import watch
+from app import mac, watch
 
 from . import business as biz
 from . import files, log
@@ -40,6 +41,8 @@ def _safe(fn):
 
 def _boot():
     """Another one each time the computer starts; "" where it is not known."""
+    if sys.platform == "darwin":
+        return mac.boot()
     try:
         return Path("/proc/sys/kernel/random/boot_id").read_text().strip()
     except OSError:
@@ -113,7 +116,7 @@ def awake(p):
     if p is None or p.poll() is not None:
         return "it was not asked"
     from .awake import HELD
-    return "" if os.name == "nt" or HELD.exists() else "the service incognito-awake does not hold it, run the installer again"
+    return "" if os.name == "nt" or sys.platform == "darwin" or HELD.exists() else "the service incognito-awake does not hold it, run the installer again"
 
 
 @_safe

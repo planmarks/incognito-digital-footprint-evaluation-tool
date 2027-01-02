@@ -72,6 +72,29 @@ New to GitHub? No problem. The installation asks you to choose a password, runs 
 
 It uses the firewall that is built into Windows. If another program takes its place, often an antivirus with a firewall of its own, turn off the firewall in that program; its virus protection can stay on. The installer warns you, checks whether the walls hold, and leaves Incognito off if they don't. While it runs, Incognito tries once an hour whether the page can reach the internet, and tells you if it suddenly can.
 
+### macOS 13 or newer
+
+> **Not released yet.** The installer for Macs is still being tested, so **Incognito-Setup.dmg** is not on the download page. Until then you can [try Incognito without installing it](#try-it-without-installing-windows-macos-linux).
+
+For Macs with an Intel and with an Apple processor.
+
+**1.** Open the **[download page](https://github.com/planmarks/incognito-digital-footprint-evaluation-tool/releases)** and click **Incognito-Setup.dmg** under the newest version.
+
+**2.** Open the file and double-click *Incognito Setup*. macOS says that it was not opened, because we have not signed it yet: press *Done*.
+
+**3.** Open *System Settings → Privacy & Security*, scroll down, press *Open Anyway*, and follow the window.
+
+<img src="docs/mac-1-welcome.png" width="410" alt="The Mac installer: Welcome"> <img src="docs/mac-4-ready.png" width="410" alt="The Mac installer: Incognito is ready">
+
+**📖 [The guide for Macs](docs/mac-guide.md)** shows each step, and how to open, shut down, update and remove it.
+
+- **Open it:** *Incognito* in Applications, or **[http://incognito.local](http://incognito.local)** in your browser.
+- **Shut it down:** the power button at the top of Incognito.
+- **Update it:** download and open the newest *Incognito-Setup.dmg*.
+- **Remove it:** *Incognito Setup* in *Applications → Utilities*.
+
+It uses the sandbox and the packet filter that are built into macOS. The installer checks whether the walls hold, and leaves Incognito off if they don't.
+
 ### Ubuntu, Debian or Linux Mint
 
 Open the terminal, paste this line and press Enter:
@@ -104,7 +127,7 @@ sudo bash install.sh --from-local-ai
 
 ### Try it without installing (Windows, macOS, Linux)
 
-For a Mac, or to look around first. You'll need **[Python 3.10 or newer](https://www.python.org/downloads/)** installed.
+To look around first. You'll need **[Python 3.10 or newer](https://www.python.org/downloads/)** installed.
 
 **1. Get the code.** Click the green **Code** button at the top of this page → **Download ZIP**, then unzip it. (Or, if you have Git: `git clone https://github.com/planmarks/incognito-digital-footprint-evaluation-tool.git`.)
 
@@ -132,7 +155,7 @@ venv/bin/python start.py
 
 **4. Open [http://localhost:8091](http://localhost:8091)** in your browser and choose a password. That's it.
 
-Your data is saved in a `data` folder here (Git ignores it). This mode is great for trying Incognito, but the deep-scan tools, the home-network check and the walls between the parts of the app aren't included — for the full experience on Windows or Linux, install it as shown above.
+Your data is saved in a `data` folder here (Git ignores it). This mode is great for trying Incognito, but the deep-scan tools, the home-network check and the walls between the parts of the app aren't included — for the full experience, install it as shown above.
 
 #### GHunt sign-in (optional)
 
@@ -242,7 +265,7 @@ Web pages can contain text written to trick an AI. That is why it only suggests 
 | The page (`incognito`) | ❌ No | Yes — stored only on your computer |
 | Online helper (`incognito-check`) | ✅ Yes | Only what the check at hand needs. It saves no results; for the logs it remembers its newest requests until it restarts. It keeps GHunt's Google sign-in, if you set that up |
 | Home-network check (`incognito-lan`) | ❌ Local network only | No |
-| The name incognito.local (`incognito-name`, only on Linux; on Windows the page does it) | ❌ No | No. It only leads your browser to the page |
+| The name incognito.local (`incognito-name`; on Windows the page does it) | ❌ No | No. It only leads your browser to the page |
 
 The full install enforces these walls. With `start.py` the parts are separate programs, but nothing stops them from reaching further.
 
@@ -275,13 +298,14 @@ Passwords live in an optional **vault**, encrypted with its own password (scrypt
 
 | Problem | Fix |
 |---|---|
-| Restart it | **Windows:** *Shut down Incognito* in the Start menu, then *Incognito*<br>**Linux:** `sudo systemctl restart incognito incognito-check incognito-lan` |
-| Incognito says the helper for Claude is not running | **Windows:** *Shut down Incognito* in the Start menu, then *Incognito*<br>**Linux:** `systemctl --user restart incognito-claude` |
+| Restart it | **Windows:** *Shut down Incognito* in the Start menu, then *Incognito*<br>**macOS:** the power button at the top of Incognito, then *Incognito* in Applications<br>**Linux:** `sudo systemctl restart incognito incognito-check incognito-lan` |
+| Incognito says the helper for Claude is not running | **Windows:** *Shut down Incognito* in the Start menu, then *Incognito*<br>**macOS:** sign out of your Mac and in again<br>**Linux:** `systemctl --user restart incognito-claude` |
 | `incognito.local` does not open | Type it with `http://` in front; without it, some browsers search the web for it. Only the full install has this name, and only on the same computer. The address then changes to `localhost:8091`, which is the same page: browsers trust that name more. If another program uses port 80, use [http://localhost:8091](http://localhost:8091) |
 | Another program needs port 80 (Linux) | `sudo systemctl disable --now incognito-name`. Then use [http://localhost:8091](http://localhost:8091) |
-| See errors | **Settings → System**. If the page does not open:<br>**Windows**, in *Terminal (Admin)*: `Get-Content C:\ProgramData\Incognito\data\service.log -Tail 50`<br>**Linux:** `journalctl -u incognito -n 50` |
-| Forgot your password | **Keep your data:** delete one file, then run the installer again and choose a new one.<br>**Windows**, in *Terminal (Admin)*: `Remove-Item C:\ProgramData\Incognito\data\auth.json`<br>**Linux:** `sudo rm /var/lib/incognito/auth.json`<br>**Start over:** *Reset Incognito* on the sign-in page deletes everything it saved, also the password vault, and sets a new password. Still signed in? *Settings → About me → Wipe all data* does the same and keeps your password |
+| See errors | **Settings → System**. If the page does not open:<br>**Windows**, in *Terminal (Admin)*: `Get-Content C:\ProgramData\Incognito\data\service.log -Tail 50`<br>**macOS**, in *Terminal*: `sudo tail -n 50 "/Library/Application Support/Incognito/data/service.log"`<br>**Linux:** `journalctl -u incognito -n 50` |
+| Forgot your password | **Keep your data:** delete one file, then run the installer again and choose a new one.<br>**Windows**, in *Terminal (Admin)*: `Remove-Item C:\ProgramData\Incognito\data\auth.json`<br>**macOS**, in *Terminal*: `sudo rm "/Library/Application Support/Incognito/data/auth.json"`<br>**Linux:** `sudo rm /var/lib/incognito/auth.json`<br>**Start over:** *Reset Incognito* on the sign-in page deletes everything it saved, also the password vault, and sets a new password. Still signed in? *Settings → About me → Wipe all data* does the same and keeps your password |
 | The home network check says nothing about your Wi-Fi (Windows) | Turn on *Settings → Privacy & security → Location*. Windows hides Wi-Fi names from programs without it |
+| The home network check does not name your Wi-Fi (macOS) | That is normal: macOS hides the name from programs like this one. Its protection is checked all the same |
 | Something is missing or won't open | Run the installer again |
 
 ---

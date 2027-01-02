@@ -3,11 +3,13 @@
     python tools/release.py            the files for this version
     python tools/release.py v0.9.0     the same, and stops if the program has another version number
 
-Incognito-Setup.exe is only made on Windows. Only files that Git knows go in, never your own data folder."""
+Incognito-Setup.exe is only made on Windows, and Incognito-Setup.dmg only on a Mac. Only files that Git knows go in, never your own data folder."""
 import gzip
 import hashlib
 import io
 import os
+import plistlib
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -20,7 +22,18 @@ sys.path.insert(0, str(HERE))
 from app.version import VERSION  # noqa: E402
 
 PARTS = ("app", "private", "system", "install.sh", "uninstall.sh", "install-windows.cmd", "requirements.txt", "start.py", "LICENSE", "README.md")
-SETUP, LINUX, SUMS = "Incognito-Setup.exe", "incognito-linux.tar.gz", "SHA256SUMS.txt"
+SETUP, MAC, LINUX, SUMS = "Incognito-Setup.exe", "Incognito-Setup.dmg", "incognito-linux.tar.gz", "SHA256SUMS.txt"
+OLDEST = "13.0"  # of macOS
+BLOCKED = """If your Mac does not open Incognito Setup
+
+macOS says so about every app whose maker does not pay Apple for a signature. Incognito is free, and not signed yet.
+
+1. Double-click Incognito Setup once. macOS says that it was not opened. Press Done.
+2. Open System Settings, then Privacy & Security, and scroll down.
+3. Next to \u201cIncognito Setup was blocked\u201d press Open Anyway, and confirm it.
+
+The guide with pictures: https://github.com/planmarks/incognito-digital-footprint-evaluation-tool/blob/main/docs/mac-guide.md
+"""
 
 
 def files():
@@ -30,7 +43,7 @@ def files():
     if missing := [p for p in PARTS if not any(n == p or n.startswith(p + "/") for n in got)]:
         raise SystemExit(f"Git does not know these: {', '.join(missing)}. Add them first.")
     if bad := [n for n in got if n.endswith((".sh", ".service", ".path")) and b"\r" in got[n]]:
-        raise SystemExit(f"Linux cannot read these line endings: {', '.join(bad)}")
+        raise SystemExit(f"Linux and macOS cannot read these line endings: {', '.join(bad)}")
     return got
 
 
@@ -74,6 +87,45 @@ def setup(got, out):
         raise SystemExit(p.stdout + p.stderr)
 
 
+def run(*cmd):
+    p = subprocess.run([str(c) for c in cmd], capture_output=True, text=True, errors="replace")
+    if p.returncode:
+        raise SystemExit(f"{cmd[0]}: {p.stdout}{p.stderr}")
+
+
+def bundle(app, name, called, program, hidden):
+    """An app of macOS: a folder with the program, its icon, and what macOS has to know about it."""
+    (app / "Contents/MacOS").mkdir(parents=True)
+    (app / "Contents/Resources").mkdir(exist_ok=True)
+    shutil.copy(program, app / "Contents/MacOS" / name)
+    shutil.copyfile(HERE / "system/incognito.icns", app / "Contents/Resources/incognito.icns")
+    (app / "Contents/Info.plist").write_bytes(plistlib.dumps({
+        "CFBundleName": name, "CFBundleDisplayName": name, "CFBundleIdentifier": called, "CFBundleExecutable": name, "CFBundleIconFile": "incognito", "CFBundlePackageType": "APPL",
+        "CFBundleInfoDictionaryVersion": "6.0", "CFBundleShortVersionString": VERSION, "CFBundleVersion": VERSION, "LSMinimumSystemVersion": OLDEST, "LSUIElement": hidden,
+        "LSApplicationCategoryType": "public.app-category.utilities", "NSHighResolutionCapable": True, "NSHumanReadableCopyright": "© 2026 MURU GLOBAL OÜ. AGPL-3.0"}))
+
+
+def setup_mac(got, out):
+    """Incognito-Setup.dmg: the installer, with the program and the app for Applications inside. For Intel and Apple processors."""
+    with tempfile.TemporaryDirectory() as t:
+        t = Path(t)
+        for kind in ("arm64", "x86_64"):
+            run("swiftc", "-O", "-swift-version", "5", "-target", f"{kind}-apple-macos{OLDEST}", "-o", t / kind, HERE / "tools/mac.swift")
+        run("lipo", "-create", "-output", t / "both", t / "arm64", t / "x86_64")
+        app = t / "disk/Incognito Setup.app"
+        inner = app / "Contents/Resources/Incognito.app"
+        for n, b in got.items():
+            f = app / "Contents/Resources/incognito" / n
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_bytes(b)
+        bundle(inner, "Incognito", "global.muru.incognito", t / "both", True)
+        bundle(app, "Incognito Setup", "global.muru.incognito.setup", t / "both", False)
+        for a in (inner, app):  # "-" is a signature without a name. Macs with an Apple processor start nothing without one
+            run("codesign", "--force", "--sign", "-", a)
+        (t / "disk/If your Mac does not open it.txt").write_text(BLOCKED, encoding="utf-8")
+        run("hdiutil", "create", "-volname", "Incognito", "-srcfolder", t / "disk", "-format", "UDZO", "-fs", "HFS+", "-ov", out)
+
+
 def main(tag="", dist=HERE / "dist"):
     if tag and tag != "v" + VERSION:
         raise SystemExit(f"The release is {tag}, but app/version.py says {VERSION}.")
@@ -82,7 +134,9 @@ def main(tag="", dist=HERE / "dist"):
     (dist / LINUX).write_bytes(tarred(got))
     if os.name == "nt":
         setup(got, dist / SETUP)
-    made = [dist / n for n in (SETUP, LINUX) if (dist / n).is_file()]
+    if sys.platform == "darwin":
+        setup_mac(got, dist / MAC)
+    made = [dist / n for n in (SETUP, MAC, LINUX) if (dist / n).is_file()]
     (dist / SUMS).write_bytes("".join(f"{hashlib.sha256(f.read_bytes()).hexdigest()}  {f.name}\n" for f in made).encode())
     for f in made:
         print(f"{f.name}: {f.stat().st_size / 1e6:.1f} MB")

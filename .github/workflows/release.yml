@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, ubuntu-24.04]
+        os: [windows-2025, ubuntu-24.04, macos-26]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
@@ -31,13 +31,50 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install -q -r requirements.txt pytest
-      - run: python -m pytest -q tests
+      - name: Run the tests
+        shell: bash
+        run: |
+          set -o pipefail
+          python -m pytest -q tests 2>&1 | tee said.txt
+      - name: What went wrong
+        if: failure()
+        shell: bash
+        run: python tools/tell.py "Tests" said.txt
       - name: Can the page's scripts be read
         shell: bash
         run: for f in private/web/*.js; do node --check "$f"; done
 
+  mac-app:
+    name: Make the file for macOS
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Make it
+        run: |
+          set -o pipefail
+          python3 tools/release.py 2>&1 | tee said.txt
+      - name: Does its window open
+        run: |
+          set -o pipefail
+          hdiutil attach -nobrowse -readonly -mountpoint "$PWD/disk" dist/Incognito-Setup.dmg
+          perl -e 'alarm 60; exec @ARGV' "disk/Incognito Setup.app/Contents/MacOS/Incognito Setup" look "$PWD" 2>&1 | tee -a said.txt
+          grep -q "Everything it finds stays on this computer" said.txt
+          hdiutil detach disk
+      - name: What went wrong
+        if: failure()
+        run: python3 tools/tell.py "The app" said.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac
+          path: dist/Incognito-Setup.dmg
+          if-no-files-found: error
+
   build:
     name: Make the files
+    needs: mac-app
     runs-on: windows-2025
     timeout-minutes: 15
     permissions:
@@ -52,6 +89,10 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mac
+          path: dist
       - shell: bash
         env:
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
@@ -97,8 +138,8 @@ jobs:
       - name: Remove
         run: |
           sudo bash /opt/incognito/uninstall.sh --delete-details
-          ! ls -d /opt/incognito /etc/incognito /var/lib/incognito /var/lib/incognito-check /etc/systemd/system/incognito* 2>/dev/null
-          ! grep incognito /etc/hosts /etc/passwd
+          if ls -d /opt/incognito /etc/incognito /var/lib/incognito /var/lib/incognito-check /etc/systemd/system/incognito* 2>/dev/null; then exit 1; fi
+          if grep incognito /etc/hosts /etc/passwd; then exit 1; fi
       - name: What the services said
         if: failure()
         run: sudo journalctl --no-pager -n 200 -u 'incognito*'
@@ -139,6 +180,79 @@ jobs:
       - name: What the services said
         if: failure()
         run: Get-ChildItem "$env:ProgramData\Incognito" -Recurse -Filter service.log -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName; Get-Content $_.FullName -Tail 80 }
+
+  mac:
+    name: Install and remove it (${{ matrix.os }})
+    needs: mac-app
+    if: ${{ !cancelled() }} # also without the app: then it installs from the code, and the rest is tested all the same
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mac
+        continue-on-error: true
+      - name: Install, as the window of the installer does it
+        run: |
+          FROM="$PWD" LATER="$PWD"
+          if [ -f Incognito-Setup.dmg ]; then
+            hdiutil attach -nobrowse -readonly Incognito-Setup.dmg
+            FROM="/Volumes/Incognito/Incognito Setup.app/Contents/Resources/incognito" LATER="/Applications/Utilities/Incognito Setup.app/Contents/Resources/incognito"
+          fi
+          echo "LATER=$LATER" >> "$GITHUB_ENV"
+          printf '{"password": "only for this test"}' > answers.json
+          sudo bash "$FROM/system/install-mac.sh" install "$(id -u)" "$PWD/answers.json" one || true
+          cp /Library/Logs/Incognito-Setup.log said.txt; cat said.txt
+          test ! -e answers.json
+          grep -q "the page cannot reach the internet" said.txt
+          grep -q "^Ended 0 one" said.txt
+          if [ -f Incognito-Setup.dmg ]; then hdiutil detach /Volumes/Incognito; fi
+      - name: Does it answer
+        run: |
+          curl -fsS -o /dev/null http://localhost:8091/
+          curl -fsS -o /dev/null -H 'content-type: application/json' -d '{"password":"only for this test"}' http://localhost:8091/api/login
+          time curl -fsSL -o /dev/null http://incognito.local/
+          for s in page check lan name; do sudo launchctl print "system/global.muru.incognito.$s" | grep -q "state = running"; done
+          if [ -f Incognito-Setup.dmg ]; then codesign --verify --strict /Applications/Incognito.app "/Applications/Utilities/Incognito Setup.app"; fi
+      - name: Off and on
+        run: |
+          reply() { curl -s -m 3 -o /dev/null http://localhost:8091/; }
+          TOKEN="$(curl -fsS -H 'content-type: application/json' -d '{"password":"only for this test"}' http://localhost:8091/api/login | python3 -c 'import json, sys; print(json.load(sys.stdin)["token"])')"
+          curl -fsS -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' -d '{}' http://localhost:8091/api/power/off
+          for i in $(seq 60); do reply || break; sleep 1; done
+          if reply; then echo "It is still on" | tee said.txt; exit 1; fi
+          if [ -f Incognito-Setup.dmg ]; then open /Applications/Incognito.app; else echo on > "/Library/Application Support/Incognito/switch/person"; fi
+          for i in $(seq 60); do reply && break; sleep 1; done
+          reply
+      - name: What this Mac says
+        if: always()
+        run: python3 tools/tell.py mac
+      - name: Update, which keeps the password
+        run: |
+          sudo bash "$LATER/system/install-mac.sh" install "$(id -u)" | tee said.txt
+          grep -q "^Done" said.txt
+          curl -fsS -o /dev/null -H 'content-type: application/json' -d '{"password":"only for this test"}' http://localhost:8091/api/login
+      - name: Remove
+        run: |
+          sudo INCOGNITO_ANSWERS='{"delete": true}' bash "$LATER/system/install-mac.sh" uninstall "$(id -u)" | tee said.txt
+          grep -q "^Done" said.txt
+          LEFT="$(ls -d /opt/incognito "/Library/Application Support/Incognito" /Applications/Incognito.app "/Applications/Utilities/Incognito Setup.app" /Library/Launch*/global.muru.incognito.* 2>/dev/null || true
+            grep incognito /etc/hosts || true
+            dscl . -list /Users | grep incognito || true
+            sudo launchctl list | awk '{print $3}' | grep '^global.muru' || true
+            launchctl list | awk '{print $3}' | grep '^global.muru' || true
+            sudo pfctl -a com.apple/250.Incognito -sr 2>/dev/null || true)"
+          if [ -n "$LEFT" ]; then echo "Left behind: $LEFT" | tee -a said.txt; exit 1; fi
+      - name: What went wrong
+        if: failure()
+        run: sudo python3 tools/tell.py "${{ matrix.os }}" said.txt "/Library/Application Support/Incognito/data/start.log" "/Library/Application Support/Incognito/check/start.log" "/Library/Application Support/Incognito/lan/start.log" "/Library/Application Support/Incognito/data/service.log"
 
   draft:
     name: Write the draft

@@ -1,6 +1,7 @@
 """Incognito: the web server for the page. The system blocks this program from the internet (see system/incognito.service)."""
 import os
 import platform
+import sys
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -248,17 +249,24 @@ def notify_settings_save(b: Show):
     return {**notify.save_settings(b.desktop), "running": notify.running()}
 
 
-# ---------- turning Incognito off, where Windows runs it as a service (app/service.py)
+# ---------- turning Incognito off, where Windows or macOS runs it as a service (app/service.py)
 
 @app.get("/api/power")
 def power():
-    return {"can": bool(os.environ.get("INCOGNITO_SERVICE"))}
+    return {"can": bool(os.environ.get("INCOGNITO_SERVICE")), "where": "Applications" if sys.platform == "darwin" else "the Start menu"}
 
 
 @app.post("/api/power/off")
 def power_off(_: Nothing):
     if not os.environ.get("INCOGNITO_SERVICE"):
         raise HTTPException(404, "Not here")
+    if sys.platform == "darwin":
+        from app import mac
+        if not os.access(mac.SWITCH / "page", os.W_OK):
+            raise files.Bad("It could not be turned off. Open “Incognito Setup” in Applications, Utilities, and press Update.")
+        log.add("start", "You turned Incognito off")
+        threading.Timer(0.7, mac.want, ["off"]).start()  # after this answer has arrived
+        return {"ok": True}
     from app import win
     if any([win.stop(name) for name in ("IncognitoCheck", "IncognitoLan")]):
         raise files.Bad("Windows did not allow it. Open Incognito-Setup.exe again, or use “Shut down Incognito” in the Start menu.")

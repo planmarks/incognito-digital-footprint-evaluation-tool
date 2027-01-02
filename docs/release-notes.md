@@ -2,6 +2,11 @@ Incognito shows what the internet knows about you, and helps you take it down. E
 
 **This is a version for testers.** Please [tell us](https://github.com/planmarks/incognito-digital-footprint-evaluation-tool/issues) what does not work. Issues are public, so leave out your name, emails, passwords and results.
 
+## New in 0.9.2
+
+- **Incognito for Macs**, with Intel and Apple processors, and an installer like the one for Windows.
+- **Up to 1000 removal requests**, instead of 300.
+
 ## New in 0.9.1
 
 - **Fewer false accounts:** a scan now leaves out accounts whose page says that there is none, and sites that say yes to every username. You can still see what was left out.
@@ -15,6 +20,14 @@ Incognito shows what the internet knows about you, and helps you take it down. E
 3. Choose **Yes** when Windows asks to allow changes, and follow the window.
 
 [The guide for Windows](https://github.com/planmarks/incognito-digital-footprint-evaluation-tool/blob/main/docs/windows-guide.md) shows each step with pictures.
+
+## macOS 13 or newer
+
+1. Download **Incognito-Setup.dmg** below, open it and double-click **Incognito Setup**.
+2. macOS says that it was not opened: we have not signed the file yet. Press **Done**.
+3. Open **System Settings → Privacy & Security**, scroll down, press **Open Anyway**, and follow the window.
+
+[The guide for Macs](https://github.com/planmarks/incognito-digital-footprint-evaluation-tool/blob/main/docs/mac-guide.md) shows each step with pictures.
 
 ## Ubuntu, Debian and Linux Mint
 

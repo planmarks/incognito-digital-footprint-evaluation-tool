@@ -22,11 +22,11 @@ PAGE = f"http://127.0.0.1:{PORT}"
 EVERY = 3  # seconds
 MOST = 900  # seconds for one round
 CHECK = 600  # seconds between looks at the sign-in, once it is fine
-WIN = os.name == "nt"
+WIN, MAC = os.name == "nt", sys.platform == "darwin"
 if WIN:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from app import win
-KEY = Path(os.environ.get("INCOGNITO_NOTIFY_KEY_FILE") or (Path(os.environ.get("ProgramData", "C:/ProgramData"), "Incognito/keys/notify.key") if WIN else "/etc/incognito-notify/incognito.key"))
+KEY = Path(os.environ.get("INCOGNITO_NOTIFY_KEY_FILE") or (Path(os.environ.get("ProgramData", "C:/ProgramData"), "Incognito/keys/notify.key") if WIN else "/Library/Application Support/Incognito/keys/notify.key" if MAC else "/etc/incognito-notify/incognito.key"))
 QUIET = {"creationflags": 0x08000000} if WIN else {"start_new_session": True}  # no black window; or a group of its own, to stop all of it
 _open = urllib.request.build_opener(urllib.request.ProxyHandler({})).open  # never through a proxy
 
@@ -46,7 +46,7 @@ def env():
     """Claude's surroundings: yours, without Incognito's own keys, and with the folders where programs of yours usually are."""
     e = {k: v for k, v in os.environ.items() if not k.startswith("INCOGNITO_")}
     home = Path.home()
-    more = [home / ".local/bin", home / ".npm-global/bin", home / "bin", "/usr/local/bin", "/usr/bin"] if not WIN else [home / ".local/bin", Path(e.get("APPDATA", home)) / "npm"]
+    more = [home / ".local/bin", home / ".npm-global/bin", home / "bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"] if not WIN else [home / ".local/bin", Path(e.get("APPDATA", home)) / "npm"]
     e["PATH"] = os.pathsep.join([e.get("PATH", ""), *map(str, more)])
     # your general notes and memories for Claude have no place in these jobs
     return {**e, "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1", "CLAUDE_CODE_SKIP_PROMPT_HISTORY": "1"}
