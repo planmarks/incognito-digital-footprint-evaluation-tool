@@ -123,7 +123,7 @@ def setup_mac(got, out):
         for a in (inner, app):  # "-" is a signature without a name. Macs with an Apple processor start nothing without one
             run("codesign", "--force", "--sign", "-", a)
         (t / "disk/If your Mac does not open it.txt").write_text(BLOCKED, encoding="utf-8")
-        run("hdiutil", "create", "-volname", "Incognito", "-srcfolder", t / "disk", "-format", "UDZO", "-fs", "HFS+", "-ov", out)
+        run("hdiutil", "create", "-volname", "Incognito", "-srcfolder", t / "disk", "-format", "UDZO", "-fs", "APFS", "-ov", out)  # the older HFS+ changes names with letters such as ä, and breaks the signature
 
 
 def main(tag="", dist=HERE / "dist"):

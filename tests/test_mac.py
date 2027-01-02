@@ -1,5 +1,6 @@
 """The macOS part: what its programs print, the walls, the installer, and its window. Most of it is tried on every system; GitHub does the rest on real Macs."""
 import ast
+import ipaddress
 import json
 import plistlib
 import re
@@ -132,6 +133,7 @@ def run_(monkeypatch, tmp_path):
     monkeypatch.setattr(macos, "tested", lambda: did.append("tested") or [])
     monkeypatch.setattr(scantools, "install", lambda *a: did.append("tools"))
     monkeypatch.setattr(macos, "READY", tmp_path / "ready")
+    monkeypatch.setattr(macos, "pwd", NS(getpwnam=lambda n: NS(pw_uid=430), getpwuid=lambda n: NS(pw_name="kim")))  # whoever uses this computer
     return did
 
 
@@ -279,6 +281,6 @@ def test_a_real_mac_answers(monkeypatch):
     a.terminate()
     assert a.wait(5) is not None
     nets = mac.networks()
-    assert all(card.startswith("en") and gate in n for card, _, gate, n in nets)
+    assert all(card.startswith("en") and ipaddress.ip_address(gate) in n for card, _, gate, n in nets)
     if nets:
         assert re.fullmatch("([0-9a-f]{2}:){5}[0-9a-f]{2}", mac.mac(nets[0][0]))

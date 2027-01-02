@@ -2,6 +2,7 @@
 import http.client
 import re
 import socket
+import sys
 import threading
 from pathlib import Path
 
@@ -11,7 +12,9 @@ from app import address
 
 
 @pytest.fixture()
-def port():
+def port(monkeypatch):
+    if sys.platform == "darwin":  # it knows the other address only after an installation
+        monkeypatch.setattr(address, "IP", "127.0.0.1")
     s = address.Server((address.IP, 0), address.Answer)
     threading.Thread(target=s.serve_forever, daemon=True).start()
     yield s.server_address[1]

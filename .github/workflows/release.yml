@@ -60,13 +60,15 @@ jobs:
         run: |
           set -o pipefail
           hdiutil attach -nobrowse -readonly -mountpoint "$PWD/disk" dist/Incognito-Setup.dmg
+          codesign --verify --strict --verbose=2 "disk/Incognito Setup.app" 2>&1 | tee -a said.txt
           perl -e 'alarm 60; exec @ARGV' "disk/Incognito Setup.app/Contents/MacOS/Incognito Setup" look "$PWD" 2>&1 | tee -a said.txt
           grep -q "Everything it finds stays on this computer" said.txt
-          hdiutil detach disk
+          hdiutil detach -force disk || true # macOS may still look at it
       - name: What went wrong
         if: failure()
         run: python3 tools/tell.py "The app" said.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }} # the installation below can still show more
         with:
           name: mac
           path: dist/Incognito-Setup.dmg
@@ -213,7 +215,7 @@ jobs:
           test ! -e answers.json
           grep -q "the page cannot reach the internet" said.txt
           grep -q "^Ended 0 one" said.txt
-          if [ -f Incognito-Setup.dmg ]; then hdiutil detach /Volumes/Incognito; fi
+          if [ -f Incognito-Setup.dmg ]; then hdiutil detach -force /Volumes/Incognito || true; fi
       - name: Does it answer
         run: |
           curl -fsS -o /dev/null http://localhost:8091/

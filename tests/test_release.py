@@ -77,7 +77,8 @@ def test_the_one_file_for_macs(tmp_path):
         app = disk / "Incognito Setup.app"
         assert (app / "Contents/Resources/incognito/install.sh").read_bytes() == GOT["install.sh"]
         for a in (app, app / "Contents/Resources/Incognito.app"):
-            subprocess.run(["codesign", "--verify", "--strict", a], check=True)
+            p = subprocess.run(["codesign", "--verify", "--strict", "--verbose=2", a], capture_output=True, text=True)
+            assert p.returncode == 0, p.stderr
             kinds = subprocess.run(["lipo", "-archs", a / "Contents/MacOS" / a.stem], check=True, capture_output=True, text=True).stdout
             assert set(kinds.split()) == {"arm64", "x86_64"}
     finally:

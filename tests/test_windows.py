@@ -96,6 +96,7 @@ def test_notification(monkeypatch):
     ran = []
     monkeypatch.setattr(notifier.subprocess, "run", lambda cmd, **k: ran.append((cmd, k["env"])) or subprocess.CompletedProcess(cmd, 0))
     monkeypatch.setattr(notifier, "WIN", True)
+    monkeypatch.setattr(notifier, "MAC", False)
     notifier.show("'; calc; <b>", 'x" onclick="', "http://localhost:8091/")
     [(cmd, env)] = ran
     assert not any("calc" in x for x in cmd) and "&#x27;; calc; &lt;b&gt;" in env["INCOGNITO_TOAST"] and 'onclick="' not in env["INCOGNITO_TOAST"] and 'launch="http://localhost:8091/"' in env["INCOGNITO_TOAST"]
@@ -111,6 +112,7 @@ def test_you_are_told_when_the_wall_is_gone(monkeypatch):
     from private import log, notify
     told, noted, now = [], [], {"open": False}
     monkeypatch.setattr(service, "reaches", lambda ip, port=80: now["open"])
+    monkeypatch.setattr(service, "finds", lambda: now["open"])
     monkeypatch.setattr(notify, "record", lambda key, *a, **k: told.append(key))
     monkeypatch.setattr(log, "add", lambda kind, text, bad=False: noted.append(bad))
     before = service.look(None)
